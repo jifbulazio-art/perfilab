@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { createDefaultCatalog } from '../../catalog/defaults';
+import { buildModel, newProjectFromTypology } from '../model';
+import { setPath } from '../../typologies/types';
+import type { Project } from '../../domain/types';
+
+const cat = createDefaultCatalog();
+const desk = (mut: (p: Project) => void = () => {}) => {
+  const p = newProjectFromTypology('escritorio');
+  mut(p);
+  return buildModel(p, cat);
+};
+const lengths = (m: ReturnType<typeof desk>) => m.assembly.members.map((x) => [x.role, Math.round(x.length * 10) / 10]);
+
+describe('Escritorio de referencia 1500×700×750, 4040, configuración A', () => {
+  it('configuración básica = 7,56 m', () => {
+    const m = desk();
+    expect(m.cutList.totalMeters).toBeCloseTo(7.56, 6);
+    const L = lengths(m);
+    expect(L.filter(([r, l]) => r === 'larguero-superior' && l === 1500)).toHaveLength(2);
+    expect(L.filter(([r, l]) => r === 'travesano-superior' && l === 620)).toHaveLength(3);
+    expect(L.filter(([r, l]) => r === 'pata' && l === 675)).toHaveLength(4);
+  });
+  it('con refuerzo trasero = 8,98 m (larguero inferior 1420)', () => {
+    const m = desk((p) => (p.params = setPath(p.params, 'lower.rear', true)));
+    expect(m.cutList.totalMeters).toBeCloseTo(8.98, 6);
+    expect(lengths(m).some(([r, l]) => r === 'larguero-inferior' && l === 1420)).toBe(true);
+  });
+  it('con refuerzo trasero y laterales = 10,22 m', () => {
+    const m = desk((p) => {
+      p.params = setPath(setPath(p.params, 'lower.rear', true), 'lower.sides', true);
+      p.params = setPath(p.params, 'lower.sidesHeight', 250);
+    });
+    expect(m.cutList.totalMeters).toBeCloseTo(10.22, 6);
+  });
+  it('ancho 1800 actualiza largueros', () => {
+    const m = desk((p) => (p.params = setPath(setPath(p.params, 'width', 1800), 'lower.rear', true)));
+    const L = lengths(m);
+    expect(L.filter(([r, l]) => r === 'larguero-superior' && l === 1800)).toHaveLength(2);
+    expect(L.some(([r, l]) => r === 'larguero-inferior' && l === 1720)).toBe(true);
+  });
+  it('configuración B: largueros entre patas', () => {
+    const m = desk((p) => (p.params = setPath(p.params, 'assembly', 'B')));
+    const L = lengths(m);
+    expect(L.filter(([r, l]) => r === 'pata' && l === 715)).toHaveLength(4);
+    expect(L.filter(([r, l]) => r === 'larguero-superior' && l === 1420)).toHaveLength(2);
+    expect(L.filter(([r, l]) => r === 'travesano-superior' && l === 620)).toHaveLength(3);
+  });
+  it('largueros 4080 de canto recalculan patas', () => {
+    const m = desk((p) => (p.params = setPath(p.params, 'profiles.rails', '4080-generico')));
+    const L = lengths(m);
+    expect(L.filter(([r, l]) => r === 'pata' && l === 635)).toHaveLength(4);
+  });
+  it('detecta interferencia de tornillos sobre las patas y genera herrajes', () => {
+    const m = desk();
+    expect(m.warnings.some((w) => w.code === 'interferencia-perforaciones')).toBe(true);
+    const m2 = desk((p) => (p.params = setPath(p.params, 'crossEndInset', 40)));
+    expect(m2.warnings.some((w) => w.code === 'interferencia-perforaciones')).toBe(false);
+    expect(m.budget.lines.some((l) => l.description.includes('M8×55'))).toBe(true);
+    expect(m.budget.lines.some((l) => l.description.includes('Escuadra interna'))).toBe(true);
+  });
+  it('presupuesto de perfiles con precio de referencia', () => {
+    const m = desk();
+    const prof = m.budget.lines.filter((l) => l.category === 'Perfiles').reduce((s, l) => s + (l.subtotal ?? 0), 0);
+    expect(prof).toBeCloseTo(7.56 * 56383.45, 2);
+  });
+  it('optimización de barras coloca todas las piezas', () => {
+    const m = desk((p) => (p.params = setPath(p.params, 'lower.rear', true)));
+    const plan = m.budget.purchase.plan!;
+    expect(plan.unplaced).toHaveLength(0);
+    expect(plan.bars.reduce((s, b) => s + b.pieces.length, 0)).toBe(m.cutList.pieces);
+    for (const b of plan.bars) expect(b.used).toBeLessThanOrEqual(b.stockLength);
+  });
+});
+
+describe('optimización', () => {
+  it('escritorio 1800 + refuerzo trasero: 10 m comprados con barras de 1000–6000 (sin 4000)', () => {
+    const p = newProjectFromTypology('escritorio');
+    p.params = setPath(setPath(p.params, 'width', 1800), 'lower.rear', true);
+    const m = buildModel(p, cat);
+    const plan = m.budget.purchase.plan!;
+    expect(plan.unplaced).toHaveLength(0);
+    expect(plan.boughtLength).toBeLessThanOrEqual(10000);
+  });
+});

@@ -1,0 +1,335 @@
+// ============================================================================
+// Modelo de dominio. Unidades: milímetros (mm), kilogramos (kg), moneda ARS/USD.
+// Sistema de coordenadas del mueble: X = ancho (izq → der), Y = profundidad
+// (frente → fondo), Z = altura (suelo → arriba). Origen en la esquina
+// frontal-izquierda-inferior del volumen envolvente del mueble.
+// ============================================================================
+
+export type Axis = 'x' | 'y' | 'z';
+export type Vec3 = [number, number, number];
+export type Currency = 'ARS' | 'USD';
+export type DataStatus = 'confirmado' | 'estimado' | 'a-confirmar';
+
+// ---------------------------------------------------------------- Catálogo --
+
+/** Modelo específico de perfil (no el tamaño nominal). Dos "4040" de distintos
+ *  fabricantes son modelos distintos. */
+export interface ProfileModel {
+  id: string;
+  name: string;
+  nominal: string; // '4040', '2040', ...
+  series: string; // familia estética / modular: '20', '30', '40'
+  manufacturer: string | null;
+  width: number; // mm (dimensión menor o igual)
+  height: number; // mm
+  module: number; // tamaño de celda: 20, 30, 40
+  slot: {
+    opening: number; // ancho de ranura en la cara (mm)
+    neckDepth: number; // espesor del labio
+    innerWidth: number; // ancho interior de la cámara en T
+    innerDepth: number; // profundidad total de la cámara desde la cara
+  };
+  wallThickness: number | null;
+  axial: {
+    /** orificios axiales por celda (central) */
+    centerBore: boolean;
+    /** orificios axiales en las esquinas de cada celda */
+    cornerBores: boolean;
+    totalFixingPoints: number | null; // dato del fabricante (p.ej. 5 en Aluar 4040)
+    diameter: number | null; // Ø del orificio central (mm)
+    threaded: 'si' | 'no' | 'desconocido';
+    thread: string | null; // rosca si viene roscado, p.ej. 'M8'
+  };
+  alloy: string | null;
+  temper: string | null;
+  weightPerM: number | null; // kg/m
+  area: number | null; // mm²
+  /** Inercia respecto del eje paralelo al ANCHO (flexión con la ALTURA vertical). mm⁴ */
+  Ix: number | null;
+  /** Inercia respecto del eje paralelo a la ALTURA (flexión con el ANCHO vertical). mm⁴ */
+  Iy: number | null;
+  Wx: number | null; // mm³
+  Wy: number | null; // mm³
+  youngModulus: number | null; // MPa
+  yieldStrength: number | null; // MPa (Rp0.2)
+  finishes: string[];
+  slotSystem: string; // p.ej. 'ranura-8' — compatibilidad de accesorios
+  stockLengths: number[];
+  unconfirmed: string[]; // campos cuyo valor es típico / no confirmado por el fabricante
+  notes: string;
+}
+
+export type ComponentCategory =
+  | 'escuadra'
+  | 'tornillo'
+  | 'tuerca'
+  | 'conector'
+  | 'nivelador'
+  | 'tapa'
+  | 'cubreranura'
+  | 'fijacion-tablero'
+  | 'otro';
+
+export interface ComponentItem {
+  id: string;
+  name: string;
+  category: ComponentCategory;
+  description: string;
+  series: string[]; // series de perfil compatibles ('40', '20', ...)
+  slotSystem: string | null;
+  thread: string | null; // 'M8'
+  length: number | null; // mm (tornillos)
+  headDiameter: number | null;
+  headHeight: number | null;
+  standard: string | null; // 'DIN 912', 'ISO 7380', ...
+  material: string;
+  /** componentes adicionales necesarios por unidad (p.ej. escuadra → 2 tornillos + 2 tuercas) */
+  kit: { itemId: string; qty: number }[];
+  /** precio por unidad de 'unit' */
+  unit: 'unidad' | 'm';
+  notes: string;
+}
+
+export interface SurfaceMaterial {
+  id: string;
+  name: string;
+  density: number | null; // kg/m³
+  color: string;
+  thicknesses: number[];
+  notes: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  url: string;
+  notes: string;
+  cutService: {
+    available: boolean | null;
+    minLength: number | null;
+    tolerance: number | null;
+    costPerCut: number | null; // ARS
+  };
+  machiningCostPerHole: number | null;
+  tappingCostPerThread: number | null;
+  shipping: number | null;
+}
+
+export interface PriceEntry {
+  id: string;
+  itemId: string; // profile id, component id o surface id
+  supplierId: string;
+  price: number;
+  currency: Currency;
+  unit: 'm' | 'unidad' | 'm2' | 'barra';
+  barLength: number | null; // si unit = 'barra'
+  date: string; // ISO
+  paymentMethod: string; // 'transferencia', 'tarjeta', 'efectivo', ...
+  minQty: number;
+  status: DataStatus;
+  url: string;
+  notes: string;
+}
+
+export interface Catalog {
+  version: number;
+  profiles: ProfileModel[];
+  components: ComponentItem[];
+  surfaces: SurfaceMaterial[];
+  suppliers: Supplier[];
+  prices: PriceEntry[];
+  usdRate: number | null; // ARS por USD
+}
+
+// ---------------------------------------------------------------- Ensamble --
+
+export type MemberRole =
+  | 'pata'
+  | 'larguero-superior'
+  | 'travesano-superior'
+  | 'larguero-inferior'
+  | 'travesano-inferior'
+  | 'refuerzo';
+
+export type EndKind = 'libre' | 'tope' | 'nivelador' | 'oculto';
+
+export interface MemberEnd {
+  kind: EndKind; // libre = extremo visible; tope = apoya contra otra pieza
+  cap: boolean; // lleva tapa terminal
+  covered: boolean; // tapado por otra pieza (p.ej. pata bajo larguero)
+}
+
+export type MachiningKind =
+  | 'perforacion-pasante'
+  | 'perforacion-acceso'
+  | 'roscado-extremo'
+  | 'alojamiento-cabeza';
+
+export interface Machining {
+  kind: MachiningKind;
+  /** posición a lo largo del eje de la pieza, desde el extremo A (mm) */
+  position: number;
+  /** cara de entrada expresada en dirección mundial: '+x','-y', etc. Para roscado de extremo: 'A' | 'B'. */
+  face: string;
+  /** eje mundial de la perforación (para pasantes) */
+  axis: Axis | null;
+  /** desplazamiento transversal respecto del eje de la pieza, medido sobre el
+   *  tercer eje (ni el de la pieza ni el de la perforación). mm */
+  offset: number;
+  diameter: number;
+  depth: number | 'pasante';
+  thread: string | null;
+  jointId: string;
+  note: string;
+}
+
+export interface Member {
+  id: string; // P01...
+  key: string; // clave semántica estable (para overrides)
+  role: MemberRole;
+  label: string;
+  profileId: string;
+  axis: Axis;
+  /** centro de la sección en el extremo A */
+  start: Vec3;
+  length: number;
+  /** eje mundial sobre el que se ubica el ANCHO del perfil */
+  widthAxis: Axis;
+  optional: boolean;
+  group: string;
+  ends: [MemberEnd, MemberEnd];
+  machining: Machining[];
+}
+
+export type JointMethod = 'tornillo-axial' | 'solo-escuadras' | 'anclaje-oculto';
+export type BracketType = 'interna' | 'exterior' | 'ninguna';
+
+export interface JointSpec {
+  method: JointMethod;
+  bracketType: BracketType;
+  bracketCount: number;
+}
+
+export interface Joint {
+  id: string; // U01...
+  key: string;
+  group: string; // 'pata-larguero', 'travesano-larguero', 'refuerzo-pata'
+  label: string;
+  /** pieza continua que recibe la perforación transversal */
+  a: string; // member key
+  /** pieza que apoya con su extremo */
+  b: string; // member key
+  bEnd: 0 | 1;
+  /** dirección mundial desde b hacia a */
+  direction: Vec3;
+  point: Vec3; // centro del contacto
+  spec: JointSpec;
+}
+
+export interface Panel {
+  id: string;
+  key: string;
+  label: string;
+  materialId: string;
+  min: Vec3;
+  size: Vec3;
+  color: string;
+}
+
+export interface HardwareUse {
+  itemId: string;
+  qty: number;
+  jointId: string | null;
+  reason: string;
+}
+
+export type Severity = 'error' | 'advertencia' | 'info';
+export interface Warning {
+  severity: Severity;
+  code: string;
+  message: string;
+  refs: string[]; // ids de piezas / uniones
+}
+
+export interface Screw {
+  jointId: string;
+  itemId: string | null;
+  from: Vec3; // cabeza
+  to: Vec3; // punta
+  diameter: number;
+}
+
+export interface Assembly {
+  typologyId: string;
+  members: Member[];
+  joints: Joint[];
+  panels: Panel[];
+  hardware: HardwareUse[];
+  screws: Screw[];
+  warnings: Warning[];
+  bbox: { min: Vec3; max: Vec3 };
+  notes: string[];
+}
+
+// ---------------------------------------------------------------- Proyecto --
+
+export interface Project {
+  id: string;
+  name: string;
+  typologyId: string;
+  params: Record<string, unknown>;
+  /** overrides por unión: key → spec */
+  jointOverrides: Record<string, Partial<JointSpec>>;
+  /** piezas eliminadas manualmente (claves semánticas) */
+  removed: string[];
+  purchase: PurchaseSettings;
+  loads: LoadSettings;
+  variantGroup: string;
+  variantName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PurchaseSettings {
+  preferredSupplierId: string | null;
+  paymentMethod: string | null;
+  profileMode: 'cortes' | 'barras';
+  stockLengths: number[];
+  kerf: number;
+  endTrim: number;
+  tolerance: number;
+  minReusable: number;
+  useInventory: boolean;
+  shipping: number;
+  discountPct: number;
+  currency: Currency;
+  /** costo por corte si el proveedor no informa (null = desconocido) */
+  costPerCutOverride: number | null;
+  costPerHoleOverride: number | null;
+  costPerThreadOverride: number | null;
+}
+
+export interface LoadSettings {
+  distributedKg: number; // objetos repartidos sobre la tabla
+  pointKg: number; // carga puntual
+  pointPosX: number; // 0..1 a lo largo del larguero
+  persons: number;
+  personKg: number;
+  deflectionLimit: number; // L/n
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  typologyId: string;
+  params: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface RemnantPiece {
+  id: string;
+  profileId: string;
+  length: number;
+  source: string;
+  createdAt: string;
+}

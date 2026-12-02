@@ -1,0 +1,229 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useStore, type MainView } from '../state/store';
+import { useModel, useProject } from '../state/useModel';
+import LeftPanel from './LeftPanel';
+import RightPanel from './RightPanel';
+import BottomPanel from './BottomPanel';
+import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
+import CatalogView from './CatalogView';
+import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
+import { Toast, toast } from './widgets';
+import { download, export3D } from '../export/exportRoot';
+import { sheetsToDxf } from '../drawings/dxf';
+import { bomCsv } from './tabs/BomTab';
+import { cutListCsv } from './tabs/PartsTab';
+import { getTypology } from '../typologies/registry';
+import type { Model } from '../engine/model';
+
+const Viewer = lazy(() => import('../viewer/Viewer'));
+
+function ExportMenu({ model }: { model: Model }) {
+  const [open, setOpen] = useState(false);
+  const project = useProject();
+  const sheets = useSheets(model);
+  const view = useStore((s) => s.view);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    window.addEventListener('mousedown', h);
+    return () => window.removeEventListener('mousedown', h);
+  }, []);
+  const run = (f: () => unknown) => () => {
+    setOpen(false);
+    Promise.resolve(f()).catch((e) => toast('Error: ' + (e as Error).message));
+  };
+  const name = project.name;
+  return (
+    <div className="menu" ref={ref}>
+      <button className="btn" onClick={() => setOpen(!open)}>
+        Exportar ▾
+      </button>
+      {open && (
+        <div className="menu-pop">
+          <div className="hdr">Documentación</div>
+          <button onClick={run(() => exportPdf(model, sheets, name))}>Planos PDF (A3, todas las hojas)</button>
+          <button onClick={run(() => download(`${name} - planos.dxf`, sheetsToDxf(sheets), 'application/dxf'))}>Planos DXF 1:1</button>
+          <button onClick={run(() => download(`${name} - BOM.csv`, '﻿' + bomCsv(model), 'text/csv'))}>Listado de materiales CSV</button>
+          <button onClick={run(() => download(`${name} - cortes.csv`, '﻿' + cutListCsv(model), 'text/csv'))}>Lista de cortes CSV</button>
+          <div className="hdr">Modelo 3D {view !== 'diseno' && '(abrir vista Diseño)'}</div>
+          <button disabled={view !== 'diseno'} onClick={run(async () => { const e = await export3D('glb', name); if (e) toast(e); })}>GLB (glTF binario)</button>
+          <button disabled={view !== 'diseno'} onClick={run(async () => { const e = await export3D('stl', name); if (e) toast(e); })}>STL (malla, mm)</button>
+          <button disabled={view !== 'diseno'} onClick={run(async () => { const e = await export3D('obj', name); if (e) toast(e); })}>OBJ (malla, mm)</button>
+          <button disabled title="Requiere un núcleo CAD B-Rep (p. ej. OpenCascade compilado a WebAssembly)">
+            STEP <span className="pending">pendiente</span>
+          </button>
+          <div className="hdr">Proyecto</div>
+          <button onClick={run(() => exportProjectFile(project))}>Proyecto completo (.json)</button>
+          <button onClick={run(importProjectFile)}>Importar proyecto…</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TopBar({ model }: { model: Model }) {
+  const view = useStore((s) => s.view);
+  const setView = useStore((s) => s.setView);
+  const project = useProject();
+  const update = useStore((s) => s.updateProject);
+  const dup = useStore((s) => s.duplicateProject);
+  const views: [MainView, string][] = [
+    ['diseno', 'Diseño 3D'],
+    ['planos', 'Planos'],
+    ['catalogo', 'Catálogo'],
+    ['proyectos', 'Proyectos'],
+  ];
+  const errors = model.warnings.filter((w) => w.severity === 'error').length;
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <div className="logo" />
+        PerfiLab <small>configurador de perfiles</small>
+      </div>
+      <div className="sep" />
+      <div className="tabs">
+        {views.map(([id, label]) => (
+          <button key={id} className={`tab ${view === id ? 'on' : ''}`} onClick={() => setView(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="sep" />
+      <input className="pname" value={project.name} onChange={(e) => update({ name: e.target.value })} title="Nombre del proyecto" />
+      <span className="chip">{getTypology(project.typologyId).name}</span>
+      <span className="chip">{project.variantName}</span>
+      {errors > 0 && (
+        <span className="chip" style={{ color: '#ff8a8a', borderColor: '#5a2a2a', cursor: 'pointer' }} onClick={() => (setView('diseno'), useStore.getState().setBottomTab('advertencias'))}>
+          {errors} error(es)
+        </span>
+      )}
+      <span className="grow" />
+      <span className="small muted" title="Guardado automático en el navegador">
+        ● guardado {new Date(project.updatedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
+      </span>
+      <button className="btn" onClick={() => (dup(project.id, true), toast('Variante creada'))}>
+        + Variante
+      </button>
+      <button className="btn" onClick={() => (dup(project.id, false), toast('Proyecto duplicado'))}>
+        Duplicar
+      </button>
+      <ExportMenu model={model} />
+    </header>
+  );
+}
+
+function ViewportTools() {
+  const f = useStore((s) => s.flags);
+  const set = useStore((s) => s.setFlags);
+  const cam = useStore((s) => s.setCameraPreset);
+  const T = ({ k, label, title }: { k: keyof typeof f; label: string; title?: string }) => (
+    <button className={`btn ${f[k] ? 'on' : ''}`} title={title} onClick={() => set({ [k]: !f[k] } as Partial<typeof f>)}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="vp-tools">
+      <div className="grp">
+        {[
+          ['iso', 'Iso'],
+          ['frente', 'Frente'],
+          ['lateral', 'Lateral'],
+          ['superior', 'Superior'],
+          ['posterior', 'Posterior'],
+        ].map(([k, l]) => (
+          <button key={k} className="btn" onClick={() => cam(k)}>
+            {l}
+          </button>
+        ))}
+        <T k="ortho" label="Orto" title="Proyección ortográfica" />
+      </div>
+      <div className="grp">
+        <T k="showTop" label="Tabla" />
+        <T k="technical" label="Técnica" title="Vista técnica con aristas" />
+        <T k="showDims" label="Cotas" />
+        <T k="showJoints" label="Uniones" title="Mostrar y seleccionar uniones" />
+        <T k="showScrews" label="Tornillos" />
+        <T k="colorByMark" label="Marcas" title="Colorear por marca de corte" />
+      </div>
+      <div className="grp" style={{ alignItems: 'center', padding: '0 6px' }}>
+        <span className="small muted">Explosión</span>
+        <input type="range" min={0} max={1} step={0.05} value={f.explode} onChange={(e) => set({ explode: Number(e.target.value) })} />
+      </div>
+      <div className="grp" style={{ alignItems: 'center', padding: '0 6px' }}>
+        <T k="clip" label="Corte X" title="Plano de corte transversal" />
+        {f.clip && <input type="range" min={0} max={1} step={0.005} value={f.clipPos} onChange={(e) => set({ clipPos: Number(e.target.value) })} />}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const view = useStore((s) => s.view);
+  const model = useModel();
+  const project = useProject();
+  const sel = useStore((s) => s.selection);
+  const removeMember = useStore((s) => s.removeMember);
+  const select = useStore((s) => s.select);
+  const typ = getTypology(project.typologyId);
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if (e.key === 'Escape') select(null);
+      if (e.key === 'Delete' && sel?.kind === 'member' && confirm('¿Eliminar la pieza seleccionada?')) removeMember(sel.key);
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [sel, select, removeMember]);
+
+  return (
+    <div className="app">
+      <TopBar model={model} />
+      <div className="work">
+        {view === 'diseno' && (
+          <>
+            <LeftPanel model={model} />
+            <div className="center">
+              <div className="viewport">
+                {typ.generate ? (
+                  <Suspense fallback={<div className="empty">Cargando visor 3D…</div>}>
+                    <Viewer model={model} />
+                  </Suspense>
+                ) : (
+                  <div className="empty">La tipología "{typ.name}" está pendiente de implementación.</div>
+                )}
+                <ViewportTools />
+                <div className="vp-status">
+                  <span className="chip mono">
+                    {Math.round(model.assembly.bbox.max[0] - model.assembly.bbox.min[0])} × {Math.round(model.assembly.bbox.max[1] - model.assembly.bbox.min[1])} × {Math.round(model.assembly.bbox.max[2] - model.assembly.bbox.min[2])} mm
+                  </span>
+                  <span className="chip">Config. {String(project.params.assembly ?? '')}</span>
+                  <span className="chip">{model.assembly.members.length} piezas · {model.assembly.joints.length} uniones</span>
+                  <span className="chip">Unidades: mm · Clic: seleccionar · Supr: eliminar</span>
+                </div>
+              </div>
+              <BottomPanel model={model} />
+            </div>
+            <RightPanel model={model} />
+          </>
+        )}
+        {view === 'planos' && (
+          <div className="full">
+            <DrawingsView model={model} />
+          </div>
+        )}
+        {view === 'catalogo' && (
+          <div className="full">
+            <CatalogView />
+          </div>
+        )}
+        {view === 'proyectos' && (
+          <div className="full">
+            <ProjectsView />
+          </div>
+        )}
+      </div>
+      <Toast />
+    </div>
+  );
+}

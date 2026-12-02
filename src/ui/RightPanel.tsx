@@ -1,0 +1,294 @@
+import { useStore } from '../state/store';
+import { useProject } from '../state/useModel';
+import type { Model } from '../engine/model';
+import { markOf } from '../engine/cutlist';
+import { bendingProps } from '../engine/structural';
+import { resolvePrice, fmtMoney } from '../catalog/pricing';
+import { buildSection } from '../catalog/section';
+import type { JointSpec, Member, ProfileModel } from '../domain/types';
+import { Field, NumInput, Section, Switch } from './widgets';
+
+function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
+  const g = buildSection(p);
+  const s = (size - 10) / Math.max(p.width, p.height);
+  const d = 'M' + g.outer.map(([x, y]) => `${(x * s + size / 2).toFixed(2)},${(-y * s + size / 2).toFixed(2)}`).join(' L') + ' Z';
+  return (
+    <svg width={size} height={size} style={{ background: '#0f1115', borderRadius: 4, border: '1px solid #2a303d' }}>
+      <path d={d} fill="#9aa3b2" stroke="#d9dee7" strokeWidth={0.6} />
+      {g.bores.map((b, i) => (
+        <circle key={i} cx={b.c[0] * s + size / 2} cy={-b.c[1] * s + size / 2} r={b.r * s} fill="#0f1115" stroke={b.visualOnly ? '#5e6676' : '#d9dee7'} strokeWidth={0.5} strokeDasharray={b.visualOnly ? '2 1' : undefined} />
+      ))}
+    </svg>
+  );
+}
+
+const endKind: Record<string, string> = { libre: 'Visible', tope: 'A tope', nivelador: 'Nivelador', oculto: 'Oculto' };
+const faceTxt = (f: string) => f.replace('+', '+').toUpperCase();
+
+function MemberInspector({ m, model }: { m: Member; model: Model }) {
+  const catalog = useStore((s) => s.catalog);
+  const removeMember = useStore((s) => s.removeMember);
+  const flags = useStore((s) => s.flags);
+  const setFlags = useStore((s) => s.setFlags);
+  const project = useProject();
+  const p = catalog.profiles.find((x) => x.id === m.profileId)!;
+  const joints = model.assembly.joints.filter((j) => j.a === m.key || j.b === m.key);
+  const price = resolvePrice(catalog, { itemId: p.id, qty: m.length / 1000, supplierId: project.purchase.preferredSupplierId, paymentMethod: project.purchase.paymentMethod, currency: project.purchase.currency });
+  const bp = bendingProps(m, p);
+  const select = useStore((s) => s.select);
+  return (
+    <>
+      <Section title={<><span className="pid">{m.id}</span> {m.label}</>}>
+        <dl className="kv">
+          <dt>Marca de corte</dt>
+          <dd>{markOf(model.cutList, m.id)}</dd>
+          <dt>Longitud de corte</dt>
+          <dd style={{ color: '#ffb02e', fontWeight: 700 }}>{(Math.round(m.length * 10) / 10).toLocaleString('es-AR')} mm</dd>
+          <dt>Perfil</dt>
+          <dd>{p.nominal}</dd>
+          <dt>Eje / ancho según</dt>
+          <dd>
+            {m.axis.toUpperCase()} / {m.widthAxis.toUpperCase()}
+          </dd>
+          <dt>Inicio (X,Y,Z)</dt>
+          <dd>{m.start.map((v) => Math.round(v * 10) / 10).join(', ')}</dd>
+          <dt>Extremo A</dt>
+          <dd>
+            {endKind[m.ends[0].kind]}
+            {m.ends[0].cap ? ' + tapa' : ''}
+          </dd>
+          <dt>Extremo B</dt>
+          <dd>
+            {endKind[m.ends[1].kind]}
+            {m.ends[1].cap ? ' + tapa' : ''}
+          </dd>
+          <dt>Flexión (vertical)</dt>
+          <dd className="small">{bp.which.split(' ')[0]}</dd>
+          <dt>Peso</dt>
+          <dd>{p.weightPerM != null ? `${((p.weightPerM * m.length) / 1000).toFixed(2)} kg` : 'sin dato'}</dd>
+          <dt>Costo</dt>
+          <dd>{price ? fmtMoney((price.unitPrice * m.length) / 1000, project.purchase.currency) : 'sin precio'}</dd>
+        </dl>
+        <div style={{ display: 'flex', gap: 10, marginTop: 10, alignItems: 'flex-start' }}>
+          <SectionPreview p={p} />
+          <div className="small muted" style={{ lineHeight: 1.45 }}>
+            {p.name}
+            <br />
+            Ranura {p.slot.opening} mm{p.unconfirmed.includes('slot.opening') ? ' (a confirmar)' : ''}
+            <br />
+            Ø axial: {p.axial.diameter ?? 's/d'} · roscado: {p.axial.threaded}
+          </div>
+        </div>
+        <div className="row" style={{ marginTop: 10 }}>
+          <button className="btn sm" onClick={() => setFlags({ hidden: [...flags.hidden, m.key] })}>
+            Ocultar
+          </button>
+          <button
+            className="btn sm danger"
+            onClick={() => {
+              if (confirm(`¿Eliminar ${m.id} (${m.label}) del diseño? Se recalculan uniones, BOM y presupuesto.`)) removeMember(m.key);
+            }}
+          >
+            Eliminar pieza
+          </button>
+        </div>
+        <div className="small muted" style={{ marginTop: 6 }}>
+          El perfil y la posición se controlan con los parámetros del panel izquierdo (edición libre: pendiente).
+        </div>
+      </Section>
+      <Section title={`Mecanizados (${m.machining.length})`}>
+        {m.machining.length === 0 && <div className="small muted">Sin mecanizados.</div>}
+        {m.machining.map((h, i) => (
+          <div key={i} className="small" style={{ padding: '4px 0', borderBottom: '1px solid #2a303d' }}>
+            <span className="mono" style={{ color: '#ff8a8a' }}>
+              {h.kind === 'roscado-extremo' ? `Rosca ${h.thread} × ${h.depth} mm · extremo ${h.face}` : `Ø${h.diameter} pasante · eje ${h.axis?.toUpperCase()} · @ ${h.position.toFixed(1)} mm`}
+            </span>
+            <div className="muted">
+              {h.jointId && <span className="pid">{h.jointId}</span>} {h.note}
+              {h.kind !== 'roscado-extremo' && ` · entrada ${faceTxt(h.face)}`}
+            </div>
+          </div>
+        ))}
+      </Section>
+      <Section title={`Uniones (${joints.length})`}>
+        {joints.map((j) => (
+          <div key={j.key} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
+            <span>
+              <span className="pid">{j.id}</span> {j.label}
+            </span>
+            <button className="btn sm" onClick={() => select({ kind: 'joint', key: j.key })}>
+              ver
+            </button>
+          </div>
+        ))}
+      </Section>
+    </>
+  );
+}
+
+function JointInspector({ jKey, model }: { jKey: string; model: Model }) {
+  const j = model.assembly.joints.find((x) => x.key === jKey)!;
+  const project = useProject();
+  const setOverride = useStore((s) => s.setJointOverride);
+  const select = useStore((s) => s.select);
+  const a = model.assembly.members.find((m) => m.key === j.a)!;
+  const b = model.assembly.members.find((m) => m.key === j.b)!;
+  const ov = project.jointOverrides[j.key];
+  const hw = model.assembly.hardware.filter((h) => h.jointId === j.id);
+  const catalog = useStore((s) => s.catalog);
+  const set = (s: Partial<JointSpec>) => setOverride(j.key, s);
+  const warns = model.warnings.filter((w) => w.refs.includes(j.id));
+  return (
+    <>
+      <Section title={<><span className="pid">{j.id}</span> {j.label}</>}>
+        <dl className="kv">
+          <dt>Pieza continua (perforada)</dt>
+          <dd>
+            <a href="#" onClick={(e) => (e.preventDefault(), select({ kind: 'member', key: a.key }))} className="pid">
+              {a.id}
+            </a>
+          </dd>
+          <dt>Pieza a tope (extremo {j.bEnd === 0 ? 'A' : 'B'})</dt>
+          <dd>
+            <a href="#" onClick={(e) => (e.preventDefault(), select({ kind: 'member', key: b.key }))} className="pid">
+              {b.id}
+            </a>
+          </dd>
+          <dt>Dirección</dt>
+          <dd>{j.direction.map((v) => v.toFixed(0)).join(', ')}</dd>
+        </dl>
+        <div style={{ marginTop: 8 }}>
+          <Field label="Método" wide>
+            <select className="inp" value={j.spec.method} onChange={(e) => set({ method: e.target.value as JointSpec['method'] })}>
+              <option value="tornillo-axial">Tornillo pasante → orificio axial</option>
+              <option value="solo-escuadras">Sólo escuadras</option>
+              <option value="anclaje-oculto" disabled>
+                Anclaje oculto (pendiente)
+              </option>
+            </select>
+          </Field>
+          <Field label="Escuadras" wide>
+            <select className="inp" value={j.spec.bracketType} onChange={(e) => set({ bracketType: e.target.value as JointSpec['bracketType'] })}>
+              <option value="interna">Internas ocultas</option>
+              <option value="exterior">Exteriores reforzadas</option>
+              <option value="ninguna">Sin escuadras</option>
+            </select>
+          </Field>
+          {j.spec.bracketType !== 'ninguna' && (
+            <Field label="Cantidad">
+              <NumInput value={j.spec.bracketCount} onChange={(v) => set({ bracketCount: v ?? 0 })} min={0} max={4} unit="u" />
+            </Field>
+          )}
+          {ov && (
+            <div className="row" style={{ marginTop: 6 }}>
+              <span className="small" style={{ color: '#ffb02e' }}>
+                Configuración individual (difiere del grupo)
+              </span>
+              <button className="btn sm" onClick={() => setOverride(j.key, null)}>
+                Usar la del grupo
+              </button>
+            </div>
+          )}
+        </div>
+      </Section>
+      <Section title="Herrajes de esta unión">
+        {hw.length === 0 && <div className="small muted">Ninguno.</div>}
+        {hw.map((h, i) => (
+          <div key={i} className="small">
+            {h.qty} × {catalog.components.find((c) => c.id === h.itemId)?.name}
+          </div>
+        ))}
+        <div className="small muted" style={{ marginTop: 6 }}>
+          Los kits (tornillos y tuercas de cada escuadra) se expanden en el listado de materiales.
+        </div>
+      </Section>
+      {warns.length > 0 && (
+        <Section title="Advertencias">
+          {warns.map((w, i) => (
+            <div key={i} className={`warn-item ${w.severity}`}>
+              {w.message}
+            </div>
+          ))}
+        </Section>
+      )}
+    </>
+  );
+}
+
+function Overview({ model }: { model: Model }) {
+  const select = useStore((s) => s.select);
+  const flags = useStore((s) => s.flags);
+  const setFlags = useStore((s) => s.setFlags);
+  const hidden = new Set(flags.hidden);
+  const groups = new Map<string, Member[]>();
+  for (const m of model.assembly.members) groups.set(m.group, [...(groups.get(m.group) ?? []), m]);
+  return (
+    <>
+      <div className="empty">Hacé clic en una pieza del modelo 3D o en la lista para ver sus propiedades, mecanizados y uniones.</div>
+      {[...groups].map(([g, ms]) => (
+        <Section key={g} title={`${g} (${ms.length})`}>
+          {ms.map((m) => (
+            <div key={m.key} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
+              <a href="#" onClick={(e) => (e.preventDefault(), select({ kind: 'member', key: m.key }))} style={{ color: 'inherit', textDecoration: 'none' }}>
+                <span className="pid">{m.id}</span> {m.label} <span className="muted mono">{Math.round(m.length * 10) / 10}</span>
+              </a>
+              <Switch on={!hidden.has(m.key)} onChange={(on) => setFlags({ hidden: on ? flags.hidden.filter((k) => k !== m.key) : [...flags.hidden, m.key] })} />
+            </div>
+          ))}
+        </Section>
+      ))}
+      {model.assembly.panels.map((pn) => (
+        <Section key={pn.key} title="Superficie">
+          <div className="row small" style={{ justifyContent: 'space-between' }}>
+            <span>
+              <span className="pid">{pn.id}</span> {pn.label}
+            </span>
+            <Switch on={flags.showTop} onChange={(on) => setFlags({ showTop: on })} />
+          </div>
+        </Section>
+      ))}
+      {flags.hidden.length > 0 && (
+        <div style={{ padding: 10 }}>
+          <button className="btn sm" onClick={() => setFlags({ hidden: [] })}>
+            Mostrar todas las piezas
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function RightPanel({ model }: { model: Model }) {
+  const sel = useStore((s) => s.selection);
+  const select = useStore((s) => s.select);
+  const member = sel?.kind === 'member' ? model.assembly.members.find((m) => m.key === sel.key) : undefined;
+  const joint = sel?.kind === 'joint' && model.assembly.joints.some((j) => j.key === sel.key);
+  const panel = sel?.kind === 'panel' ? model.assembly.panels.find((p) => p.key === sel.key) : undefined;
+  return (
+    <aside className="side">
+      <div className="sec-h" style={{ cursor: 'default', borderBottom: '1px solid var(--line)' }}>
+        <span>Propiedades</span>
+        {sel && (
+          <button className="btn sm" onClick={() => select(null)}>
+            ✕
+          </button>
+        )}
+      </div>
+      {member && <MemberInspector m={member} model={model} />}
+      {joint && <JointInspector jKey={sel!.key} model={model} />}
+      {panel && (
+        <Section title={<><span className="pid">{panel.id}</span> {panel.label}</>}>
+          <dl className="kv">
+            <dt>Medidas</dt>
+            <dd>{panel.size.join(' × ')} mm</dd>
+            <dt>Superficie</dt>
+            <dd>{((panel.size[0] * panel.size[1]) / 1e6).toFixed(3)} m²</dd>
+            <dt>Cota inferior</dt>
+            <dd>{panel.min[2]} mm</dd>
+          </dl>
+        </Section>
+      )}
+      {!sel && <Overview model={model} />}
+    </aside>
+  );
+}

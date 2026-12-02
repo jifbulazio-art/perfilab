@@ -1,0 +1,326 @@
+import type { Axis, Catalog, ComponentItem, HardwareUse, Joint, Member, Panel, ProfileModel, Screw, Vec3, Warning } from '../domain/types';
+import { add, axisIndex, otherAxis, scale, sectionExtents, unit } from '../domain/geometry';
+import { CLEARANCE, DEFAULT_AXIAL_THREAD, NOMINAL_D, TAP_DRILL } from '../catalog/defaults';
+import type { GeneratedStructure } from '../typologies/types';
+
+// ============================================================================
+// Motor de uniones: a partir de las relaciones pieza-pieza determina
+// tornillería, escuadras, mecanizados y verifica compatibilidades e
+// interferencias. No asume que los orificios axiales vengan roscados.
+// ============================================================================
+
+export interface JointResolution {
+  hardware: HardwareUse[];
+  screws: Screw[];
+  warnings: Warning[];
+  notes: string[];
+}
+
+const ENGAGEMENT_FACTOR = 1.5; // longitud mínima de rosca en aluminio ≈ 1,5·d (hipótesis)
+
+function dirAxis(d: Vec3): { axis: Axis; sign: 1 | -1 } {
+  const i = d.findIndex((v) => Math.abs(v) > 0.5);
+  return { axis: (['x', 'y', 'z'] as Axis[])[i], sign: d[i] > 0 ? 1 : -1 };
+}
+
+const faceName = (axis: Axis, sign: number) => `${sign > 0 ? '+' : '-'}${axis}`;
+
+export function axialThread(p: ProfileModel): { thread: string; assumed: boolean } {
+  if (p.axial.thread) return { thread: p.axial.thread, assumed: false };
+  return { thread: DEFAULT_AXIAL_THREAD[p.series] ?? 'M8', assumed: true };
+}
+
+/** Posiciones de los orificios axiales centrales de la sección, en coordenadas (u=ancho, v=alto). */
+export function cellCenters(p: ProfileModel): [number, number][] {
+  const nx = Math.max(1, Math.round(p.width / p.module));
+  const ny = Math.max(1, Math.round(p.height / p.module));
+  const out: [number, number][] = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) out.push([-p.width / 2 + p.module / 2 + i * p.module, -p.height / 2 + p.module / 2 + j * p.module]);
+  return out;
+}
+
+function findScrew(cat: Catalog, thread: string, minLen: number): ComponentItem | null {
+  const list = cat.components
+    .filter((c) => c.category === 'tornillo' && c.thread === thread && c.standard === 'DIN 912' && (c.length ?? 0) >= minLen)
+    .sort((a, b) => (a.length ?? 0) - (b.length ?? 0));
+  return list[0] ?? null;
+}
+
+export function findBracket(cat: Catalog, p: ProfileModel, type: 'interna' | 'exterior'): ComponentItem | null {
+  const list = cat.components.filter((c) => c.category === 'escuadra' && c.series.includes(p.series) && c.id.includes(type));
+  return list.find((c) => c.id.includes(p.nominal)) ?? list.find((c) => c.slotSystem === p.slotSystem) ?? list[0] ?? null;
+}
+
+export function findBySeries(cat: Catalog, category: ComponentItem['category'], p: ProfileModel, extra?: (c: ComponentItem) => boolean): ComponentItem | null {
+  const list = cat.components.filter((c) => c.category === category && (c.series.length === 0 || c.series.includes(p.series)) && (!extra || extra(c)));
+  return list.find((c) => c.id.includes(p.nominal)) ?? list.find((c) => !c.slotSystem || c.slotSystem === p.slotSystem) ?? list[0] ?? null;
+}
+
+export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[], cat: Catalog, finishing: GeneratedStructure['finishing']): JointResolution {
+  const hardware: HardwareUse[] = [];
+  const screws: Screw[] = [];
+  const warnings: Warning[] = [];
+  const notes: string[] = [];
+  const byKey = new Map(members.map((m) => [m.key, m]));
+  const prof = (id: string) => cat.profiles.find((p) => p.id === id)!;
+  const warnedProfiles = new Set<string>();
+  const warnOnce = (code: string, w: Warning) => {
+    if (warnedProfiles.has(code)) return;
+    warnedProfiles.add(code);
+    warnings.push(w);
+  };
+
+  /** Registra un roscado de extremo verificando la geometría del orificio. */
+  const tapEnd = (m: Member, endIdx: 0 | 1, thread: string, depth: number, jointId: string, reason: string, uv: [number, number]) => {
+    const p = prof(m.profileId);
+    const offset = uv[0] !== 0 || uv[1] !== 0 ? ` (celda u=${uv[0]}, v=${uv[1]})` : '';
+    if (p.axial.threaded === 'si' && p.axial.thread === thread) {
+      notes.push(`${m.id}: orificio axial ya roscado ${thread} de fábrica (${reason}).`);
+      return;
+    }
+    let note = reason + offset;
+    if (p.axial.threaded === 'desconocido') {
+      note += ' · verificar si el orificio viene roscado de fábrica';
+      warnOnce(`rosca-${p.id}`, {
+        severity: 'advertencia',
+        code: 'rosca-desconocida',
+        message: `${p.name}: no está confirmado si los orificios axiales vienen roscados. Se incluye el roscado ${thread} como mecanizado necesario.`,
+        refs: [],
+      });
+    }
+    const td = TAP_DRILL[thread];
+    if (p.axial.diameter == null) {
+      warnOnce(`diam-${p.id}`, {
+        severity: 'advertencia',
+        code: 'diametro-axial-desconocido',
+        message: `${p.name}: falta el Ø del orificio axial. No se puede verificar que admita rosca ${thread} (broca de roscado ${td} mm).`,
+        refs: [],
+      });
+    } else if (td && p.axial.diameter > td + 0.3) {
+      warnings.push({ severity: 'error', code: 'rosca-incompatible', message: `${m.id}: el orificio axial Ø${p.axial.diameter} es mayor que la broca de roscado ${thread} (Ø${td}). No admite esa rosca.`, refs: [m.id] });
+    } else if (td && p.axial.diameter < td - 0.3) {
+      note += ` · ampliar a Ø${td} antes de roscar`;
+    }
+    m.machining.push({ kind: 'roscado-extremo', position: endIdx === 0 ? 0 : m.length, face: endIdx === 0 ? 'A' : 'B', axis: m.axis, offset: 0, diameter: NOMINAL_D[thread] ?? 8, depth, thread, jointId, note });
+  };
+
+  for (const j of joints) {
+    const a = byKey.get(j.a);
+    const b = byKey.get(j.b);
+    if (!a || !b) continue;
+    const pa = prof(a.profileId);
+    const pb = prof(b.profileId);
+    const { axis: dAx, sign } = dirAxis(j.direction);
+
+    if (pa.slotSystem !== pb.slotSystem) {
+      warnings.push({ severity: 'advertencia', code: 'ranuras-distintas', message: `${j.id}: ${a.id} y ${b.id} tienen sistemas de ranura distintos (${pa.slotSystem} / ${pb.slotSystem}).`, refs: [j.id] });
+    }
+
+    // ------------------------------------------------- tornillo axial pasante
+    if (j.spec.method === 'tornillo-axial') {
+      if (!pb.axial.centerBore) {
+        warnings.push({ severity: 'error', code: 'sin-orificio-axial', message: `${j.id}: ${b.id} (${pb.name}) no tiene orificio axial central.`, refs: [j.id, b.id] });
+      } else if (dAx === a.axis) {
+        warnings.push({ severity: 'error', code: 'union-colineal', message: `${j.id}: la dirección de la unión es paralela al eje de ${a.id}.`, refs: [j.id] });
+      } else {
+        const { thread, assumed } = axialThread(pb);
+        if (assumed) {
+          warnOnce(`assumed-${pb.id}`, { severity: 'info', code: 'rosca-asumida', message: `${pb.name}: rosca axial no informada; se asume ${thread} (convención serie ${pb.series}).`, refs: [] });
+        }
+        const d = NOMINAL_D[thread] ?? 8;
+        const dimA = sectionExtents(a, pa)[dAx];
+        const minEng = ENGAGEMENT_FACTOR * d;
+        const screw = findScrew(cat, thread, dimA + minEng);
+        if (!screw) {
+          warnings.push({ severity: 'error', code: 'sin-tornillo', message: `${j.id}: no hay tornillo DIN 912 ${thread} de longitud ≥ ${Math.ceil(dimA + minEng)} mm en el catálogo.`, refs: [j.id] });
+        } else {
+          const engagement = (screw.length ?? 0) - dimA;
+          const cells = cellCenters(pb);
+          const vAxis = otherAxis(b.axis, b.widthAxis);
+          const contactFaceInA = faceName(dAx, -sign);
+          const farFace = faceName(dAx, sign);
+          for (const [u, v] of cells) {
+            const p0 = add(add(j.point, scale(unit(b.widthAxis), u)), scale(unit(vAxis), v));
+            const posA = p0[axisIndex(a.axis)] - a.start[axisIndex(a.axis)];
+            const crossAx = otherAxis(a.axis, dAx);
+            const offCross = p0[axisIndex(crossAx)] - a.start[axisIndex(crossAx)];
+            a.machining.push({
+              kind: 'perforacion-pasante',
+              position: posA,
+              face: farFace,
+              axis: dAx,
+              diameter: CLEARANCE[thread] ?? d + 1,
+              depth: 'pasante',
+              offset: offCross,
+              thread: null,
+              jointId: j.id,
+              note: `Paso para ${thread}×${screw.length} hacia ${b.id}${Math.abs(offCross) > 0.01 ? ` · desplazado ${offCross.toFixed(1)} mm del eje` : ''} · cara de contacto ${contactFaceInA}`,
+            });
+            tapEnd(b, j.bEnd, thread, Math.ceil(engagement + 3), j.id, `Rosca ${thread} prof. ${Math.ceil(engagement + 3)} para unión con ${a.id}`, [u, v]);
+            hardware.push({ itemId: screw.id, qty: 1, jointId: j.id, reason: `Unión ${a.id}–${b.id}` });
+            const unitDir = j.direction as Vec3;
+            const head = add(p0, scale(unitDir, dimA));
+            const tip = add(p0, scale(unitDir, -engagement));
+            screws.push({ jointId: j.id, itemId: screw.id, from: head, to: tip, diameter: d });
+
+            // ¿la cabeza queda contra la tabla u otra superficie?
+            const headPlane = head[axisIndex(dAx)];
+            for (const pn of panels) {
+              const i = axisIndex(dAx);
+              const touches = sign > 0 ? Math.abs(pn.min[i] - headPlane) < 0.01 : Math.abs(pn.min[i] + pn.size[i] - headPlane) < 0.01;
+              if (touches && screw.headHeight) {
+                warnOnce(`head-${pn.id}-${j.group}`, {
+                  severity: 'advertencia',
+                  code: 'cabeza-contra-tabla',
+                  message: `Uniones ${j.group}: la cabeza del tornillo (${screw.headHeight} mm) queda entre el perfil y ${pn.label}. Requiere alojamiento Ø${(screw.headDiameter ?? 13) + 2} × ${screw.headHeight + 1} mm en la tabla o cabeza baja.`,
+                  refs: [j.id],
+                });
+              }
+            }
+          }
+          if (engagement < minEng) {
+            warnings.push({ severity: 'advertencia', code: 'rosca-corta', message: `${j.id}: penetración de rosca ${engagement.toFixed(1)} mm < ${minEng.toFixed(1)} mm recomendada.`, refs: [j.id] });
+          }
+        }
+      }
+    } else if (j.spec.method === 'anclaje-oculto') {
+      warnings.push({ severity: 'info', code: 'anclaje-pendiente', message: `${j.id}: conector de anclaje oculto pendiente de implementación (no se computan mecanizados).`, refs: [j.id] });
+    }
+
+    // ------------------------------------------------------------- escuadras
+    if (j.spec.bracketType !== 'ninguna' && j.spec.bracketCount > 0) {
+      const br = findBracket(cat, pb, j.spec.bracketType);
+      if (!br) {
+        warnings.push({ severity: 'advertencia', code: 'sin-escuadra', message: `${j.id}: no hay escuadra ${j.spec.bracketType} compatible con la serie ${pb.series} en el catálogo.`, refs: [j.id] });
+      } else {
+        if (br.slotSystem && (br.slotSystem !== pa.slotSystem || br.slotSystem !== pb.slotSystem)) {
+          warnings.push({ severity: 'advertencia', code: 'escuadra-ranura', message: `${j.id}: ${br.name} es para ${br.slotSystem}; los perfiles usan ${pa.slotSystem}/${pb.slotSystem}.`, refs: [j.id] });
+        }
+        hardware.push({ itemId: br.id, qty: j.spec.bracketCount, jointId: j.id, reason: `Escuadras ${a.id}–${b.id}` });
+      }
+    } else if (j.spec.method === 'solo-escuadras') {
+      warnings.push({ severity: 'error', code: 'union-sin-fijacion', message: `${j.id}: método "sólo escuadras" sin escuadras: la unión no tiene fijación.`, refs: [j.id] });
+    }
+    if (j.spec.method === 'solo-escuadras' || j.spec.bracketCount === 0 || j.spec.bracketType === 'ninguna') {
+      if (j.spec.method === 'tornillo-axial') {
+        warnOnce(`rot-${j.group}`, {
+          severity: 'info',
+          code: 'rotacion-union',
+          message: `Uniones ${j.group}: un único tornillo axial no impide el giro de la pieza alrededor del tornillo. Se recomiendan escuadras.`,
+          refs: [],
+        });
+      }
+    }
+  }
+
+  // --------------------------------------------------------- extremos de pieza
+  for (const m of members) {
+    const p = prof(m.profileId);
+    m.ends.forEach((e, idx) => {
+      if (e.kind === 'nivelador') {
+        const lev = findBySeries(cat, 'nivelador', p);
+        const { thread } = axialThread(p);
+        if (!lev) warnings.push({ severity: 'advertencia', code: 'sin-nivelador', message: `No hay pata niveladora compatible con la serie ${p.series}.`, refs: [m.id] });
+        else {
+          if (lev.thread !== thread) warnings.push({ severity: 'advertencia', code: 'nivelador-rosca', message: `${m.id}: nivelador ${lev.thread} vs rosca axial ${thread}.`, refs: [m.id] });
+          hardware.push({ itemId: lev.id, qty: 1, jointId: null, reason: `Nivelador ${m.id}` });
+          tapEnd(m, idx as 0 | 1, lev.thread ?? thread, 20, '', `Rosca ${lev.thread ?? thread} para pata niveladora`, [0, 0]);
+        }
+      }
+      if (e.cap) {
+        const cap = cat.components.find((c) => c.category === 'tapa' && c.id === `tapa-${p.nominal}`) ?? null;
+        if (!cap) warnOnce(`cap-${p.nominal}`, { severity: 'advertencia', code: 'sin-tapa', message: `No hay tapa terminal ${p.nominal} en el catálogo.`, refs: [] });
+        else hardware.push({ itemId: cap.id, qty: 1, jointId: null, reason: `Tapa ${m.id} extremo ${idx === 0 ? 'A' : 'B'}` });
+      }
+    });
+  }
+
+  // ---------------------------------------------------------- cubreranuras
+  if (finishing.slotCovers) {
+    const perSystem = new Map<string, number>();
+    for (const m of members) {
+      const p = prof(m.profileId);
+      const ext = sectionExtents(m, p);
+      let slotLen = 0;
+      for (const fa of (['x', 'y', 'z'] as Axis[]).filter((x) => x !== m.axis)) {
+        const other = otherAxis(m.axis, fa);
+        const slotsOnFace = Math.max(1, Math.round(ext[other] / p.module));
+        for (const sg of [-1, 1]) {
+          const plane = m.start[axisIndex(fa)] + (sg * ext[fa]) / 2;
+          const covered = panels.some((pn) => (sg > 0 ? Math.abs(pn.min[axisIndex(fa)] - plane) < 0.01 : Math.abs(pn.min[axisIndex(fa)] + pn.size[axisIndex(fa)] - plane) < 0.01));
+          if (!covered) slotLen += slotsOnFace * m.length;
+        }
+      }
+      const item = findBySeries(cat, 'cubreranura', p);
+      if (item) perSystem.set(item.id, (perSystem.get(item.id) ?? 0) + slotLen / 1000);
+    }
+    for (const [id, meters] of perSystem) hardware.push({ itemId: id, qty: Math.round(meters * 100) / 100, jointId: null, reason: 'Cubreranuras en caras no cubiertas por la tabla (aprox.: no descuenta escuadras ni uniones)' });
+  }
+
+  // ---------------------------------------------------- fijaciones del tablero
+  if (finishing.tabletopFixings && panels.length) {
+    const pn = panels[0];
+    for (const m of members) {
+      const p = prof(m.profileId);
+      const top = m.start[2] + sectionExtents(m, p).z / 2;
+      if (Math.abs(top - pn.min[2]) > 0.01 || m.axis === 'z') continue;
+      const n = m.role === 'larguero-superior' ? Math.max(2, Math.round(m.length / 400)) : 1;
+      const item = findBySeries(cat, 'fijacion-tablero', p);
+      if (item) hardware.push({ itemId: item.id, qty: n, jointId: null, reason: `Fijación de tabla sobre ${m.id}` });
+    }
+  }
+
+  // ------------------------------------------------------ interferencias
+  for (const m of members) {
+    const holes = m.machining.filter((h) => h.kind === 'perforacion-pasante');
+    for (let i = 0; i < holes.length; i++) {
+      for (let k = i + 1; k < holes.length; k++) {
+        const h1 = holes[i];
+        const h2 = holes[k];
+        const gap = Math.abs(h1.position - h2.position);
+        const minGap = (h1.diameter + h2.diameter) / 2 + 2;
+        if (gap >= minGap) continue;
+        if (h1.axis !== h2.axis) {
+          warnings.push({
+            severity: 'error',
+            code: 'interferencia-perforaciones',
+            message: `${m.id}: las perforaciones de ${h1.jointId} (eje ${h1.axis}) y ${h2.jointId} (eje ${h2.axis}) se cruzan a ${h1.position.toFixed(1)} mm del extremo A: los tornillos colisionan dentro del perfil. Desplazar una de las piezas ≥ ${minGap.toFixed(1)} mm o cambiar el método de unión.`,
+            refs: [m.id, h1.jointId, h2.jointId],
+          });
+        } else if (h1.face !== h2.face) {
+          warnings.push({
+            severity: 'error',
+            code: 'tornillos-enfrentados',
+            message: `${m.id}: dos tornillos pasantes enfrentados (${h1.jointId}, ${h2.jointId}) en la misma posición: no pueden atravesar ambos el perfil.`,
+            refs: [m.id, h1.jointId, h2.jointId],
+          });
+        }
+      }
+    }
+  }
+
+  return { hardware, screws, warnings, notes };
+}
+
+/**
+ * Firma de mecanizado invariante a la orientación física de la pieza: una
+ * pieza puede darse vuelta de punta (A↔B) o girarse sobre su eje, por lo que
+ * piezas espejadas (p.ej. larguero delantero y trasero) son la misma marca.
+ */
+export function machiningSignature(m: Member, p: ProfileModel): string {
+  const square = Math.abs(p.width - p.height) < 0.01;
+  const variants: string[] = [];
+  for (const reversed of [false, true]) {
+    const holes = m.machining.map((h) => ({ ...h, position: reversed ? m.length - h.position : h.position, face: h.kind === 'roscado-extremo' ? (reversed ? (h.face === 'A' ? 'B' : 'A') : h.face) : '' }));
+    holes.sort((a, b) => a.position - b.position || a.kind.localeCompare(b.kind));
+    const cls = new Map<string, string>();
+    const axisClass = (ax: Axis | null) => {
+      if (!ax || ax === m.axis) return 'ax';
+      if (!square) return ax === m.widthAxis ? 'w' : 'h';
+      if (!cls.has(ax)) cls.set(ax, cls.size === 0 ? 'a' : 'b');
+      return cls.get(ax)!;
+    };
+    variants.push(holes.map((h) => `${h.kind}|${h.face}|${axisClass(h.axis)}|${h.position.toFixed(1)}|${Math.abs(h.offset).toFixed(1)}|${h.diameter}|${h.thread ?? ''}|${h.depth}`).join(';'));
+  }
+  return variants.sort()[0];
+}

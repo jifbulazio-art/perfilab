@@ -1,0 +1,196 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import type { Catalog, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
+import { createDefaultCatalog } from '../catalog/defaults';
+import { newProjectFromTypology } from '../engine/model';
+import { getTypology } from '../typologies/registry';
+import { setPath } from '../typologies/types';
+
+export type MainView = 'diseno' | 'planos' | 'catalogo' | 'proyectos';
+export type BottomTab = 'piezas' | 'bom' | 'presupuesto' | 'barras' | 'estructura' | 'comparar' | 'advertencias';
+export type Selection = { kind: 'member' | 'joint' | 'panel'; key: string } | null;
+
+export interface ViewFlags {
+  showTop: boolean;
+  showJoints: boolean;
+  showScrews: boolean;
+  showDims: boolean;
+  technical: boolean;
+  ortho: boolean;
+  explode: number;
+  clip: boolean;
+  clipPos: number; // 0..1 a lo largo de X
+  hidden: string[]; // keys
+  colorByMark: boolean;
+}
+
+type CatalogCollection = 'profiles' | 'components' | 'surfaces' | 'suppliers' | 'prices';
+
+interface State {
+  catalog: Catalog;
+  projects: Project[];
+  currentId: string;
+  templates: Template[];
+  inventory: RemnantPiece[];
+  // UI (no persistido)
+  view: MainView;
+  bottomTab: BottomTab;
+  bottomOpen: boolean;
+  selection: Selection;
+  flags: ViewFlags;
+  cameraPreset: { name: string; n: number } | null;
+
+  current: () => Project;
+  setView: (v: MainView) => void;
+  setBottomTab: (t: BottomTab) => void;
+  toggleBottom: (open?: boolean) => void;
+  select: (s: Selection) => void;
+  setFlags: (f: Partial<ViewFlags>) => void;
+  setCameraPreset: (name: string) => void;
+
+  updateProject: (patch: Partial<Project>) => void;
+  setParam: (path: string, value: unknown) => void;
+  setJointOverride: (key: string, spec: Partial<JointSpec> | null) => void;
+  removeMember: (key: string) => void;
+  restoreMembers: () => void;
+
+  newProject: (typologyId: string) => void;
+  openProject: (id: string) => void;
+  duplicateProject: (id: string, asVariant: boolean) => void;
+  deleteProject: (id: string) => void;
+  importProject: (p: Project) => void;
+  changeTypology: (typologyId: string) => void;
+
+  saveTemplate: (name: string) => void;
+  newFromTemplate: (id: string) => void;
+  deleteTemplate: (id: string) => void;
+
+  upsertCatalog: <K extends CatalogCollection>(col: K, item: Catalog[K][number]) => void;
+  deleteCatalog: (col: CatalogCollection, id: string) => void;
+  setCatalog: (c: Catalog) => void;
+  setUsdRate: (r: number | null) => void;
+
+  addRemnants: (r: RemnantPiece[]) => void;
+  removeRemnant: (id: string) => void;
+}
+
+const first = newProjectFromTypology('escritorio', 'Escritorio de referencia 1500×700');
+
+const stamp = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString() });
+
+export const useStore = create<State>()(
+  persist(
+    (set, get) => ({
+      catalog: createDefaultCatalog(),
+      projects: [first],
+      currentId: first.id,
+      templates: [],
+      inventory: [],
+      view: 'diseno',
+      bottomTab: 'piezas',
+      bottomOpen: true,
+      selection: null,
+      flags: { showTop: true, showJoints: false, showScrews: false, showDims: true, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false },
+      cameraPreset: null,
+
+      current: () => get().projects.find((p) => p.id === get().currentId) ?? get().projects[0],
+      setView: (view) => set({ view }),
+      setBottomTab: (bottomTab) => set({ bottomTab, bottomOpen: true }),
+      toggleBottom: (open) => set((s) => ({ bottomOpen: open ?? !s.bottomOpen })),
+      select: (selection) => set({ selection }),
+      setFlags: (f) => set((s) => ({ flags: { ...s.flags, ...f } })),
+      setCameraPreset: (name) => set((s) => ({ cameraPreset: { name, n: (s.cameraPreset?.n ?? 0) + 1 } })),
+
+      updateProject: (patch) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, ...patch }) : p)) })),
+      setParam: (path, value) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, params: setPath(p.params, path, value) }) : p)) })),
+      setJointOverride: (key, spec) =>
+        set((s) => ({
+          projects: s.projects.map((p) => {
+            if (p.id !== s.currentId) return p;
+            const o = { ...p.jointOverrides };
+            if (spec === null) delete o[key];
+            else o[key] = { ...(o[key] ?? {}), ...spec };
+            return stamp({ ...p, jointOverrides: o });
+          }),
+        })),
+      removeMember: (key) => {
+        set((s) => ({ selection: null, projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, removed: [...new Set([...p.removed, key])] }) : p)) }));
+      },
+      restoreMembers: () => get().updateProject({ removed: [] }),
+
+      newProject: (typologyId) => {
+        const p = newProjectFromTypology(typologyId);
+        set((s) => ({ projects: [...s.projects, p], currentId: p.id, selection: null, view: 'diseno' }));
+      },
+      openProject: (id) => set({ currentId: id, selection: null, view: 'diseno' }),
+      duplicateProject: (id, asVariant) => {
+        const src = get().projects.find((p) => p.id === id);
+        if (!src) return;
+        const now = new Date().toISOString();
+        const nid = `prj-${Math.random().toString(36).slice(2, 10)}`;
+        const siblings = get().projects.filter((p) => p.variantGroup === src.variantGroup).length;
+        const copy: Project = {
+          ...structuredClone(src),
+          id: nid,
+          name: asVariant ? src.name : `${src.name} (copia)`,
+          variantGroup: asVariant ? src.variantGroup : nid,
+          variantName: asVariant ? `Variante ${String.fromCharCode(65 + siblings)}` : 'Base',
+          createdAt: now,
+          updatedAt: now,
+        };
+        set((s) => ({ projects: [...s.projects, copy], currentId: nid, selection: null }));
+      },
+      deleteProject: (id) =>
+        set((s) => {
+          const rest = s.projects.filter((p) => p.id !== id);
+          if (!rest.length) {
+            const p = newProjectFromTypology('escritorio');
+            return { projects: [p], currentId: p.id };
+          }
+          return { projects: rest, currentId: s.currentId === id ? rest[0].id : s.currentId };
+        }),
+      importProject: (p) => {
+        const nid = get().projects.some((x) => x.id === p.id) ? `prj-${Math.random().toString(36).slice(2, 10)}` : p.id;
+        const base = newProjectFromTypology(p.typologyId);
+        const merged: Project = { ...base, ...p, id: nid, purchase: { ...base.purchase, ...p.purchase }, loads: { ...base.loads, ...p.loads } };
+        set((s) => ({ projects: [...s.projects, merged], currentId: nid, view: 'diseno' }));
+      },
+      changeTypology: (typologyId) => {
+        const t = getTypology(typologyId);
+        get().updateProject({ typologyId, params: t.defaults(), jointOverrides: {}, removed: [], loads: { ...get().current().loads, ...(t.defaultLoads?.() ?? {}) } });
+        set({ selection: null });
+      },
+
+      saveTemplate: (name) => {
+        const p = get().current();
+        set((s) => ({ templates: [...s.templates, { id: `tpl-${Date.now()}`, name, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString() }] }));
+      },
+      newFromTemplate: (id) => {
+        const t = get().templates.find((x) => x.id === id);
+        if (!t) return;
+        const p = newProjectFromTypology(t.typologyId, t.name);
+        p.params = structuredClone(t.params);
+        set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
+      },
+      deleteTemplate: (id) => set((s) => ({ templates: s.templates.filter((t) => t.id !== id) })),
+
+      upsertCatalog: (col, item) =>
+        set((s) => {
+          const arr = s.catalog[col] as { id: string }[];
+          const i = arr.findIndex((x) => x.id === (item as { id: string }).id);
+          const next = i >= 0 ? arr.map((x, k) => (k === i ? item : x)) : [...arr, item];
+          return { catalog: { ...s.catalog, [col]: next } };
+        }),
+      deleteCatalog: (col, id) => set((s) => ({ catalog: { ...s.catalog, [col]: (s.catalog[col] as { id: string }[]).filter((x) => x.id !== id) } })),
+      setCatalog: (catalog) => set({ catalog }),
+      setUsdRate: (usdRate) => set((s) => ({ catalog: { ...s.catalog, usdRate } })),
+
+      addRemnants: (r) => set((s) => ({ inventory: [...s.inventory, ...r] })),
+      removeRemnant: (id) => set((s) => ({ inventory: s.inventory.filter((x) => x.id !== id) })),
+    }),
+    {
+      name: 'perfilab-v1',
+      partialize: (s) => ({ catalog: s.catalog, projects: s.projects, currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
+    },
+  ),
+);

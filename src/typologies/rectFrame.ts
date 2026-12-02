@@ -1,0 +1,601 @@
+import type { Axis, Catalog, JointSpec, Member, MemberEnd, MemberRole, ProfileModel, Vec3, Warning } from '../domain/types';
+import { sectionExtents } from '../domain/geometry';
+import type { GeneratedStructure, ParamGroup, Typology } from './types';
+
+// ============================================================================
+// Generador de bastidor rectangular: escritorios, mesas, bancos, mesadas.
+// Todas las longitudes de corte se derivan de las dimensiones generales, de
+// las secciones reales de los perfiles del catálogo y del tipo de ensamble.
+// ============================================================================
+
+export type Orientation = 'canto' | 'plano';
+
+export interface RectParams {
+  width: number;
+  depth: number;
+  height: number;
+  topEnabled: boolean;
+  topThickness: number;
+  topMaterial: string;
+  topColor: string;
+  overhangSides: number;
+  overhangFront: number;
+  overhangBack: number;
+  levelers: boolean;
+  levelerHeight: number;
+  assembly: 'A' | 'B' | 'C';
+  profiles: { legs: string; rails: string; cross: string; lower: string };
+  orientation: { rails: Orientation; cross: Orientation; lower: Orientation };
+  legCount: 4 | 6;
+  legInset: number;
+  crossEndInset: number;
+  crossIntermediate: number;
+  lower: {
+    rear: boolean;
+    rearHeight: number;
+    front: boolean;
+    frontHeight: number;
+    sides: boolean;
+    sidesHeight: number;
+  };
+  joints: { legRail: JointSpec; crossRail: JointSpec; lowerLeg: JointSpec };
+  finish: 'natural' | 'anodizado' | 'anodizado-negro';
+  endCaps: boolean;
+  slotCovers: boolean;
+  tabletopFixings: boolean;
+  diagonals: boolean;
+}
+
+const P4040 = '4040-aluar-cncshop';
+
+export function rectDefaults(over: Partial<RectParams> = {}): RectParams {
+  const base: RectParams = {
+    width: 1500,
+    depth: 700,
+    height: 750,
+    topEnabled: true,
+    topThickness: 25,
+    topMaterial: 'mdf',
+    topColor: '#c9b79c',
+    overhangSides: 0,
+    overhangFront: 0,
+    overhangBack: 0,
+    levelers: true,
+    levelerHeight: 10,
+    assembly: 'A',
+    profiles: { legs: P4040, rails: P4040, cross: P4040, lower: P4040 },
+    orientation: { rails: 'canto', cross: 'canto', lower: 'canto' },
+    legCount: 4,
+    legInset: 0,
+    crossEndInset: 0,
+    crossIntermediate: 1,
+    lower: { rear: false, rearHeight: 120, front: false, frontHeight: 120, sides: false, sidesHeight: 120 },
+    joints: {
+      legRail: { method: 'tornillo-axial', bracketType: 'interna', bracketCount: 2 },
+      crossRail: { method: 'tornillo-axial', bracketType: 'interna', bracketCount: 1 },
+      lowerLeg: { method: 'tornillo-axial', bracketType: 'interna', bracketCount: 1 },
+    },
+    finish: 'natural',
+    endCaps: false,
+    slotCovers: false,
+    tabletopFixings: true,
+    diagonals: false,
+  };
+  return { ...base, ...over, profiles: { ...base.profiles, ...over.profiles }, orientation: { ...base.orientation, ...over.orientation }, lower: { ...base.lower, ...over.lower }, joints: { ...base.joints, ...over.joints } };
+}
+
+function hWidthAxis(axis: Axis, o: Orientation): Axis {
+  // canto: la ALTURA del perfil queda vertical → el ancho queda horizontal
+  const horizontalOther: Axis = axis === 'x' ? 'y' : 'x';
+  return o === 'canto' ? horizontalOther : 'z';
+}
+
+const end = (kind: MemberEnd['kind'], caps: boolean): MemberEnd => ({ kind, cap: caps && kind === 'libre', covered: kind === 'oculto' });
+
+export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog): GeneratedStructure {
+  const p = rectDefaults(raw as Partial<RectParams>);
+  const warnings: Warning[] = [];
+  const notes: string[] = [];
+  const prof = (id: string): ProfileModel => {
+    const f = catalog.profiles.find((x) => x.id === id) ?? catalog.profiles.find((x) => x.id === p.profiles.legs) ?? catalog.profiles[0];
+    if (f.id !== id) warnings.push({ severity: 'error', code: 'perfil-inexistente', message: `El perfil "${id}" no existe en el catálogo; se usa "${f.name}".`, refs: [] });
+    return f;
+  };
+  const pL = prof(p.profiles.legs);
+  const pR = prof(p.profiles.rails || p.profiles.legs);
+  const pC = prof(p.profiles.cross || p.profiles.legs);
+  const pB = prof(p.profiles.lower || p.profiles.legs);
+
+  // ------------------------------------------------ criterio estético: series
+  const series = new Set([pL, pR, pC, pB].map((x) => x.series));
+  if (series.size > 1) {
+    warnings.push({
+      severity: 'advertencia',
+      code: 'mezcla-series',
+      message: `Se combinan perfiles de distintas series (${[...series].join(' / ')}). Rompe la homogeneidad visual definida como criterio (combinaciones admitidas: 20+20, 40+40).`,
+      refs: [],
+    });
+  }
+
+  const memberCaps = p.endCaps;
+  const legsExt = sectionExtents({ axis: 'z', widthAxis: 'x' }, pL);
+  const ex = legsExt.x;
+  const ey = legsExt.y;
+  const railWA = hWidthAxis('x', p.orientation.rails);
+  const railExt = sectionExtents({ axis: 'x', widthAxis: railWA }, pR);
+  const hR = railExt.z;
+  const bR = railExt.y;
+  const crossWA = hWidthAxis('y', p.orientation.cross);
+  const crossExt = sectionExtents({ axis: 'y', widthAxis: crossWA }, pC);
+  const hC = crossExt.z;
+  const bC = crossExt.x;
+  const lowerWAx = hWidthAxis('x', p.orientation.lower);
+  const lowerWAy = hWidthAxis('y', p.orientation.lower);
+  const lowerExtX = sectionExtents({ axis: 'x', widthAxis: lowerWAx }, pB);
+  const lowerExtY = sectionExtents({ axis: 'y', widthAxis: lowerWAy }, pB);
+
+  const x0 = p.overhangSides;
+  const Wf = p.width - 2 * p.overhangSides;
+  const y0 = p.overhangFront;
+  const Df = p.depth - p.overhangFront - p.overhangBack;
+  const topT = p.topEnabled ? p.topThickness : 0;
+  const zTop = p.height - topT;
+  const zFloor = p.levelers ? p.levelerHeight : 0;
+
+  if (p.assembly === 'C') {
+    warnings.push({ severity: 'info', code: 'config-c-pendiente', message: 'Configuración C (estructura personalizada) pendiente de implementación: se genera la configuración A.', refs: [] });
+  }
+  const A = p.assembly !== 'B';
+
+  // ---------------------------------------------------------------- patas
+  const legXs: number[] = [x0 + p.legInset + ex / 2, x0 + Wf - p.legInset - ex / 2];
+  if (p.legCount === 6) legXs.splice(1, 0, x0 + Wf / 2);
+  const legYFront = y0 + ey / 2;
+  const legYBack = y0 + Df - ey / 2;
+  const legTop = A ? zTop - hR : zTop;
+  const legLen = legTop - zFloor;
+
+  const members: GeneratedStructure['members'] = [];
+  const joints: GeneratedStructure['joints'] = [];
+  const add = (m: Omit<Member, 'id' | 'machining' | 'ends'> & { ends?: [MemberEnd, MemberEnd] }) => {
+    members.push({ ends: [end('tope', memberCaps), end('tope', memberCaps)], ...m });
+  };
+  const legKey = (side: 'F' | 'T', i: number) => `pata-${side}${i + 1}`;
+  const legLabel = (side: 'F' | 'T', i: number) => {
+    const pos = legXs.length === 4 ? '' : i === 0 ? 'izquierda' : i === legXs.length - 1 ? 'derecha' : 'central';
+    const names = i === 0 ? 'izquierda' : i === legXs.length - 1 ? 'derecha' : 'central';
+    return `Pata ${side === 'F' ? 'delantera' : 'trasera'} ${pos || names}`;
+  };
+
+  const legBottomEnd: MemberEnd = p.levelers ? { kind: 'nivelador', cap: false, covered: false } : end('libre', memberCaps);
+  const legTopEnd: MemberEnd = A ? end('tope', false) : { kind: 'oculto', cap: false, covered: true };
+
+  legXs.forEach((lx, i) => {
+    for (const side of ['F', 'T'] as const) {
+      add({
+        key: legKey(side, i),
+        role: 'pata',
+        label: legLabel(side, i),
+        profileId: pL.id,
+        axis: 'z',
+        start: [lx, side === 'F' ? legYFront : legYBack, zFloor],
+        length: legLen,
+        widthAxis: 'x',
+        optional: false,
+        group: 'Patas',
+        ends: [legBottomEnd, legTopEnd],
+      });
+    }
+  });
+
+  const zc = (h: number) => zTop - h / 2;
+  const legRailSpec = p.joints.legRail;
+  const crossSpec = p.joints.crossRail;
+  const lowerSpec = p.joints.lowerLeg;
+
+  // ------------------------------------------------- largueros superiores
+  if (A) {
+    for (const side of ['F', 'T'] as const) {
+      const key = `larguero-sup-${side}`;
+      add({
+        key,
+        role: 'larguero-superior',
+        label: `Larguero superior ${side === 'F' ? 'delantero' : 'trasero'}`,
+        profileId: pR.id,
+        axis: 'x',
+        start: [x0, side === 'F' ? y0 + bR / 2 : y0 + Df - bR / 2, zc(hR)],
+        length: Wf,
+        widthAxis: railWA,
+        optional: false,
+        group: 'Bastidor superior',
+        ends: [end('libre', memberCaps), end('libre', memberCaps)],
+      });
+      legXs.forEach((lx, i) => {
+        joints.push({
+          key: `j-${legKey(side, i)}-${key}`,
+          group: 'pata-larguero',
+          label: `Pata → larguero (${side === 'F' ? 'del.' : 'tras.'} ${i + 1})`,
+          a: key,
+          b: legKey(side, i),
+          bEnd: 1,
+          direction: [0, 0, 1],
+          point: [lx, side === 'F' ? legYFront : legYBack, legTop],
+          spec: { ...legRailSpec },
+        });
+      });
+    }
+  } else {
+    // B: largueros entre patas (un tramo por vano)
+    for (const side of ['F', 'T'] as const) {
+      for (let i = 0; i < legXs.length - 1; i++) {
+        const xa = legXs[i] + ex / 2;
+        const xb = legXs[i + 1] - ex / 2;
+        const key = `larguero-sup-${side}${legXs.length > 2 ? i + 1 : ''}`;
+        add({
+          key,
+          role: 'larguero-superior',
+          label: `Larguero superior ${side === 'F' ? 'delantero' : 'trasero'}${legXs.length > 2 ? ` tramo ${i + 1}` : ''}`,
+          profileId: pR.id,
+          axis: 'x',
+          start: [xa, side === 'F' ? y0 + bR / 2 : y0 + Df - bR / 2, zc(hR)],
+          length: xb - xa,
+          widthAxis: railWA,
+          optional: false,
+          group: 'Bastidor superior',
+        });
+        const legY = side === 'F' ? legYFront : legYBack;
+        joints.push({ key: `j-${key}-a`, group: 'pata-larguero', label: `Larguero → pata`, a: legKey(side, i), b: key, bEnd: 0, direction: [-1, 0, 0], point: [xa, legY, zc(hR)], spec: { ...legRailSpec } });
+        joints.push({ key: `j-${key}-b`, group: 'pata-larguero', label: `Larguero → pata`, a: legKey(side, i + 1), b: key, bEnd: 1, direction: [1, 0, 0], point: [xb, legY, zc(hR)], spec: { ...legRailSpec } });
+      }
+    }
+    if (p.legInset > 0) {
+      warnings.push({ severity: 'info', code: 'b-retranqueo', message: `En configuración B el bastidor termina en las patas: la tabla queda en voladizo ${p.legInset + p.overhangSides} mm a cada lado.`, refs: [] });
+    }
+  }
+
+  // ------------------------------------------------ travesaños superiores
+  const crossXs: { x: number; kind: 'extremo' | 'intermedio' }[] = [];
+  if (A) {
+    const xl = x0 + p.crossEndInset + bC / 2;
+    const xr = x0 + Wf - p.crossEndInset - bC / 2;
+    crossXs.push({ x: xl, kind: 'extremo' });
+    for (let k = 1; k <= p.crossIntermediate; k++) crossXs.push({ x: xl + ((xr - xl) * k) / (p.crossIntermediate + 1), kind: 'intermedio' });
+    crossXs.push({ x: xr, kind: 'extremo' });
+  } else {
+    // B: travesaños laterales entre patas + intermedios entre largueros
+    for (const lx of [legXs[0], legXs[legXs.length - 1]]) crossXs.push({ x: lx, kind: 'extremo' });
+    const xl = legXs[0];
+    const xr = legXs[legXs.length - 1];
+    for (let k = 1; k <= p.crossIntermediate; k++) crossXs.push({ x: xl + ((xr - xl) * k) / (p.crossIntermediate + 1), kind: 'intermedio' });
+    crossXs.sort((a, b) => a.x - b.x);
+  }
+
+  crossXs.forEach((c, i) => {
+    const key = `travesano-sup-${i + 1}`;
+    const legIdx = !A ? legXs.findIndex((lx) => Math.abs(lx - c.x) < 0.5) : -1;
+    const betweenLegs = legIdx >= 0;
+    const ya = betweenLegs ? y0 + ey : y0 + bR;
+    const yb = betweenLegs ? y0 + Df - ey : y0 + Df - bR;
+    const label = c.kind === 'extremo' ? `Travesaño superior ${c.x < x0 + Wf / 2 ? 'izquierdo' : 'derecho'}` : `Travesaño superior intermedio${crossXs.filter((q) => q.kind === 'intermedio').length > 1 ? ` ${i}` : ''}`;
+    add({
+      key,
+      role: 'travesano-superior',
+      label,
+      profileId: pC.id,
+      axis: 'y',
+      start: [c.x, ya, zc(hC)],
+      length: yb - ya,
+      widthAxis: crossWA,
+      optional: false,
+      group: 'Bastidor superior',
+    });
+    if (betweenLegs) {
+      joints.push({ key: `j-${key}-a`, group: 'travesano-pata', label: 'Travesaño → pata', a: legKey('F', legIdx), b: key, bEnd: 0, direction: [0, -1, 0], point: [c.x, ya, zc(hC)], spec: { ...legRailSpec } });
+      joints.push({ key: `j-${key}-b`, group: 'travesano-pata', label: 'Travesaño → pata', a: legKey('T', legIdx), b: key, bEnd: 1, direction: [0, 1, 0], point: [c.x, yb, zc(hC)], spec: { ...legRailSpec } });
+    } else {
+      const railAt = (side: 'F' | 'T') => {
+        if (A) return `larguero-sup-${side}`;
+        const seg = legXs.findIndex((lx, k) => k < legXs.length - 1 && c.x > lx && c.x < legXs[k + 1]);
+        return `larguero-sup-${side}${legXs.length > 2 ? seg + 1 : ''}`;
+      };
+      joints.push({ key: `j-${key}-a`, group: 'travesano-larguero', label: 'Travesaño → larguero del.', a: railAt('F'), b: key, bEnd: 0, direction: [0, -1, 0], point: [c.x, ya, zc(hC)], spec: { ...crossSpec } });
+      joints.push({ key: `j-${key}-b`, group: 'travesano-larguero', label: 'Travesaño → larguero tras.', a: railAt('T'), b: key, bEnd: 1, direction: [0, 1, 0], point: [c.x, yb, zc(hC)], spec: { ...crossSpec } });
+    }
+  });
+
+  // ------------------------------------------------------ refuerzos inferiores
+  const lowerZ = (h: number, ext: number) => zFloor > h ? zFloor + ext / 2 : h + ext / 2;
+  const checkLowerHeight = (name: string, h: number, ext: number) => {
+    if (h < zFloor) warnings.push({ severity: 'advertencia', code: 'altura-inferior', message: `${name}: la altura (${h} mm) es menor que la base de la pata (${zFloor} mm).`, refs: [] });
+    if (h + ext > legTop) warnings.push({ severity: 'error', code: 'altura-inferior', message: `${name}: la altura (${h} mm) + sección (${ext} mm) supera el extremo superior de la pata.`, refs: [] });
+  };
+  const addLowerX = (side: 'F' | 'T', enabled: boolean, h: number) => {
+    if (!enabled) return;
+    const ext = lowerExtX.z;
+    checkLowerHeight(`Larguero inferior ${side === 'F' ? 'delantero' : 'trasero'}`, h, ext);
+    for (let i = 0; i < legXs.length - 1; i++) {
+      const xa = legXs[i] + ex / 2;
+      const xb = legXs[i + 1] - ex / 2;
+      const key = `larguero-inf-${side}${legXs.length > 2 ? i + 1 : ''}`;
+      const legY = side === 'F' ? legYFront : legYBack;
+      const z = lowerZ(h, ext);
+      add({
+        key,
+        role: 'larguero-inferior',
+        label: `Larguero inferior ${side === 'F' ? 'delantero' : 'trasero'}${legXs.length > 2 ? ` tramo ${i + 1}` : ''}`,
+        profileId: pB.id,
+        axis: 'x',
+        start: [xa, legY, z],
+        length: xb - xa,
+        widthAxis: lowerWAx,
+        optional: true,
+        group: 'Refuerzos inferiores',
+      });
+      joints.push({ key: `j-${key}-a`, group: 'refuerzo-pata', label: 'Refuerzo → pata', a: legKey(side, i), b: key, bEnd: 0, direction: [-1, 0, 0], point: [xa, legY, z], spec: { ...lowerSpec } });
+      joints.push({ key: `j-${key}-b`, group: 'refuerzo-pata', label: 'Refuerzo → pata', a: legKey(side, i + 1), b: key, bEnd: 1, direction: [1, 0, 0], point: [xb, legY, z], spec: { ...lowerSpec } });
+    }
+  };
+  addLowerX('T', p.lower.rear, p.lower.rearHeight);
+  addLowerX('F', p.lower.front, p.lower.frontHeight);
+
+  if (p.lower.sides) {
+    const ext = lowerExtY.z;
+    checkLowerHeight('Travesaños inferiores laterales', p.lower.sidesHeight, ext);
+    const idxs = [0, legXs.length - 1];
+    idxs.forEach((li, n) => {
+      const key = `travesano-inf-${n === 0 ? 'I' : 'D'}`;
+      const ya = y0 + ey;
+      const yb = y0 + Df - ey;
+      const z = lowerZ(p.lower.sidesHeight, ext);
+      add({
+        key,
+        role: 'travesano-inferior',
+        label: `Travesaño inferior ${n === 0 ? 'izquierdo' : 'derecho'}`,
+        profileId: pB.id,
+        axis: 'y',
+        start: [legXs[li], ya, z],
+        length: yb - ya,
+        widthAxis: lowerWAy,
+        optional: true,
+        group: 'Refuerzos inferiores',
+      });
+      joints.push({ key: `j-${key}-a`, group: 'refuerzo-pata', label: 'Refuerzo lateral → pata del.', a: legKey('F', li), b: key, bEnd: 0, direction: [0, -1, 0], point: [legXs[li], ya, z], spec: { ...lowerSpec } });
+      joints.push({ key: `j-${key}-b`, group: 'refuerzo-pata', label: 'Refuerzo lateral → pata tras.', a: legKey('T', li), b: key, bEnd: 1, direction: [0, 1, 0], point: [legXs[li], yb, z], spec: { ...lowerSpec } });
+    });
+  }
+
+  if (p.diagonals) {
+    warnings.push({ severity: 'info', code: 'diagonales-pendiente', message: 'Refuerzos diagonales: pendiente de implementación (requiere cortes a inglete y uniones angulares).', refs: [] });
+  }
+
+  // ----------------------------------------------------- validaciones básicas
+  if (legLen <= 0) warnings.push({ severity: 'error', code: 'pata-negativa', message: `La altura total no alcanza para la tabla + bastidor + niveladores (longitud de pata = ${legLen.toFixed(1)} mm).`, refs: [] });
+  if (Wf <= 2 * ex || Df <= 2 * ey) warnings.push({ severity: 'error', code: 'bastidor-chico', message: 'El bastidor es demasiado chico para la sección de las patas.', refs: [] });
+  if (p.overhangSides < 0 || p.overhangFront < 0 || p.overhangBack < 0) warnings.push({ severity: 'advertencia', code: 'voladizo-negativo', message: 'Voladizo negativo: la estructura sobresale de la tabla.', refs: [] });
+  if (A && p.crossEndInset === 0 && p.legInset === 0 && Math.abs(bC - ex) < 0.01) {
+    notes.push('Los travesaños superiores extremos quedan alineados sobre las patas.');
+  }
+
+  const panels: GeneratedStructure['panels'] = [];
+  if (p.topEnabled) {
+    const mat = catalog.surfaces.find((s) => s.id === p.topMaterial);
+    panels.push({
+      id: 'T01',
+      key: 'tabla',
+      label: `Tabla ${mat?.name ?? ''} ${p.topThickness} mm`.trim(),
+      materialId: p.topMaterial,
+      min: [0, 0, zTop] as Vec3,
+      size: [p.width, p.depth, p.topThickness] as Vec3,
+      color: p.topColor || mat?.color || '#c9b79c',
+    });
+  }
+
+  notes.push(
+    A
+      ? 'Configuración A: largueros apoyados sobre las patas. La carga vertical se transmite por contacto directo larguero → pata.'
+      : 'Configuración B: largueros entre patas. La carga vertical se transmite a través de las uniones mecánicas.',
+  );
+
+  return {
+    members,
+    joints,
+    panels,
+    warnings,
+    notes,
+    finishing: { endCaps: p.endCaps, slotCovers: p.slotCovers, tabletopFixings: p.tabletopFixings && p.topEnabled, levelers: p.levelers, levelerHeight: p.levelerHeight, finish: p.finish },
+  };
+}
+
+// ------------------------------------------------------------ esquema de UI
+
+const jointFields = (path: string, title: string) => [
+  {
+    path: `${path}.method`,
+    label: `${title}: método`,
+    type: 'select' as const,
+    options: [
+      { value: 'tornillo-axial', label: 'Tornillo pasante → orificio axial' },
+      { value: 'solo-escuadras', label: 'Sólo escuadras' },
+      { value: 'anclaje-oculto', label: 'Conector de anclaje oculto (pendiente)', disabled: true },
+    ],
+  },
+  {
+    path: `${path}.bracketType`,
+    label: `${title}: escuadras`,
+    type: 'select' as const,
+    options: [
+      { value: 'interna', label: 'Internas ocultas' },
+      { value: 'exterior', label: 'Exteriores reforzadas' },
+      { value: 'ninguna', label: 'Sin escuadras' },
+    ],
+  },
+  { path: `${path}.bracketCount`, label: `${title}: escuadras por unión`, type: 'number' as const, min: 0, max: 4, step: 1, unit: 'u', visible: (p: Record<string, unknown>) => (p as unknown as RectParams).joints[path.split('.')[1] as keyof RectParams['joints']].bracketType !== 'ninguna' },
+];
+
+const orientationOptions = [
+  { value: 'canto', label: 'De canto (altura vertical)' },
+  { value: 'plano', label: 'Plano (ancho vertical)' },
+];
+
+export const RECT_SCHEMA: ParamGroup[] = [
+  {
+    id: 'dim',
+    title: 'Dimensiones generales',
+    fields: [
+      { path: 'width', label: 'Ancho', type: 'number', unit: 'mm', min: 200, max: 4000, step: 10 },
+      { path: 'depth', label: 'Profundidad', type: 'number', unit: 'mm', min: 150, max: 2000, step: 10 },
+      { path: 'height', label: 'Altura total', type: 'number', unit: 'mm', min: 150, max: 1500, step: 5 },
+      { path: 'topEnabled', label: 'Superficie de apoyo', type: 'bool' },
+      { path: 'topThickness', label: 'Espesor de tabla', type: 'number', unit: 'mm', min: 6, max: 80, step: 1, visible: (p) => !!p.topEnabled },
+      { path: 'overhangSides', label: 'Voladizo lateral (c/lado)', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
+      { path: 'overhangFront', label: 'Voladizo frontal', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
+      { path: 'overhangBack', label: 'Voladizo trasero', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
+      { path: 'levelers', label: 'Patas niveladoras', type: 'bool' },
+      { path: 'levelerHeight', label: 'Altura efectiva nivelador', type: 'number', unit: 'mm', min: 0, max: 60, step: 1, visible: (p) => !!p.levelers, help: 'Separación de la estructura respecto del suelo.' },
+    ],
+  },
+  {
+    id: 'struct',
+    title: 'Estructura',
+    fields: [
+      {
+        path: 'assembly',
+        label: 'Configuración',
+        type: 'select',
+        options: [
+          { value: 'A', label: 'A · Largueros apoyados sobre patas' },
+          { value: 'B', label: 'B · Largueros entre patas' },
+          { value: 'C', label: 'C · Personalizada (pendiente)', disabled: true },
+        ],
+      },
+      { path: 'profiles.legs', label: 'Perfil patas', type: 'profile' },
+      { path: 'profiles.rails', label: 'Perfil largueros', type: 'profile' },
+      { path: 'orientation.rails', label: 'Orientación largueros', type: 'select', options: orientationOptions },
+      { path: 'profiles.cross', label: 'Perfil travesaños', type: 'profile' },
+      { path: 'orientation.cross', label: 'Orientación travesaños', type: 'select', options: orientationOptions },
+      {
+        path: 'legCount',
+        label: 'Cantidad de patas',
+        type: 'select',
+        options: [
+          { value: 4, label: '4 patas' },
+          { value: 6, label: '6 patas (apoyo central)' },
+        ],
+      },
+      { path: 'legInset', label: 'Retranqueo de patas (desde el extremo)', type: 'number', unit: 'mm', min: 0, max: 600, step: 5 },
+      { path: 'crossIntermediate', label: 'Travesaños superiores intermedios', type: 'number', unit: 'u', min: 0, max: 8, step: 1 },
+      { path: 'crossEndInset', label: 'Retranqueo travesaños extremos', type: 'number', unit: 'mm', min: 0, max: 600, step: 5, visible: (p) => p.assembly !== 'B', help: 'Desplaza los travesaños extremos hacia el centro (evita interferencias con la unión pata-larguero).' },
+    ],
+  },
+  {
+    id: 'lower',
+    title: 'Refuerzos',
+    fields: [
+      { path: 'lower.rear', label: 'Larguero inferior trasero', type: 'bool' },
+      { path: 'lower.rearHeight', label: 'Altura (cara inferior)', type: 'number', unit: 'mm', min: 0, max: 1200, step: 5, visible: (p) => !!(p as unknown as RectParams).lower.rear },
+      { path: 'lower.sides', label: 'Travesaños inferiores laterales', type: 'bool' },
+      { path: 'lower.sidesHeight', label: 'Altura (cara inferior)', type: 'number', unit: 'mm', min: 0, max: 1200, step: 5, visible: (p) => !!(p as unknown as RectParams).lower.sides },
+      { path: 'lower.front', label: 'Larguero inferior delantero', type: 'bool', help: 'Desactivado por defecto: frente libre.' },
+      { path: 'lower.frontHeight', label: 'Altura (cara inferior)', type: 'number', unit: 'mm', min: 0, max: 1200, step: 5, visible: (p) => !!(p as unknown as RectParams).lower.front },
+      { path: 'profiles.lower', label: 'Perfil refuerzos', type: 'profile' },
+      { path: 'orientation.lower', label: 'Orientación refuerzos', type: 'select', options: orientationOptions },
+      { path: 'diagonals', label: 'Refuerzos diagonales', type: 'bool', pending: 'Pendiente: requiere cortes a inglete y uniones angulares.' },
+    ],
+  },
+  {
+    id: 'joints',
+    title: 'Uniones (por grupo)',
+    fields: [...jointFields('joints.legRail', 'Pata–larguero'), ...jointFields('joints.crossRail', 'Travesaño–larguero'), ...jointFields('joints.lowerLeg', 'Refuerzo–pata')],
+  },
+  {
+    id: 'aesthetic',
+    title: 'Terminación',
+    fields: [
+      {
+        path: 'finish',
+        label: 'Acabado aluminio',
+        type: 'select',
+        options: [
+          { value: 'natural', label: 'Aluminio natural' },
+          { value: 'anodizado', label: 'Anodizado natural' },
+          { value: 'anodizado-negro', label: 'Anodizado negro' },
+        ],
+      },
+      { path: 'topMaterial', label: 'Material de tabla', type: 'surface', visible: (p) => !!p.topEnabled },
+      { path: 'topColor', label: 'Color de tabla', type: 'color', visible: (p) => !!p.topEnabled },
+      { path: 'endCaps', label: 'Tapas terminales en extremos visibles', type: 'bool' },
+      { path: 'slotCovers', label: 'Cubreranuras en caras visibles', type: 'bool' },
+      { path: 'tabletopFixings', label: 'Fijaciones de tablero', type: 'bool', visible: (p) => !!p.topEnabled },
+    ],
+  },
+];
+
+// ------------------------------------------------------------ tipologías
+
+type Preset = { id: string; name: string; description: string; params: Partial<RectParams>; loads?: Typology['defaultLoads'] };
+
+const PRESETS: Preset[] = [
+  {
+    id: 'escritorio',
+    name: 'Escritorio',
+    description: 'Bastidor 4040, largueros sobre patas, frente libre.',
+    params: {},
+    loads: () => ({ distributedKg: 40, pointKg: 30, persons: 0 }),
+  },
+  {
+    id: 'mesa-comedor',
+    name: 'Mesa de comedor',
+    description: 'Mesa 1800×900 con voladizo perimetral.',
+    params: { width: 1800, depth: 900, height: 760, topThickness: 30, overhangSides: 60, overhangFront: 60, overhangBack: 60, topMaterial: 'paraiso', topColor: '#a8794e' },
+    loads: () => ({ distributedKg: 60, pointKg: 50 }),
+  },
+  {
+    id: 'mesa-ratona',
+    name: 'Mesa ratona',
+    description: 'Mesa baja de living.',
+    params: { width: 1000, depth: 550, height: 420, topThickness: 25, crossIntermediate: 0, lower: { rear: false, rearHeight: 80, front: false, frontHeight: 80, sides: false, sidesHeight: 80 } },
+    loads: () => ({ distributedKg: 20, pointKg: 20 }),
+  },
+  {
+    id: 'mesa-auxiliar',
+    name: 'Mesa auxiliar',
+    description: 'Mesa auxiliar pequeña.',
+    params: { width: 500, depth: 450, height: 550, topThickness: 18, crossIntermediate: 0 },
+    loads: () => ({ distributedKg: 10, pointKg: 10 }),
+  },
+  {
+    id: 'mesa-trabajo',
+    name: 'Mesa de trabajo',
+    description: 'Banco de trabajo con refuerzos inferiores perimetrales.',
+    params: { width: 1800, depth: 800, height: 900, topThickness: 30, topMaterial: 'multilaminado', topColor: '#cfa978', crossIntermediate: 2, lower: { rear: true, rearHeight: 150, front: true, frontHeight: 150, sides: true, sidesHeight: 200 } },
+    loads: () => ({ distributedKg: 120, pointKg: 80 }),
+  },
+  {
+    id: 'mesada',
+    name: 'Mesada',
+    description: 'Mesada de cocina con 6 patas.',
+    params: { width: 2000, depth: 600, height: 900, topThickness: 30, legCount: 6, crossIntermediate: 3, overhangFront: 20, lower: { rear: true, rearHeight: 120, front: false, frontHeight: 120, sides: true, sidesHeight: 120 } },
+    loads: () => ({ distributedKg: 80, pointKg: 40 }),
+  },
+  {
+    id: 'banco',
+    name: 'Banco',
+    description: 'Banco para sentarse.',
+    params: { width: 1200, depth: 350, height: 450, topThickness: 30, topMaterial: 'pino', topColor: '#d8b98a', crossIntermediate: 1, lower: { rear: false, rearHeight: 100, front: false, frontHeight: 100, sides: true, sidesHeight: 100 } },
+    loads: () => ({ distributedKg: 0, pointKg: 0, persons: 2 }),
+  },
+];
+
+export const RECT_TYPOLOGIES: Typology[] = PRESETS.map((pr) => ({
+  id: pr.id,
+  name: pr.name,
+  category: 'Bastidor rectangular',
+  status: 'disponible',
+  description: pr.description,
+  defaults: () => rectDefaults(pr.params) as unknown as Record<string, unknown>,
+  defaultLoads: pr.loads,
+  schema: RECT_SCHEMA,
+  generate: generateRectFrame,
+}));
+
+export const ROLE_ORDER: MemberRole[] = ['larguero-superior', 'travesano-superior', 'pata', 'larguero-inferior', 'travesano-inferior', 'refuerzo'];

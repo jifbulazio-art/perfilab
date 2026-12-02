@@ -1,0 +1,160 @@
+import { Fragment } from 'react';
+import { useStore } from '../state/store';
+import { useProject } from '../state/useModel';
+import { getTypology, TYPOLOGIES } from '../typologies/registry';
+import { getPath, type ParamField } from '../typologies/types';
+import { Field, NumInput, Section, Switch } from './widgets';
+import type { Model } from '../engine/model';
+
+function ParamInput({ f, params }: { f: ParamField; params: Record<string, unknown> }) {
+  const setParam = useStore((s) => s.setParam);
+  const catalog = useStore((s) => s.catalog);
+  const v = getPath(params, f.path);
+  const set = (x: unknown) => setParam(f.path, x);
+  if (f.pending) {
+    return (
+      <Field label={<>{f.label}<span className="pending" title={f.pending}>pendiente</span></>} help={f.pending}>
+        <Switch on={false} onChange={() => {}} disabled />
+      </Field>
+    );
+  }
+  switch (f.type) {
+    case 'number':
+      return (
+        <Field label={f.label} help={f.help}>
+          <NumInput value={Number(v ?? 0)} onChange={(x) => set(x ?? 0)} unit={f.unit} min={f.min} max={f.max} step={f.step} />
+        </Field>
+      );
+    case 'bool':
+      return (
+        <Field label={f.label} help={f.help}>
+          <Switch on={!!v} onChange={set} />
+        </Field>
+      );
+    case 'select':
+      return (
+        <Field label={f.label} help={f.help} wide>
+          <select className="inp" value={String(v)} onChange={(e) => set(typeof f.options?.[0]?.value === 'number' ? Number(e.target.value) : e.target.value)}>
+            {f.options?.map((o) => (
+              <option key={o.value} value={o.value} disabled={o.disabled}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      );
+    case 'profile': {
+      const legs = catalog.profiles.find((p) => p.id === getPath(params, 'profiles.legs'));
+      return (
+        <Field label={f.label} wide>
+          <select className="inp" value={String(v)} onChange={(e) => set(e.target.value)}>
+            {catalog.profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.nominal} · {p.name}
+                {legs && f.path !== 'profiles.legs' && p.series !== legs.series ? '  ⚠ otra serie' : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
+      );
+    }
+    case 'surface':
+      return (
+        <Field label={f.label} wide>
+          <select
+            className="inp"
+            value={String(v)}
+            onChange={(e) => {
+              set(e.target.value);
+              const s = catalog.surfaces.find((x) => x.id === e.target.value);
+              if (s) setParam('topColor', s.color);
+            }}
+          >
+            {catalog.surfaces.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      );
+    case 'color':
+      return (
+        <Field label={f.label}>
+          <input type="color" className="inp" style={{ height: 24, padding: 1 }} value={String(v)} onChange={(e) => set(e.target.value)} />
+        </Field>
+      );
+  }
+}
+
+export default function LeftPanel({ model }: { model: Model }) {
+  const project = useProject();
+  const changeTypology = useStore((s) => s.changeTypology);
+  const restore = useStore((s) => s.restoreMembers);
+  const typ = getTypology(project.typologyId);
+  const cl = model.cutList;
+  return (
+    <aside className="side">
+      <Section title="Tipología">
+        <select
+          className="inp"
+          value={project.typologyId}
+          onChange={(e) => {
+            if (confirm('Cambiar la tipología reemplaza los parámetros actuales por los valores por defecto. ¿Continuar?')) changeTypology(e.target.value);
+          }}
+        >
+          {TYPOLOGIES.map((t) => (
+            <option key={t.id} value={t.id} disabled={t.status === 'pendiente'}>
+              {t.name}
+              {t.status === 'pendiente' ? ' (pendiente)' : ''}
+            </option>
+          ))}
+        </select>
+        <div className="small muted" style={{ marginTop: 6 }}>
+          {typ.description}
+        </div>
+        {project.removed.length > 0 && (
+          <div className="row" style={{ marginTop: 8 }}>
+            <span className="small muted">{project.removed.length} pieza(s) eliminada(s)</span>
+            <button className="btn sm" onClick={restore}>
+              Restaurar
+            </button>
+          </div>
+        )}
+      </Section>
+      {typ.schema.map((g) => (
+        <Section key={g.id} title={g.title} defaultOpen={g.id !== 'joints' && g.id !== 'aesthetic'}>
+          {g.fields
+            .filter((f) => !f.visible || f.visible(project.params))
+            .map((f) => (
+              <ParamInput key={f.path} f={f} params={project.params} />
+            ))}
+        </Section>
+      ))}
+      <Section title="Resumen">
+        <dl className="kv">
+          <dt>Piezas de perfil</dt>
+          <dd>{cl.pieces}</dd>
+          <dt>Longitud total</dt>
+          <dd>{cl.totalMeters.toFixed(2)} m</dd>
+          {cl.byProfile.map((b) => (
+            <Fragment key={b.profileId}>
+              <dt className="small">
+                · {b.name.split('·')[0]}
+              </dt>
+              <dd className="small">
+                {b.meters.toFixed(2)} m
+              </dd>
+            </Fragment>
+          ))}
+          <dt>Uniones</dt>
+          <dd>{model.assembly.joints.length}</dd>
+          <dt>Perforaciones / roscas</dt>
+          <dd>
+            {cl.holes} / {cl.threads}
+          </dd>
+        </dl>
+      </Section>
+    </aside>
+  );
+}

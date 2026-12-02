@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { create } from 'zustand';
+
+export function NumInput({ value, onChange, unit, min, max, step = 1, width, disabled, allowNull }: { value: number | null; onChange: (v: number | null) => void; unit?: string; min?: number; max?: number; step?: number; width?: number | string; disabled?: boolean; allowNull?: boolean }) {
+  const [txt, setTxt] = useState(value == null ? '' : String(value));
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setTxt(value == null ? '' : String(value));
+  }, [value]);
+  const parse = (s: string): number | null | undefined => {
+    if (s.trim() === '') return allowNull ? null : undefined;
+    const v = Number(s.replace(',', '.'));
+    if (!Number.isFinite(v)) return undefined;
+    return v;
+  };
+  const clamp = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
+  const commit = (s: string, final: boolean) => {
+    const v = parse(s);
+    if (v === undefined) {
+      if (final) setTxt(value == null ? '' : String(value));
+      return;
+    }
+    if (v === null) return onChange(null);
+    const c = clamp(v);
+    if (final || c === v) onChange(c);
+    if (final) setTxt(String(c));
+  };
+  const input = (
+    <input
+      className="inp num"
+      style={{ width }}
+      value={txt}
+      disabled={disabled}
+      inputMode="decimal"
+      onFocus={() => (focused.current = true)}
+      onBlur={(e) => {
+        focused.current = false;
+        commit(e.target.value, true);
+      }}
+      onChange={(e) => {
+        setTxt(e.target.value);
+        commit(e.target.value, false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const v = (parse(txt) ?? 0) + (e.key === 'ArrowUp' ? step : -step) * (e.shiftKey ? 10 : 1);
+          const c = clamp(Math.round(v * 1000) / 1000);
+          setTxt(String(c));
+          onChange(c);
+        }
+      }}
+    />
+  );
+  return unit ? (
+    <div className="unit-wrap" style={{ width }}>
+      {input}
+      <span>{unit}</span>
+    </div>
+  ) : (
+    input
+  );
+}
+
+export function Switch({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return <button className={`switch ${on ? 'on' : ''}`} disabled={disabled} onClick={() => onChange(!on)} aria-pressed={on} style={disabled ? { opacity: 0.4 } : undefined} />;
+}
+
+export function Section({ title, children, defaultOpen = true, right }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; right?: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="sec">
+      <div className="sec-h" onClick={() => setOpen(!open)}>
+        <span>
+          {open ? '▾' : '▸'} {title}
+        </span>
+        {right}
+      </div>
+      {open && <div className="sec-b">{children}</div>}
+    </div>
+  );
+}
+
+export function Field({ label, children, help, wide }: { label: ReactNode; children: ReactNode; help?: string; wide?: boolean }) {
+  return (
+    <div className={`field ${wide ? 'wide' : ''}`}>
+      <label>{label}</label>
+      {children}
+      {help && <div className="help">{help}</div>}
+    </div>
+  );
+}
+
+export function Status({ s }: { s: string }) {
+  const label: Record<string, string> = { estimado: 'estimado', confirmado: 'confirmado', 'a-confirmar': 'a confirmar', 'sin-precio': 'sin precio', ok: 'OK', atencion: 'atención', excede: 'excede', 'sin-datos': 'sin datos', info: 'info' };
+  return <span className={`st ${s}`}>{label[s] ?? s}</span>;
+}
+
+// --------------------------------------------------------------- toast
+const useToast = create<{ msg: string | null; set: (m: string | null) => void }>((set) => ({ msg: null, set: (msg) => set({ msg }) }));
+let tm: ReturnType<typeof setTimeout> | undefined;
+export function toast(msg: string) {
+  useToast.getState().set(msg);
+  clearTimeout(tm);
+  tm = setTimeout(() => useToast.getState().set(null), 2600);
+}
+export function Toast() {
+  const msg = useToast((s) => s.msg);
+  return msg ? <div className="toast">{msg}</div> : null;
+}
+
+export function copyText(t: string, what = 'Copiado al portapapeles') {
+  navigator.clipboard?.writeText(t).then(
+    () => toast(what),
+    () => toast('No se pudo copiar (permiso del navegador)'),
+  );
+}
+
+export function pickFile(accept: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const i = document.createElement('input');
+    i.type = 'file';
+    i.accept = accept;
+    i.onchange = () => {
+      const f = i.files?.[0];
+      if (!f) return resolve(null);
+      f.text().then(resolve, () => resolve(null));
+    };
+    i.click();
+  });
+}
+
+export const fmtN = (v: number, d = 1) => v.toLocaleString('es-AR', { maximumFractionDigits: d });
