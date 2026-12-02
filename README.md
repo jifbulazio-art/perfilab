@@ -57,3 +57,7 @@ Pendiente (señalado en la interfaz): configuración C (estructura personalizada
 ## Datos que deben confirmarse con el fabricante / proveedor
 
 El perfil 4040 Aluar (CNC Insumos) se carga con: Ø de orificio axial **desconocido**, roscado **desconocido**, geometría de ranura **típica (a confirmar)**, sin peso por metro ni inercias. Por eso la app agrega el roscado M8 como mecanizado, advierte que no puede verificar el Ø, y el análisis estructural informa "sin datos" en lugar de estimar. Los precios iniciales son orientativos (estado "estimado").
+
+## Publicación
+
+Cada push a `main` compila, corre las pruebas y publica la app en GitHub Pages (`.github/workflows/pages.yml`). Requiere que el repositorio sea público (plan gratuito) y que en *Settings → Pages* la fuente sea **GitHub Actions**. Los proyectos de cada visitante se guardan en su propio navegador.
