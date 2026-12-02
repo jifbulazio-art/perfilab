@@ -14,7 +14,7 @@ import type { JointSpec } from '../domain/types';
 export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   const typ = getTypology(project.typologyId);
   if (!typ.generate) {
-    return { typologyId: typ.id, members: [], joints: [], panels: [], hardware: [], screws: [], warnings: [{ severity: 'info', code: 'tipologia-pendiente', message: `La tipología "${typ.name}" está pendiente de implementación.`, refs: [] }], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, notes: [] };
+    return { typologyId: typ.id, members: [], joints: [], panels: [], hardware: [], screws: [], brackets: [], warnings: [{ severity: 'info', code: 'tipologia-pendiente', message: `La tipología "${typ.name}" está pendiente de implementación.`, refs: [] }], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, notes: [] };
   }
   const gen = typ.generate(project.params, catalog);
   const removed = new Set(project.removed);
@@ -86,6 +86,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     panels: gen.panels,
     hardware: res.hardware,
     screws: res.screws,
+    brackets: res.brackets,
     warnings: [...gen.warnings, ...res.warnings],
     bbox: { min, max },
     notes: [...gen.notes, ...res.notes],

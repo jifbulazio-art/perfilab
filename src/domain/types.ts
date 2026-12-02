@@ -224,6 +224,18 @@ export interface JointSpec {
   method: JointMethod;
   bracketType: BracketType;
   bracketCount: number;
+  /** lados elegidos a mano para las escuadras (+1 / −1 sobre el eje de la pieza continua). Sin definir = automático. */
+  bracketSides?: number[];
+}
+
+/** Escuadra ubicada en una unión (posición válida dentro del mueble). */
+export interface BracketPlacement {
+  jointId: string;
+  jointKey: string;
+  side: number;
+  type: 'interna' | 'exterior';
+  itemId: string;
+  used: boolean; // false = posición posible pero sin escuadra (para la herramienta de ubicación)
 }
 
 export interface Joint {
@@ -309,6 +321,7 @@ export interface Assembly {
   panels: Panel[];
   hardware: HardwareUse[];
   screws: Screw[];
+  brackets: BracketPlacement[];
   warnings: Warning[];
   bbox: { min: Vec3; max: Vec3 };
   notes: string[];

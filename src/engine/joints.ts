@@ -1,4 +1,4 @@
-import type { Axis, Catalog, ComponentItem, HardwareUse, Joint, Member, Panel, ProfileModel, Screw, Vec3, Warning } from '../domain/types';
+import type { Axis, BracketPlacement, Catalog, ComponentItem, HardwareUse, Joint, Member, Panel, ProfileModel, Screw, Vec3, Warning } from '../domain/types';
 import { add, axisIndex, otherAxis, scale, sectionExtents, unit } from '../domain/geometry';
 import { CLEARANCE, DEFAULT_AXIAL_THREAD, NOMINAL_D, TAP_DRILL } from '../catalog/defaults';
 import type { GeneratedStructure } from '../typologies/types';
@@ -12,6 +12,7 @@ import type { GeneratedStructure } from '../typologies/types';
 export interface JointResolution {
   hardware: HardwareUse[];
   screws: Screw[];
+  brackets: BracketPlacement[];
   warnings: Warning[];
   notes: string[];
 }
@@ -59,7 +60,15 @@ export function findBySeries(cat: Catalog, category: ComponentItem['category'], 
 export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[], cat: Catalog, finishing: GeneratedStructure['finishing']): JointResolution {
   const hardware: HardwareUse[] = [];
   const screws: Screw[] = [];
+  const brackets: BracketPlacement[] = [];
   const warnings: Warning[] = [];
+  // centro aproximado de la estructura (para preferir lados interiores)
+  const centroid: Vec3 = [0, 0, 0];
+  for (const m of members) {
+    const c: Vec3 = [...m.start];
+    c[axisIndex(m.axis)] += m.length / 2;
+    for (let i = 0; i < 3; i++) centroid[i] += c[i] / Math.max(1, members.length);
+  }
   const notes: string[] = [];
   const byKey = new Map(members.map((m) => [m.key, m]));
   const prof = (id: string) => cat.profiles.find((p) => p.id === id)!;
@@ -220,16 +229,39 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
     }
 
     // ------------------------------------------------------------- escuadras
-    if (j.spec.bracketType !== 'ninguna' && j.spec.bracketCount > 0) {
-      const br = findBracket(cat, pb, j.spec.bracketType);
-      if (!br) {
-        warnings.push({ severity: 'advertencia', code: 'sin-escuadra', message: `${j.id}: no hay escuadra ${j.spec.bracketType} compatible con la serie ${pb.series} en el catálogo.`, refs: [j.id] });
+    // Lados posibles: la escuadra va en el rincón entre la cara lateral de b
+    // (normal ±eje de a) y la cara de contacto de a. Sólo es válida si sus dos
+    // alas quedan apoyadas sobre los perfiles (no sobresale del mueble).
+    const brType: 'interna' | 'exterior' = j.spec.bracketType === 'exterior' ? 'exterior' : 'interna';
+    const brItem = findBracket(cat, pb, brType);
+    const armL = brType === 'exterior' ? 2 * Math.min(pa.module, pb.module) - 1 : 31.5 * (Math.min(pa.module, pb.module) / 40);
+    const ai = axisIndex(a.axis);
+    const extBa = sectionExtents(b, pb)[a.axis];
+    const candidates = [1, -1].filter((sd) => {
+      const cEdge = j.point[ai] + (sd * extBa) / 2;
+      const tip = cEdge + sd * armL;
+      const lo = a.start[ai] - 0.5;
+      const hi = a.start[ai] + a.length + 0.5;
+      return tip >= lo && tip <= hi && b.length >= armL - 0.5;
+    });
+    candidates.sort((p, q) => Math.sign(centroid[ai] - j.point[ai]) * (q - p));
+    const wanted = j.spec.bracketType === 'ninguna' ? [] : j.spec.bracketSides ? j.spec.bracketSides.filter((sd) => candidates.includes(sd)) : candidates.slice(0, Math.max(0, j.spec.bracketCount));
+    if (brItem) for (const sd of candidates) brackets.push({ jointId: j.id, jointKey: j.key, side: sd, type: brType, itemId: brItem.id, used: wanted.includes(sd) });
+    if (wanted.length) {
+      if (!brItem) {
+        warnings.push({ severity: 'advertencia', code: 'sin-escuadra', message: `${j.id}: no hay escuadra ${brType} compatible con la serie ${pb.series} en el catálogo.`, refs: [j.id] });
       } else {
-        if (br.slotSystem && (br.slotSystem !== pa.slotSystem || br.slotSystem !== pb.slotSystem)) {
-          warnings.push({ severity: 'advertencia', code: 'escuadra-ranura', message: `${j.id}: ${br.name} es para ${br.slotSystem}; los perfiles usan ${pa.slotSystem}/${pb.slotSystem}.`, refs: [j.id] });
+        if (brItem.slotSystem && (brItem.slotSystem !== pa.slotSystem || brItem.slotSystem !== pb.slotSystem)) {
+          warnings.push({ severity: 'advertencia', code: 'escuadra-ranura', message: `${j.id}: ${brItem.name} es para ${brItem.slotSystem}; los perfiles usan ${pa.slotSystem}/${pb.slotSystem}.`, refs: [j.id] });
         }
-        hardware.push({ itemId: br.id, qty: j.spec.bracketCount, jointId: j.id, reason: `Escuadras ${a.id}–${b.id}` });
+        hardware.push({ itemId: brItem.id, qty: wanted.length, jointId: j.id, reason: `Escuadras ${a.id}–${b.id}` });
       }
+    }
+    if (!j.spec.bracketSides && j.spec.bracketType !== 'ninguna' && j.spec.bracketCount > candidates.length) {
+      warnOnce(`esc-lugar-${j.group}`, { severity: 'info', code: 'escuadra-sin-lugar', message: `Uniones ${j.group}: no entran ${j.spec.bracketCount} escuadras en todas las uniones (sólo se colocan donde las alas quedan dentro del mueble).`, refs: [j.id] });
+    }
+    if (j.spec.bracketType !== 'ninguna' && wanted.length > 0) {
+      /* escuadras ok */
     } else if (j.spec.method === 'solo-escuadras') {
       warnings.push({ severity: 'error', code: 'union-sin-fijacion', message: `${j.id}: método "sólo escuadras" sin escuadras: la unión no tiene fijación.`, refs: [j.id] });
     }
@@ -331,7 +363,7 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
     }
   }
 
-  return { hardware, screws, warnings, notes };
+  return { hardware, screws, brackets, warnings, notes };
 }
 
 /**

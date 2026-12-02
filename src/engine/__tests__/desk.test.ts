@@ -85,3 +85,28 @@ describe('optimización', () => {
     expect(plan.boughtLength).toBeLessThanOrEqual(10000);
   });
 });
+
+describe('escuadras', () => {
+  it('nunca sobresalen: en la pata de la esquina sólo el lado interior', () => {
+    const m = desk();
+    const legRail = m.assembly.joints.filter((j) => j.group === 'pata-larguero');
+    for (const j of legRail) {
+      const bs = m.assembly.brackets.filter((b) => b.jointKey === j.key);
+      expect(bs).toHaveLength(1); // un único lado posible
+      expect(bs[0].used).toBe(true);
+    }
+    // el travesaño central admite los dos lados
+    const mid = m.assembly.joints.find((j) => j.b === 'travesano-sup-2')!;
+    expect(m.assembly.brackets.filter((b) => b.jointKey === mid.key)).toHaveLength(2);
+  });
+  it('a mano: se respetan los lados elegidos y el BOM cuenta sólo esas', () => {
+    const p = newProjectFromTypology('escritorio');
+    const base = buildModel(p, cat);
+    const j = base.assembly.joints.find((x) => x.b === 'travesano-sup-2')!;
+    p.jointOverrides[j.key] = { bracketSides: [1, -1], bracketCount: 2 };
+    const m = buildModel(p, cat);
+    expect(m.assembly.brackets.filter((b) => b.jointKey === j.key && b.used)).toHaveLength(2);
+    const count = (mm: typeof m) => mm.assembly.hardware.filter((h) => h.itemId === 'escuadra-interna-4040').reduce((s, h) => s + h.qty, 0);
+    expect(count(m)).toBe(count(base) + 1);
+  });
+});

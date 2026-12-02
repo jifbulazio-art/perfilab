@@ -66,10 +66,10 @@ interface State {
   removeMember: (key: string) => void;
   addExtraMember: (def: Omit<ExtraMember, 'id'>) => string;
   updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
-  tool: 'seleccionar' | 'agregar';
+  tool: 'seleccionar' | 'agregar' | 'escuadras';
   addHint: string | null;
   setAddHint: (h: string | null) => void;
-  setTool: (t: 'seleccionar' | 'agregar') => void;
+  setTool: (t: 'seleccionar' | 'agregar' | 'escuadras') => void;
   restoreMembers: () => void;
 
   newProject: (typologyId: string) => void;

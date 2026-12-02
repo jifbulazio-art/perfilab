@@ -214,12 +214,14 @@ function CameraRig({ center, size }: { center: Vec3; size: number }) {
   return null;
 }
 
-function AccMesh({ p }: { p: AccPrim }) {
+function AccMesh({ p, onPick }: { p: AccPrim; onPick?: (p: AccPrim) => void }) {
+  const ghost = p.group === 'escuadras-libres';
+  const click = onPick && p.pick ? (e: ThreeEvent<MouseEvent>) => (e.stopPropagation(), onPick(p)) : undefined;
   if (p.kind === 'box') {
     return (
-      <mesh position={p.center} castShadow>
+      <mesh position={p.center} castShadow={!ghost} onClick={click}>
         <boxGeometry args={p.size} />
-        <meshStandardMaterial color={p.color} metalness={p.metal} roughness={0.45} />
+        <meshStandardMaterial color={p.color} metalness={p.metal} roughness={0.45} transparent={ghost} opacity={ghost ? 0.45 : 1} depthWrite={!ghost} />
       </mesh>
     );
   }
@@ -230,18 +232,18 @@ function AccMesh({ p }: { p: AccPrim }) {
   const mid = a.clone().add(b).multiplyScalar(0.5);
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   return (
-    <mesh position={mid} quaternion={q} castShadow>
+    <mesh position={mid} quaternion={q} castShadow={!ghost} onClick={click}>
       <cylinderGeometry args={[p.r, p.r, l, p.hex ? 6 : 20]} />
       <meshStandardMaterial color={p.color} metalness={p.metal} roughness={0.4} />
     </mesh>
   );
 }
 
-function Accessories({ prims, groups }: { prims: AccPrim[]; groups: Set<string> }) {
+function Accessories({ prims, groups, onPick }: { prims: AccPrim[]; groups: Set<string>; onPick?: (p: AccPrim) => void }) {
   return (
     <group name="herrajes">
       {prims.filter((p) => groups.has(p.group)).map((p, i) => (
-        <AccMesh key={i} p={p} />
+        <AccMesh key={i} p={p} onPick={onPick} />
       ))}
     </group>
   );
@@ -281,7 +283,16 @@ export default function Viewer({ model }: { model: Model }) {
   };
   const asm = model.assembly;
   const accPrims = useMemo(() => buildAccessories(model.assembly, catalog), [model.assembly, catalog]);
-  const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware ? ['herrajes'] : [])]);
+  const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
+  const setJointOverride = useStore((s) => s.setJointOverride);
+  const toggleBracket = (p: AccPrim) => {
+    if (!p.pick) return;
+    const { jointKey, side, used } = p.pick;
+    const cur = model.assembly.brackets.filter((b) => b.jointKey === jointKey && b.used).map((b) => b.side);
+    const next = used ? cur.filter((x) => x !== side) : [...cur, side];
+    const joint = model.assembly.joints.find((j) => j.key === jointKey);
+    setJointOverride(jointKey, { bracketSides: next, bracketCount: next.length, bracketType: joint && joint.spec.bracketType !== 'ninguna' ? joint.spec.bracketType : 'interna' });
+  };
   const finishId = String(project.params.finish ?? 'natural');
   const finishBase = FINISH[finishId] ?? FINISH.natural;
   const finish = finishId === 'pintado' ? { ...finishBase, color: String(project.params.profileColor ?? '#1e1f22') } : finishBase;
@@ -423,7 +434,7 @@ export default function Viewer({ model }: { model: Model }) {
                 }}
               />
             ))}
-        {flags.explode === 0 && <Accessories prims={accPrims} groups={accGroups} />}
+        {flags.explode === 0 && <Accessories prims={accPrims} groups={accGroups} onPick={tool === 'escuadras' ? toggleBracket : undefined} />}
         </group>
         {flags.showJoints &&
           asm.joints.map((j) => {

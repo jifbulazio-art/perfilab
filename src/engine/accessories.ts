@@ -7,11 +7,12 @@ import { add, axisIndex, otherAxis, scale, sectionExtents, sub, unit } from '../
 // Coordenadas del mueble (Z arriba), mm.
 // ============================================================================
 
-export type AccGroup = 'tornillos' | 'agujeros' | 'herrajes';
+export type AccGroup = 'tornillos' | 'agujeros' | 'herrajes' | 'escuadras-libres';
+export interface AccPick { jointKey: string; side: number; used: boolean }
 
 export type AccPrim =
-  | { kind: 'cyl'; a: Vec3; b: Vec3; r: number; color: string; metal: number; group: AccGroup; hex?: boolean }
-  | { kind: 'box'; center: Vec3; size: Vec3; color: string; metal: number; group: AccGroup };
+  | { kind: 'cyl'; a: Vec3; b: Vec3; r: number; color: string; metal: number; group: AccGroup; hex?: boolean; pick?: AccPick }
+  | { kind: 'box'; center: Vec3; size: Vec3; color: string; metal: number; group: AccGroup; pick?: AccPick };
 
 const STEEL = '#8b8f96';
 const DARK = '#2a2c30';
@@ -32,8 +33,6 @@ export function buildAccessories(asm: Assembly, cat: Catalog): AccPrim[] {
   const out: AccPrim[] = [];
   const prof = (id: string) => cat.profiles.find((p) => p.id === id)!;
   const byKey = new Map(asm.members.map((m) => [m.key, m]));
-  const { min, max } = asm.bbox;
-  const ctr: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
 
   // ------------------------------------------------------------- tornillos
   for (const s of asm.screws) {
@@ -73,8 +72,10 @@ export function buildAccessories(asm: Assembly, cat: Catalog): AccPrim[] {
   }
 
   // ------------------------------------------------------------- escuadras
-  for (const j of asm.joints) {
-    if (j.spec.bracketType === 'ninguna' || j.spec.bracketCount <= 0) continue;
+  const jByKey = new Map(asm.joints.map((j) => [j.key, j]));
+  for (const bp of asm.brackets) {
+    const j = jByKey.get(bp.jointKey);
+    if (!j) continue;
     const a = byKey.get(j.a);
     const b = byKey.get(j.b);
     if (!a || !b) continue;
@@ -84,41 +85,38 @@ export function buildAccessories(asm: Assembly, cat: Catalog): AccPrim[] {
     const aAx = a.axis;
     const t = otherAxis(aAx, b.axis);
     const extB = sectionExtents(b, pb);
-    const sToCenter = Math.sign(ctr[axisIndex(aAx)] - j.point[axisIndex(aAx)]) || 1;
-    const sides = [sToCenter, -sToCenter].slice(0, Math.min(2, j.spec.bracketCount));
-    const external = j.spec.bracketType === 'exterior';
     const mod = Math.min(pa.module, pb.module);
-    for (const s of sides) {
-      const sv = scale(unit(aAx), s);
-      const C = add(j.point, scale(sv, extB[aAx] / 2));
-      if (external) {
-        const L = 2 * mod - 1;
-        const th = Math.max(3, mod * 0.1);
-        const w = mod * 0.9;
-        // ala sobre la cara de b (normal s·aAx)
-        const c1 = add(add(C, scale(dir, -L / 2)), scale(sv, th / 2));
-        out.push(boxAlong(c1, { [b.axis]: L, [aAx]: th, [t]: w }, CAST, 0.55, 'herrajes'));
-        // ala sobre la cara de contacto de a (normal −dir)
-        const c2 = add(add(C, scale(sv, L / 2)), scale(dir, -th / 2));
-        out.push(boxAlong(c2, { [aAx]: L, [b.axis]: th, [t]: w }, CAST, 0.55, 'herrajes'));
-        // refuerzo diagonal (aproximado como bloque chico en el rincón)
-        out.push(boxAlong(add(add(C, scale(sv, th + 4)), scale(dir, -(th + 4))), { [aAx]: 8, [b.axis]: 8, [t]: 3 }, CAST, 0.55, 'herrajes'));
-        // tornillos cabeza botón
+    const s = bp.side;
+    const sv = scale(unit(aAx), s);
+    const C = add(j.point, scale(sv, extB[aAx] / 2));
+    const group: AccGroup = bp.used ? 'herrajes' : 'escuadras-libres';
+    const pick: AccPick = { jointKey: bp.jointKey, side: s, used: bp.used };
+    const col = (c: string) => (bp.used ? c : '#2ecc71');
+    const box = (center: Vec3, sizes: Partial<Record<Axis, number>>, c: string, metal: number): AccPrim => ({ ...boxAlong(center, sizes, col(c), metal, group), pick });
+    if (bp.type === 'exterior') {
+      const L = 2 * mod - 1;
+      const th = Math.max(3, mod * 0.1);
+      const w = mod * 0.9;
+      out.push(box(add(add(C, scale(dir, -L / 2)), scale(sv, th / 2)), { [b.axis]: L, [aAx]: th, [t]: w }, CAST, 0.55));
+      out.push(box(add(add(C, scale(sv, L / 2)), scale(dir, -th / 2)), { [aAx]: L, [b.axis]: th, [t]: w }, CAST, 0.55));
+      out.push(box(add(add(C, scale(sv, th + 4)), scale(dir, -(th + 4))), { [aAx]: 8, [b.axis]: 8, [t]: 3 }, CAST, 0.55));
+      if (bp.used) {
         const d1 = add(add(C, scale(dir, -L * 0.62)), scale(sv, th));
-        out.push({ kind: 'cyl', a: d1, b: add(d1, scale(sv, 4.4)), r: 7, color: STEEL, metal: 0.7, group: 'herrajes' });
+        out.push({ kind: 'cyl', a: d1, b: add(d1, scale(sv, 4.4)), r: 7, color: STEEL, metal: 0.7, group, pick });
         const d2 = add(add(C, scale(sv, L * 0.62)), scale(dir, -th));
-        out.push({ kind: 'cyl', a: d2, b: add(d2, scale(dir, -4.4)), r: 7, color: STEEL, metal: 0.7, group: 'herrajes' });
-      } else {
-        const L = 31.5 * (mod / 40);
-        const inB = pb.slot.neckDepth + 2.5;
-        const inA = pa.slot.neckDepth + 2.5;
-        const w = Math.min(pb.slot.innerWidth, pa.slot.innerWidth) * 0.55;
-        const th = 5;
-        const c1 = add(add(C, scale(dir, -L / 2)), scale(sv, -inB));
-        out.push(boxAlong(c1, { [b.axis]: L, [aAx]: th, [t]: w }, DARK, 0.5, 'herrajes'));
-        const c2 = add(add(C, scale(sv, L / 2)), scale(dir, inA));
-        out.push(boxAlong(c2, { [aAx]: L, [b.axis]: th, [t]: w }, DARK, 0.5, 'herrajes'));
+        out.push({ kind: 'cyl', a: d2, b: add(d2, scale(dir, -4.4)), r: 7, color: STEEL, metal: 0.7, group, pick });
       }
+    } else {
+      const L = 31.5 * (mod / 40);
+      const inB = pb.slot.neckDepth + 2.5;
+      const inA = pa.slot.neckDepth + 2.5;
+      const w = Math.min(pb.slot.innerWidth, pa.slot.innerWidth) * 0.55;
+      const th = 5;
+      // las libres se muestran sobre la cara (no dentro de la ranura) para poder hacer clic
+      const dB = bp.used ? -inB : th / 2;
+      const dA = bp.used ? inA : -th / 2;
+      out.push(box(add(add(C, scale(dir, -L / 2)), scale(sv, dB)), { [b.axis]: L, [aAx]: th, [t]: w }, DARK, 0.5));
+      out.push(box(add(add(C, scale(sv, L / 2)), scale(dir, dA)), { [aAx]: L, [b.axis]: th, [t]: w }, DARK, 0.5));
     }
   }
 

@@ -144,6 +144,9 @@ function ViewportTools() {
         <button className={`btn ${tool === 'agregar' ? 'on' : ''}`} title="Agregar un perfil entre dos perfiles paralelos (Esc para salir)" onClick={() => setTool(tool === 'agregar' ? 'seleccionar' : 'agregar')}>
           ＋ Perfil
         </button>
+        <button className={`btn ${tool === 'escuadras' ? 'on' : ''}`} title="Ubicar o quitar escuadras a mano (Esc para salir)" onClick={() => setTool(tool === 'escuadras' ? 'seleccionar' : 'escuadras')}>
+          Escuadras
+        </button>
       </div>
       <div className="grp">
         {[
@@ -179,6 +182,11 @@ function ViewportTools() {
         {f.clip && <input type="range" min={0} max={1} step={0.005} value={f.clipPos} onChange={(e) => set({ clipPos: Number(e.target.value) })} />}
       </div>
     </div>
+    {tool === 'escuadras' && (
+      <div className="add-hint">
+        <b>Escuadras</b> · En verde, los lugares donde entra una escuadra (sólo rincones interiores). Clic en una verde para ponerla, clic en una puesta para quitarla. <span className="muted">· Esc para salir</span>
+      </div>
+    )}
     {tool === 'agregar' && (
       <div className="add-hint">
         <b>Agregar perfil</b> · {hint} <span className="muted">· Esc para salir</span>
@@ -214,7 +222,7 @@ export default function App() {
     const h = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
       if (e.key === 'Escape') {
-        if (useStore.getState().tool === 'agregar') useStore.getState().setTool('seleccionar');
+        if (useStore.getState().tool !== 'seleccionar') useStore.getState().setTool('seleccionar');
         else select(null);
       }
       if (e.key === 'Delete' && sel?.kind === 'member') {
