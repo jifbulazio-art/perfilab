@@ -106,6 +106,8 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
 export default function LeftPanel({ model }: { model: Model }) {
   const project = useProject();
   const changeTypology = useStore((s) => s.changeTypology);
+  const templates = useStore((s) => s.templates);
+  const newFromTemplate = useStore((s) => s.newFromTemplate);
   const restore = useStore((s) => s.restoreMembers);
   const typ = getTypology(project.typologyId);
   const cl = model.cutList;
@@ -117,9 +119,23 @@ export default function LeftPanel({ model }: { model: Model }) {
           value={project.typologyId}
           onChange={(e) => {
             const v = e.target.value;
+            if (v.startsWith('tpl:')) {
+              const t = templates.find((x) => x.id === v.slice(4));
+              if (t) ask(`¿Crear un proyecto nuevo a partir del diseño "${t.name}"? El proyecto actual queda guardado.`).then((ok) => ok && newFromTemplate(t.id));
+              return;
+            }
             ask('Cambiar la tipología reemplaza los parámetros actuales por los valores por defecto. ¿Continuar?').then((ok) => ok && changeTypology(v));
           }}
         >
+          {templates.length > 0 && (
+            <optgroup label="Mis diseños">
+              {templates.map((t) => (
+                <option key={t.id} value={`tpl:${t.id}`}>
+                  {t.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
           {TYPOLOGIES.map((t) => (
             <option key={t.id} value={t.id} disabled={t.status === 'pendiente'}>
               {t.name}

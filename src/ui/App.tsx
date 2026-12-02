@@ -7,7 +7,7 @@ import BottomPanel from './BottomPanel';
 import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
 import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
-import { AskDialog, Splitter, Toast, ask, toast } from './widgets';
+import { AskDialog, PromptDialog, Splitter, Toast, ask, askText, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
@@ -101,6 +101,19 @@ function TopBar({ model }: { model: Model }) {
       <span className="small muted" title="Guardado automático en el navegador">
         ● guardado {new Date(project.updatedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
       </span>
+      <button
+        className="btn"
+        title="Guarda este diseño (medidas, perfiles, agregados) para usarlo como punto de partida de otros proyectos"
+        onClick={async () => {
+          const name = await askText('Nombre del diseño (aparece en "Tipología → Mis diseños"):', project.name);
+          if (name) {
+            useStore.getState().saveTemplate(name);
+            toast(`Diseño "${name}" guardado`);
+          }
+        }}
+      >
+        Guardar diseño
+      </button>
       <button className="btn" onClick={() => (dup(project.id, true), toast('Variante creada'))}>
         + Variante
       </button>
@@ -152,7 +165,9 @@ function ViewportTools() {
         <T k="technical" label="Técnica" title="Vista técnica con aristas" />
         <T k="showDims" label="Cotas" />
         <T k="showJoints" label="Uniones" title="Mostrar y seleccionar uniones" />
-        <T k="showScrews" label="Tornillos" />
+        <T k="showHardware" label="Herrajes" title="Escuadras, patas niveladoras y tapas" />
+        <T k="showScrews" label="Tornillos" title="Muestra los tornillos (los perfiles se vuelven translúcidos)" />
+        <T k="showHoles" label="Agujeros" title="Perforaciones, accesos y roscas" />
         <T k="colorByMark" label="Marcas" title="Colorear por marca de corte" />
       </div>
       <div className="grp" style={{ alignItems: 'center', padding: '0 6px' }}>
@@ -267,6 +282,7 @@ export default function App() {
       </div>
       <Toast />
       <AskDialog />
+      <PromptDialog />
     </div>
   );
 }

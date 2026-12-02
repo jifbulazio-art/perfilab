@@ -194,3 +194,44 @@ export function Splitter({ dir, onStart, onDrag, onDouble, title }: { dir: 'v' |
     />
   );
 }
+
+// --------------------------------------------------------------- pedir un texto
+const usePrompt = create<{ msg: string | null; value: string; resolve: ((v: string | null) => void) | null }>(() => ({ msg: null, value: '', resolve: null }));
+export function askText(msg: string, initial = ''): Promise<string | null> {
+  return new Promise((resolve) => {
+    usePrompt.getState().resolve?.(null);
+    usePrompt.setState({ msg, value: initial, resolve });
+  });
+}
+export function PromptDialog() {
+  const { msg, value, resolve } = usePrompt();
+  if (!msg) return null;
+  const done = (v: string | null) => {
+    usePrompt.setState({ msg: null, resolve: null });
+    resolve?.(v);
+  };
+  return (
+    <div className="modal-bg" onClick={() => done(null)}>
+      <form
+        className="modal"
+        style={{ width: 440 }}
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value.trim()) done(value.trim());
+        }}
+      >
+        <div style={{ marginBottom: 10 }}>{msg}</div>
+        <input className="inp" autoFocus value={value} onChange={(e) => usePrompt.setState({ value: e.target.value })} />
+        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+          <button type="button" className="btn" onClick={() => done(null)}>
+            Cancelar
+          </button>
+          <button type="submit" className="btn primary" disabled={!value.trim()}>
+            Guardar
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

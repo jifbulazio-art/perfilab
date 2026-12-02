@@ -24,6 +24,8 @@ export interface ViewFlags {
   hidden: string[]; // keys
   colorByMark: boolean;
   textures: boolean;
+  showHoles: boolean;
+  showHardware: boolean;
 }
 
 type CatalogCollection = 'profiles' | 'components' | 'surfaces' | 'suppliers' | 'prices';
@@ -108,7 +110,7 @@ export const useStore = create<State>()(
       bottomTab: 'piezas',
       bottomOpen: true,
       selection: null,
-      flags: { showTop: true, showJoints: false, showScrews: false, showDims: true, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true },
+      flags: { showTop: true, showJoints: false, showScrews: false, showDims: true, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true },
       cameraPreset: null,
 
       current: () => get().projects.find((p) => p.id === get().currentId) ?? get().projects[0],
@@ -230,13 +232,16 @@ export const useStore = create<State>()(
 
       saveTemplate: (name) => {
         const p = get().current();
-        set((s) => ({ templates: [...s.templates, { id: `tpl-${Date.now()}`, name, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString() }] }));
+        set((s) => ({ templates: [...s.templates, { id: `tpl-${Date.now()}`, name, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides) }] }));
       },
       newFromTemplate: (id) => {
         const t = get().templates.find((x) => x.id === id);
         if (!t) return;
         const p = newProjectFromTypology(t.typologyId, t.name);
         p.params = structuredClone(t.params);
+        p.extraMembers = structuredClone(t.extraMembers ?? []);
+        p.removed = [...(t.removed ?? [])];
+        p.jointOverrides = structuredClone(t.jointOverrides ?? {});
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
       deleteTemplate: (id) => set((s) => ({ templates: s.templates.filter((t) => t.id !== id) })),

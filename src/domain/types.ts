@@ -369,6 +369,9 @@ export interface Template {
   typologyId: string;
   params: Record<string, unknown>;
   createdAt: string;
+  extraMembers?: ExtraMember[];
+  removed?: string[];
+  jointOverrides?: Record<string, Partial<JointSpec>>;
 }
 
 export interface RemnantPiece {

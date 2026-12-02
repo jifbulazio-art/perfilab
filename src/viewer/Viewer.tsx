@@ -11,6 +11,7 @@ import { memberMatrix, profileGeometry } from './profileGeometry';
 import { setExportRoot } from '../export/exportRoot';
 import { boardGeometry, brushedTexture, panelFaceMaterial } from './textures';
 import { findBridgeCandidate, type BridgeCandidate } from '../engine/extraMembers';
+import { buildAccessories, type AccPrim } from '../engine/accessories';
 import type { JointSpec } from '../domain/types';
 import { markOf } from '../engine/cutlist';
 
@@ -57,7 +58,8 @@ function explodeOffset(c: Vec3, center: Vec3, f: number): Vec3 {
   return [(c[0] - center[0]) * f * 0.6, (c[1] - center[1]) * f * 0.9, (c[2] - center[2]) * f * 0.6];
 }
 
-function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode, center, clip, onSelect, onHover, onMove, map, ghost }: {
+function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode, center, clip, onSelect, onHover, onMove, map, ghost, xray }: {
+  xray?: boolean;
   map: THREE.Texture | null;
   ghost?: boolean;
   onMove?: (e: ThreeEvent<PointerEvent>) => void;
@@ -80,11 +82,12 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   const mats = useMemo(() => {
     const c = selected ? '#ffb02e' : color;
     const em = hovered && !selected ? '#2a4a7a' : '#000000';
-    const common = { transparent: !!ghost, opacity: ghost ? 0.55 : 1, depthWrite: !ghost, clippingPlanes: clip, side: THREE.DoubleSide, emissive: new THREE.Color(em) };
+    const see = ghost || xray;
+    const common = { transparent: !!see, opacity: ghost ? 0.55 : xray ? 0.28 : 1, depthWrite: !see, clippingPlanes: clip, side: THREE.DoubleSide, emissive: new THREE.Color(em) };
     const side = new THREE.MeshStandardMaterial({ ...common, color: c, map: selected ? null : map, metalness: metal.metalness, roughness: metal.roughness, envMapIntensity: 1.1 });
     const cap = new THREE.MeshStandardMaterial({ ...common, color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.08), metalness: Math.max(0, metal.metalness - 0.25), roughness: Math.min(1, metal.roughness + 0.25) });
     return [cap, side];
-  }, [color, selected, hovered, ghost, clip, map, metal.metalness, metal.roughness]);
+  }, [color, selected, hovered, ghost, xray, clip, map, metal.metalness, metal.roughness]);
   const mat = useMemo(() => {
     const off = explodeOffset(memberCenter(m), center, explode);
     const mm = memberMatrix({ ...m, start: [m.start[0] + off[0], m.start[1] + off[1], m.start[2] + off[2]] });
@@ -211,6 +214,39 @@ function CameraRig({ center, size }: { center: Vec3; size: number }) {
   return null;
 }
 
+function AccMesh({ p }: { p: AccPrim }) {
+  if (p.kind === 'box') {
+    return (
+      <mesh position={p.center} castShadow>
+        <boxGeometry args={p.size} />
+        <meshStandardMaterial color={p.color} metalness={p.metal} roughness={0.45} />
+      </mesh>
+    );
+  }
+  const a = new THREE.Vector3(...p.a);
+  const b = new THREE.Vector3(...p.b);
+  const l = a.distanceTo(b);
+  if (l < 1e-6) return null;
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  return (
+    <mesh position={mid} quaternion={q} castShadow>
+      <cylinderGeometry args={[p.r, p.r, l, p.hex ? 6 : 20]} />
+      <meshStandardMaterial color={p.color} metalness={p.metal} roughness={0.4} />
+    </mesh>
+  );
+}
+
+function Accessories({ prims, groups }: { prims: AccPrim[]; groups: Set<string> }) {
+  return (
+    <group name="herrajes">
+      {prims.filter((p) => groups.has(p.group)).map((p, i) => (
+        <AccMesh key={i} p={p} />
+      ))}
+    </group>
+  );
+}
+
 export default function Viewer({ model }: { model: Model }) {
   const catalog = useStore((s) => s.catalog);
   const flags = useStore((s) => s.flags);
@@ -244,6 +280,8 @@ export default function Viewer({ model }: { model: Model }) {
     setCand({ ...c, fromKey: key } as typeof cand);
   };
   const asm = model.assembly;
+  const accPrims = useMemo(() => buildAccessories(model.assembly, catalog), [model.assembly, catalog]);
+  const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware ? ['herrajes'] : [])]);
   const finishId = String(project.params.finish ?? 'natural');
   const finishBase = FINISH[finishId] ?? FINISH.natural;
   const finish = finishId === 'pintado' ? { ...finishBase, color: String(project.params.profileColor ?? '#1e1f22') } : finishBase;
@@ -297,7 +335,7 @@ export default function Viewer({ model }: { model: Model }) {
       <ClipSetup on={flags.clip} />
       {!flags.technical && <EnvLight />}
       <ambientLight intensity={flags.technical ? 1 : 0.35} />
-      <directionalLight position={[1500, 3000, 2000]} intensity={1.4} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-2500} shadow-camera-right={2500} shadow-camera-top={2500} shadow-camera-bottom={-2500} shadow-camera-far={10000} />
+      <directionalLight position={[1500, 3000, 2000]} intensity={1.4} castShadow shadow-bias={-0.0004} shadow-normalBias={1.5} shadow-mapSize={[2048, 2048]} shadow-camera-left={-2500} shadow-camera-right={2500} shadow-camera-top={2500} shadow-camera-bottom={-2500} shadow-camera-far={10000} />
       <directionalLight position={[-2000, 1200, -1500]} intensity={0.4} />
       {!flags.technical && (
         <Grid position={[center[0], -0.5, -center[1]]} args={[10000, 10000]} cellSize={100} sectionSize={500} cellColor="#2a2f38" sectionColor="#3a4250" fadeDistance={9000} infiniteGrid />
@@ -322,6 +360,7 @@ export default function Viewer({ model }: { model: Model }) {
               color={flags.colorByMark ? MARK_COLORS[markIdx(m.id) % MARK_COLORS.length] : finish.color}
               metal={flags.colorByMark ? { metalness: 0.2, roughness: 0.6 } : finish}
               map={alumMap}
+              xray={flags.showScrews && flags.explode === 0}
               selected={selection?.kind === 'member' && selection.key === m.key}
               hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key)}
               technical={flags.technical}
@@ -384,26 +423,7 @@ export default function Viewer({ model }: { model: Model }) {
                 }}
               />
             ))}
-        {flags.showScrews &&
-          asm.screws.map((s, i) => {
-            const a = new THREE.Vector3(...s.from);
-            const b = new THREE.Vector3(...s.to);
-            const len = a.distanceTo(b);
-            const mid = a.clone().add(b).multiplyScalar(0.5);
-            const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-            return (
-              <group key={i}>
-                <mesh position={mid} quaternion={q}>
-                  <cylinderGeometry args={[s.diameter / 2, s.diameter / 2, len, 12]} />
-                  <meshStandardMaterial color="#d4a017" metalness={0.6} roughness={0.4} />
-                </mesh>
-                <mesh position={a} quaternion={q}>
-                  <cylinderGeometry args={[s.diameter * 0.8, s.diameter * 0.8, 3, 16]} />
-                  <meshStandardMaterial color="#d4a017" metalness={0.6} roughness={0.4} />
-                </mesh>
-              </group>
-            );
-          })}
+        {flags.explode === 0 && <Accessories prims={accPrims} groups={accGroups} />}
         </group>
         {flags.showJoints &&
           asm.joints.map((j) => {
