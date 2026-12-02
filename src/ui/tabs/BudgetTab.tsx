@@ -111,7 +111,8 @@ export default function BudgetTab({ model }: { model: Model }) {
           <div className="big">{fmtMoney(b.total, cur)}</div>
         </div>
         <div className="row small" style={{ marginTop: 8 }}>
-          <Status s="estimado" /> {b.estimatedLines} ítems estimados
+          <Status s="publicado" /> {b.publishedLines} precios de web
+          <Status s="estimado" /> {b.estimatedLines} estimados
           <Status s="confirmado" /> {b.confirmedLines} confirmados
           {b.missingPrices > 0 && (
             <>

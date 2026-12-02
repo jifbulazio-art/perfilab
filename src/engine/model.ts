@@ -27,6 +27,12 @@ export function buildModel(project: Project, catalog: Catalog, inventory: Remnan
   for (const u of budget.purchase.plan?.unplaced ?? []) {
     warnings.push({ severity: 'error', code: 'pieza-larga', message: `${u.memberId} (${u.length} mm) no entra en ninguna barra comercial configurada.`, refs: [u.memberId] });
   }
+  const shipSup = catalog.suppliers.find((s) => s.id === project.purchase.preferredSupplierId);
+  if (shipSup?.maxShipLength) {
+    const long = cutList.items.filter((i) => i.length > shipSup.maxShipLength!);
+    if (long.length)
+      warnings.push({ severity: 'info', code: 'envio-largo', message: `${shipSup.name}: piezas de más de ${shipSup.maxShipLength} mm (${long.map((i) => `marca ${i.mark} = ${i.length} mm`).join(', ')}) no entran en el envío estándar. Retiro en local u otro transporte.`, refs: [] });
+  }
   if (budget.missingPrices) warnings.push({ severity: 'info', code: 'precios-faltantes', message: `${budget.missingPrices} ítems sin precio cargado: el total es parcial.`, refs: [] });
   return { assembly, cutList, budget, structure, warnings };
 }

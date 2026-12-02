@@ -28,7 +28,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .app { display: grid; grid-template-rows: 42px 1fr; height: 100%; }
 .work { display: grid; grid-template-columns: 300px 1fr 300px; min-height: 0; }
-.center { display: grid; grid-template-rows: 1fr auto; min-height: 0; min-width: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.center { display: grid; grid-template-rows: 1fr auto; min-height: 0; min-width: 0; }
 .viewport { position: relative; min-height: 0; background: radial-gradient(ellipse at 50% 30%, #1b202a 0%, #0f1115 75%); }
 .full { grid-column: 1 / -1; min-height: 0; overflow: auto; }
 
@@ -111,7 +111,6 @@ select.inp { padding: 3px 4px; }
 
 /* ---------------------------------------------------------------- bottom panel */
 .bottom { background: var(--panel); border-top: 1px solid var(--line); display: grid; grid-template-rows: 32px 1fr; min-height: 0; }
-.bottom.open { height: 330px; }
 .bottom.closed { height: 32px; }
 .bottom-tabs { display: flex; align-items: center; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--line); background: var(--bg2); }
 .bottom-tabs .tab { padding: 4px 10px; }
@@ -131,6 +130,7 @@ table.t input.inp, table.t select.inp { padding: 2px 4px; font-size: 11.5px; }
 
 .st { font-size: 10px; padding: 1px 6px; border-radius: 8px; white-space: nowrap; }
 .st.estimado { background: #2a2315; color: var(--warn); border: 1px solid #5a4720; }
+.st.publicado { background: #17213a; color: var(--info); border: 1px solid #2a3f70; }
 .st.confirmado { background: #12291c; color: var(--ok); border: 1px solid #1f5a37; }
 .st.a-confirmar { background: #2a2315; color: var(--warn); border: 1px solid #5a4720; }
 .st.sin-precio { background: #2b1a1a; color: #ff8a8a; border: 1px solid #5a2a2a; }
@@ -167,8 +167,10 @@ table.t input.inp, table.t select.inp { padding: 2px 4px; font-size: 11.5px; }
 .sheet-list { background: var(--panel); border-right: 1px solid var(--line); overflow: auto; padding: 8px; }
 .sheet-list button { display: block; width: 100%; text-align: left; margin-bottom: 4px; padding: 7px 9px; background: var(--bg2); border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
 .sheet-list button.on { border-color: var(--accent); }
-.sheet-view { overflow: auto; padding: 18px; background: #2a2e36; }
-.sheet-view .paper { background: #fff; box-shadow: 0 6px 30px rgba(0,0,0,.5); margin: 0 auto; }
+.sheet-view { position: relative; overflow: hidden; background: #2a2e36; touch-action: none; user-select: none; }
+.sheet-zoom { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; align-items: center; background: rgba(21,24,32,.92); border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; cursor: default; }
+.sheet-hint { position: absolute; bottom: 8px; left: 10px; color: #aab2c0; background: rgba(21,24,32,.8); padding: 3px 8px; border-radius: 4px; pointer-events: none; }
+.sheet-view .paper { background: #fff; box-shadow: 0 6px 30px rgba(0,0,0,.5); }
 .sheet-view .paper svg { width: 100%; height: auto; display: block; }
 
 /* ---------------------------------------------------------------- pages */
@@ -190,3 +192,14 @@ textarea.inp { font-family: var(--mono); font-size: 11.5px; }
 .toast { position: fixed; bottom: 18px; right: 18px; background: #1d4f86; color: #fff; padding: 8px 14px; border-radius: 6px; z-index: 200; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
 .legend i { display: inline-block; width: 12px; height: 8px; margin-right: 4px; vertical-align: middle; border-radius: 2px; }
+
+/* ---------------------------------------------------------------- divisores */
+.splitter { background: var(--line); position: relative; z-index: 6; transition: background .12s; }
+.splitter:hover, .resizing-v .splitter.v:hover, .resizing-h .splitter.h:hover { background: var(--accent); }
+.splitter.v { cursor: col-resize; }
+.splitter.h { cursor: row-resize; }
+.splitter.v::after { content: ''; position: absolute; inset: 0 -4px; }
+.splitter.h::after { content: ''; position: absolute; inset: -4px 0; }
+body.resizing-v, body.resizing-v * { cursor: col-resize !important; user-select: none; }
+body.resizing-h, body.resizing-h * { cursor: row-resize !important; user-select: none; }
+body.resizing-v canvas, body.resizing-h canvas { pointer-events: none; }

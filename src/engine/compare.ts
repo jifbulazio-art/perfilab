@@ -27,9 +27,9 @@ export function supplierComparison(model: Model, cat: Catalog, project: Project)
       let priced = 0;
       const missingNames: string[] = [];
       for (const it of items) {
-        const pr = resolvePrice(cat, { itemId: it.id, qty: it.qty, supplierId: s.id, strictSupplier: true, paymentMethod: project.purchase.paymentMethod, currency: project.purchase.currency });
+        const pr = resolvePrice(cat, { itemId: it.id, qty: it.qty, supplierId: s.id, strictSupplier: true, paymentMethod: project.purchase.paymentMethod, currency: project.purchase.currency, finish: String(project.params.finish ?? 'natural') });
         if (pr) {
-          total += pr.unitPrice * it.qty;
+          total += pr.total;
           priced++;
         } else missingNames.push(it.name);
       }

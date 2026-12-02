@@ -93,7 +93,7 @@ export function Field({ label, children, help, wide }: { label: ReactNode; child
 }
 
 export function Status({ s }: { s: string }) {
-  const label: Record<string, string> = { estimado: 'estimado', confirmado: 'confirmado', 'a-confirmar': 'a confirmar', 'sin-precio': 'sin precio', ok: 'OK', atencion: 'atención', excede: 'excede', 'sin-datos': 'sin datos', info: 'info' };
+  const label: Record<string, string> = { publicado: 'publicado (web)', estimado: 'estimado', confirmado: 'confirmado', 'a-confirmar': 'a confirmar', 'sin-precio': 'sin precio', ok: 'OK', atencion: 'atención', excede: 'excede', 'sin-datos': 'sin datos', info: 'info' };
   return <span className={`st ${s}`}>{label[s] ?? s}</span>;
 }
 
@@ -163,5 +163,34 @@ export function AskDialog() {
         </div>
       </div>
     </div>
+  );
+}
+
+// --------------------------------------------------------------- divisor arrastrable
+/** Divisor entre paneles. `dir` = 'v' (vertical, mueve en X) o 'h' (horizontal, mueve en Y).
+ *  onDrag recibe el desplazamiento acumulado en px desde el inicio del arrastre. */
+export function Splitter({ dir, onStart, onDrag, onDouble, title }: { dir: 'v' | 'h'; onStart: () => void; onDrag: (delta: number) => void; onDouble?: () => void; title?: string }) {
+  const start = useRef<number | null>(null);
+  return (
+    <div
+      className={`splitter ${dir}`}
+      title={title ?? 'Arrastrar para redimensionar · doble clic: ocultar/mostrar'}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+        start.current = dir === 'v' ? e.clientX : e.clientY;
+        document.body.classList.add(dir === 'v' ? 'resizing-v' : 'resizing-h');
+        onStart();
+      }}
+      onPointerMove={(e) => {
+        if (start.current === null) return;
+        onDrag((dir === 'v' ? e.clientX : e.clientY) - start.current);
+      }}
+      onPointerUp={() => {
+        start.current = null;
+        document.body.classList.remove('resizing-v', 'resizing-h');
+      }}
+      onDoubleClick={onDouble}
+    />
   );
 }

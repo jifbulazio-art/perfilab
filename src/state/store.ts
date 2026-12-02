@@ -26,8 +26,16 @@ export interface ViewFlags {
 
 type CatalogCollection = 'profiles' | 'components' | 'surfaces' | 'suppliers' | 'prices';
 
+export interface Layout {
+  left: number;
+  right: number;
+  bottom: number;
+}
+
 interface State {
   catalog: Catalog;
+  layout: Layout;
+  setLayout: (l: Partial<Layout>) => void;
   projects: Project[];
   currentId: string;
   templates: Template[];
@@ -82,6 +90,8 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       catalog: createDefaultCatalog(),
+      layout: { left: 300, right: 300, bottom: 330 },
+      setLayout: (l) => set((s) => ({ layout: { ...s.layout, ...l } })),
       projects: [first],
       currentId: first.id,
       templates: [],
@@ -190,7 +200,15 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      partialize: (s) => ({ catalog: s.catalog, projects: s.projects, currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
+      version: 2,
+      // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
+      // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
+      migrate: (persisted, version) => {
+        const st = persisted as Partial<State>;
+        if (version < 2) st.catalog = createDefaultCatalog();
+        return st as State;
+      },
+      partialize: (s) => ({ layout: s.layout, catalog: s.catalog, projects: s.projects, currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
     },
   ),
 );

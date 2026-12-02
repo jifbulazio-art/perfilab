@@ -33,7 +33,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
   const project = useProject();
   const p = catalog.profiles.find((x) => x.id === m.profileId)!;
   const joints = model.assembly.joints.filter((j) => j.a === m.key || j.b === m.key);
-  const price = resolvePrice(catalog, { itemId: p.id, qty: m.length / 1000, supplierId: project.purchase.preferredSupplierId, paymentMethod: project.purchase.paymentMethod, currency: project.purchase.currency });
+  const price = resolvePrice(catalog, { itemId: p.id, qty: m.length / 1000, supplierId: project.purchase.preferredSupplierId, paymentMethod: project.purchase.paymentMethod, currency: project.purchase.currency, finish: String(project.params.finish ?? 'natural') });
   const bp = bendingProps(m, p);
   const select = useStore((s) => s.select);
   return (

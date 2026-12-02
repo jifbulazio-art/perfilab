@@ -7,7 +7,7 @@ import BottomPanel from './BottomPanel';
 import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
 import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
-import { AskDialog, Toast, ask, toast } from './widgets';
+import { AskDialog, Splitter, Toast, ask, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
@@ -165,6 +165,19 @@ export default function App() {
   const removeMember = useStore((s) => s.removeMember);
   const select = useStore((s) => s.select);
   const typ = getTypology(project.typologyId);
+  const layout = useStore((s) => s.layout);
+  const setLayout = useStore((s) => s.setLayout);
+  const bottomOpen = useStore((s) => s.bottomOpen);
+  const toggleBottom = useStore((s) => s.toggleBottom);
+  const dragBase = useRef(layout);
+  const lastSize = useRef({ left: 300, right: 300 });
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const collapse = (side: 'left' | 'right') => {
+    if (layout[side] > 0) {
+      lastSize.current[side] = layout[side];
+      setLayout({ [side]: 0 });
+    } else setLayout({ [side]: lastSize.current[side] || 300 });
+  };
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -182,11 +195,12 @@ export default function App() {
   return (
     <div className="app">
       <TopBar model={model} />
-      <div className="work">
+      <div className="work" style={view === 'diseno' ? { gridTemplateColumns: `${layout.left}px 5px minmax(0,1fr) 5px ${layout.right}px` } : undefined}>
         {view === 'diseno' && (
           <>
-            <LeftPanel model={model} />
-            <div className="center">
+            {layout.left > 0 ? <LeftPanel model={model} /> : <div />}
+            <Splitter dir="v" onStart={() => (dragBase.current = layout)} onDrag={(d) => setLayout({ left: clamp(dragBase.current.left + d, 0, 600) })} onDouble={() => collapse('left')} />
+            <div className="center" style={{ gridTemplateRows: bottomOpen ? `minmax(120px,1fr) 5px ${layout.bottom}px` : 'minmax(120px,1fr) 0 32px' }}>
               <div className="viewport">
                 {typ.generate ? (
                   <Suspense fallback={<div className="empty">Cargando visor 3D…</div>}>
@@ -205,9 +219,15 @@ export default function App() {
                   <span className="chip">Unidades: mm · Clic: seleccionar · Supr: eliminar</span>
                 </div>
               </div>
+              {bottomOpen ? (
+                <Splitter dir="h" onStart={() => (dragBase.current = layout)} onDrag={(d) => setLayout({ bottom: clamp(dragBase.current.bottom - d, 80, window.innerHeight - 200) })} onDouble={() => toggleBottom(false)} />
+              ) : (
+                <div />
+              )}
               <BottomPanel model={model} />
             </div>
-            <RightPanel model={model} />
+            <Splitter dir="v" onStart={() => (dragBase.current = layout)} onDrag={(d) => setLayout({ right: clamp(dragBase.current.right - d, 0, 700) })} onDouble={() => collapse('right')} />
+            {layout.right > 0 ? <RightPanel model={model} /> : <div />}
           </>
         )}
         {view === 'planos' && (

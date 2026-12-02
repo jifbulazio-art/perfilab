@@ -312,7 +312,7 @@ export default function CatalogView() {
       {tab === 'proveedores' && (
         <>
           <div className="row" style={{ marginBottom: 6 }}>
-            <button className="btn sm primary" onClick={() => upsert('suppliers', { id: uid('prov'), name: 'Nuevo proveedor', url: '', notes: '', cutService: { available: null, minLength: null, tolerance: null, costPerCut: null }, machiningCostPerHole: null, tappingCostPerThread: null, shipping: null } as Supplier)}>
+            <button className="btn sm primary" onClick={() => upsert('suppliers', { id: uid('prov'), name: 'Nuevo proveedor', url: '', notes: '', cutService: { available: null, minLength: null, tolerance: null, costPerCut: null }, machiningCostPerHole: null, tappingCostPerThread: null, shipping: null, maxShipLength: null } as Supplier)}>
               + Proveedor
             </button>
             <span className="grow" />
@@ -331,6 +331,7 @@ export default function CatalogView() {
               { path: 'cutService.costPerCut', label: '$ / corte', type: 'numNull', w: 80 },
               { path: 'machiningCostPerHole', label: '$ / perf.', type: 'numNull', w: 80 },
               { path: 'tappingCostPerThread', label: '$ / rosca', type: 'numNull', w: 80 },
+              { path: 'maxShipLength', label: 'Envío máx. mm', type: 'numNull', w: 70 },
               { path: 'notes', label: 'Notas', type: 'text', w: 320 },
             ]}
           />
@@ -343,7 +344,7 @@ export default function CatalogView() {
             <button
               className="btn sm primary"
               onClick={() =>
-                upsert('prices', { id: uid('precio'), itemId: priceFilter || catalog.profiles[0].id, supplierId: catalog.suppliers[0].id, price: 0, currency: 'ARS', unit: 'unidad', barLength: null, date: new Date().toISOString().slice(0, 10), paymentMethod: 'transferencia', minQty: 1, status: 'estimado', url: '', notes: '' } as PriceEntry)
+                upsert('prices', { id: uid('precio'), itemId: priceFilter || catalog.profiles[0].id, supplierId: catalog.suppliers[0].id, price: 0, currency: 'ARS', unit: 'unidad', barLength: null, packSize: null, finish: null, date: new Date().toISOString().slice(0, 10), paymentMethod: 'transferencia', minQty: 1, status: 'estimado', url: '', notes: '' } as PriceEntry)
               }
             >
               + Precio
@@ -372,8 +373,10 @@ export default function CatalogView() {
               { path: 'barLength', label: 'L barra', type: 'numNull', w: 65 },
               { path: 'paymentMethod', label: 'Pago', type: 'text', w: 100 },
               { path: 'minQty', label: 'Cant. mín.', type: 'num', w: 55 },
+              { path: 'packSize', label: 'Pack ×', type: 'numNull', w: 55 },
+              { path: 'finish', label: 'Acabado', type: 'select', options: [{ value: '', label: '—' }, { value: 'natural', label: 'natural' }, { value: 'anodizado', label: 'anodizado' }, { value: 'anodizado-negro', label: 'anod. negro' }] },
               { path: 'date', label: 'Fecha', type: 'date', w: 120 },
-              { path: 'status', label: 'Estado', type: 'select', options: [{ value: 'estimado', label: 'estimado' }, { value: 'confirmado', label: 'confirmado' }] },
+              { path: 'status', label: 'Estado', type: 'select', options: [{ value: 'publicado', label: 'publicado (web)' }, { value: 'estimado', label: 'estimado' }, { value: 'confirmado', label: 'confirmado' }] },
               { path: 'url', label: 'Enlace', type: 'text', w: 160 },
               { path: 'notes', label: 'Notas', type: 'text', w: 160 },
             ]}

@@ -1,4 +1,5 @@
 import type { Catalog, ComponentItem, ProfileModel, Supplier } from '../domain/types';
+import { cncshopPrices } from './cncshop';
 
 // ============================================================================
 // Catálogo inicial. TODO valor marcado en `unconfirmed` es un valor típico de
@@ -7,7 +8,6 @@ import type { Catalog, ComponentItem, ProfileModel, Supplier } from '../domain/t
 // en null: la aplicación no las inventa.
 // ============================================================================
 
-const TODAY = '2026-12-01';
 
 const genericNote =
   'Modelo genérico: geometría de ranura típica sólo para visualización. Cargar datos del fabricante antes de usar en cálculos.';
@@ -52,11 +52,12 @@ export const DEFAULT_PROFILES: ProfileModel[] = [
     slotSystem: 'ranura-8',
     unconfirmed: ['slot.opening', 'slot.neckDepth', 'slot.innerWidth', 'slot.innerDepth', 'axial.diameter', 'axial.threaded'],
     notes:
-      'Comercializado por CNC Insumos. 5 puntos de fijación axial (central + 4 esquinas). Pendiente confirmar: Ø de los orificios axiales, si vienen roscados, ancho de ranura, aleación/temple, peso por metro e inercias. Corte a medida: mínimo 160 mm, tolerancia ±0,5 mm (informado por el proveedor).',
+      'Comercializado por CNC Insumos (cncshop.ar), marca Aluar. "Diseño exclusivo de 5 fijaciones" (central + 4 esquinas). Se vende por tramo de 1 m con fraccionamiento a medida SIN CARGO (mínimo 160 mm, tolerancia ±0,5 mm). Envío: Flex máx. 2 tramos de 1000 mm; MercadoEnvíos máx. largos de 1500 mm. La web NO informa: Ø de los orificios axiales, si vienen roscados, ancho de ranura, aleación/temple, peso por metro ni inercias.',
   }),
   profile({
     id: '4080-generico',
-    name: '4080 genérico (ranura 8)',
+    name: '4080 Aluar (CNC Insumos)',
+    manufacturer: 'Aluar',
     nominal: '4080',
     series: '40',
     width: 40,
@@ -64,8 +65,8 @@ export const DEFAULT_PROFILES: ProfileModel[] = [
     module: 40,
     slot: { opening: 8, neckDepth: 4.3, innerWidth: 16, innerDepth: 12.2 },
     axial: { centerBore: true, cornerBores: true, totalFixingPoints: null, diameter: null, threaded: 'desconocido', thread: null },
-    unconfirmed: ['slot.opening', 'slot.neckDepth', 'slot.innerWidth', 'slot.innerDepth'],
-    notes: genericNote,
+    unconfirmed: ['slot.opening', 'slot.neckDepth', 'slot.innerWidth', 'slot.innerDepth', 'axial.diameter', 'axial.threaded'],
+    notes: 'Vendido por CNC Insumos (tramo de 1 m, natural o anodizado). Geometría de ranura típica: confirmar. ' + genericNote,
   }),
   profile({
     id: '3030-generico',
@@ -81,7 +82,8 @@ export const DEFAULT_PROFILES: ProfileModel[] = [
   }),
   profile({
     id: '2020-generico',
-    name: '2020 genérico (ranura 6)',
+    name: '2020 Aluar (CNC Insumos)',
+    manufacturer: 'Aluar',
     nominal: '2020',
     series: '20',
     width: 20,
@@ -94,7 +96,8 @@ export const DEFAULT_PROFILES: ProfileModel[] = [
   }),
   profile({
     id: '2040-generico',
-    name: '2040 genérico (ranura 6)',
+    name: '2040 Aluar (CNC Insumos)',
+    manufacturer: 'Aluar',
     nominal: '2040',
     series: '20',
     width: 20,
@@ -162,8 +165,9 @@ export const DEFAULT_COMPONENTS: ComponentItem[] = [
     category: 'escuadra',
     series: ['40'],
     slotSystem: 'ranura-8',
-    material: 'Aluminio / zamak',
-    notes: 'Habitualmente incluye prisioneros de fijación. Verificar con el proveedor.',
+    material: 'Acero',
+    length: 31.5,
+    notes: 'CNC Insumos: incluye 2 tornillos de fijación por escuadra. Largo 31,5 mm.',
   }),
   comp({
     id: 'escuadra-exterior-4040',
@@ -176,7 +180,8 @@ export const DEFAULT_COMPONENTS: ComponentItem[] = [
       { itemId: 'iso7380-m8x16', qty: 2 },
       { itemId: 'tuerca-martillo-m8', qty: 2 },
     ],
-    notes: 'Cantidad de orificios por ala a confirmar (se asumen 2 fijaciones en total).',
+    length: 79,
+    notes: 'CNC Insumos: NO incluye tornillos. Largo 79 mm. Cantidad de orificios por ala a confirmar (se asumen 2 fijaciones en total).',
   }),
   comp({
     id: 'escuadra-interna-2020',
@@ -198,9 +203,23 @@ export const DEFAULT_COMPONENTS: ComponentItem[] = [
       { itemId: 'tuerca-martillo-m5', qty: 2 },
     ],
   }),
+  comp({ id: 'tuerca-deslizante-m5', name: 'Tuerca deslizante (slider) M5 ranura 6', category: 'tuerca', series: ['20'], slotSystem: 'ranura-6', thread: 'M5' }),
+  comp({ id: 'tornillo-martillo-m8x20', name: 'Tornillo cabeza martillo M8×20 (ranura 8)', category: 'tornillo', series: ['40'], slotSystem: 'ranura-8', thread: 'M8', length: 20, notes: 'Requiere tuerca M8 por el otro lado.' }),
+  comp({ id: 'tornillo-martillo-m8x40', name: 'Tornillo cabeza martillo M8×40 (ranura 8)', category: 'tornillo', series: ['40'], slotSystem: 'ranura-8', thread: 'M8', length: 40 }),
+  comp({ id: 'tornillo-martillo-m5x12', name: 'Tornillo cabeza martillo M5×12 (ranura 6)', category: 'tornillo', series: ['20'], slotSystem: 'ranura-6', thread: 'M5', length: 12 }),
+  comp({ id: 'conector-triple-4040', name: 'Escuadra triple interna 4040 (unión de 3 perfiles)', category: 'conector', series: ['40'], slotSystem: 'ranura-8', notes: 'No incluye tornillos. Para esquinas donde se encuentran 3 perfiles.' }),
+  comp({ id: 'conector-triple-2020', name: 'Escuadra triple interna 2020', category: 'conector', series: ['20'], slotSystem: 'ranura-6' }),
+  comp({ id: 'union-articulada-4040', name: 'Unión articulada 4040 (ángulo variable)', category: 'conector', series: ['40'], slotSystem: 'ranura-8', notes: 'Útil para diagonales o lámparas con ángulo.' }),
+  comp({ id: 'union-articulada-2020', name: 'Unión articulada 2020 (ángulo variable)', category: 'conector', series: ['20'], slotSystem: 'ranura-6' }),
+  comp({ id: 'escuadra-panel-4040', name: 'Escuadra para panel (acrílico / vidrio) 4040', category: 'otro', series: ['40'], slotSystem: 'ranura-8' }),
+  comp({ id: 'escuadra-panel-2020', name: 'Escuadra para panel (acrílico / vidrio) 2020', category: 'otro', series: ['20'], slotSystem: 'ranura-6' }),
+  comp({ id: 'bisagra-metal-4040', name: 'Bisagra metálica 4040', category: 'otro', series: ['40'], slotSystem: 'ranura-8', material: 'Zamak' }),
+  comp({ id: 'bisagra-plastico-4040', name: 'Bisagra plástica 4040', category: 'otro', series: ['40'], slotSystem: 'ranura-8', material: 'Polímero' }),
+  comp({ id: 'bisagra-metal-2020', name: 'Bisagra metálica 2020/2040', category: 'otro', series: ['20'], slotSystem: 'ranura-6', material: 'Zamak' }),
+  comp({ id: 'bisagra-plastico-2020', name: 'Bisagra plástica 2020/2040', category: 'otro', series: ['20'], slotSystem: 'ranura-6', material: 'Polímero' }),
   comp({ id: 'nivelador-m8', name: 'Pata niveladora M8 (base Ø40)', category: 'nivelador', thread: 'M8', series: ['40', '30'] }),
   comp({ id: 'nivelador-m5', name: 'Pata niveladora M5', category: 'nivelador', thread: 'M5', series: ['20'] }),
-  comp({ id: 'tapa-4040', name: 'Tapa terminal 4040', category: 'tapa', series: ['40'], material: 'Polímero' }),
+  comp({ id: 'tapa-4040', name: 'Tapa terminal 4040', category: 'tapa', series: ['40'], material: 'Polímero', notes: 'CNC Shop no la publica (relevado 02/12/2026): buscar otro proveedor.' }),
   comp({ id: 'tapa-4080', name: 'Tapa terminal 4080', category: 'tapa', series: ['40'], material: 'Polímero' }),
   comp({ id: 'tapa-3030', name: 'Tapa terminal 3030', category: 'tapa', series: ['30'], material: 'Polímero' }),
   comp({ id: 'tapa-2020', name: 'Tapa terminal 2020', category: 'tapa', series: ['20'], material: 'Polímero' }),
@@ -242,13 +261,15 @@ function supplier(id: string, name: string, url: string, notes = ''): Supplier {
     machiningCostPerHole: null,
     tappingCostPerThread: null,
     shipping: null,
+    maxShipLength: null,
   };
 }
 
 export const DEFAULT_SUPPLIERS: Supplier[] = [
   {
-    ...supplier('cncshop', 'CNC Insumos / CNC Shop', 'https://cncshop.ar/', 'Perfiles Aluar 4040 (5 fijaciones), escuadras, tuercas y conectores. Disponibilidad y precio de tramos de 1.500 mm a confirmar.'),
-    cutService: { available: true, minLength: 160, tolerance: 0.5, costPerCut: null },
+    ...supplier('cncshop', 'CNC Insumos / CNC Shop', 'https://cncshop.ar/', 'Perfiles Aluar 2020/2040/4040/4080 y accesorios. Precios relevados de la web el 02/12/2026 (5 % de descuento por transferencia). Corte a medida sin cargo (mín. 160 mm, ±0,5 mm). Envío: Flex máx. 2 tramos de 1000 mm; MercadoEnvíos máx. 1500 mm; retiro en Castelar. No publica: tapa 4040, patas niveladoras ni tornillos Allen.'),
+    cutService: { available: true, minLength: 160, tolerance: 0.5, costPerCut: 0 },
+    maxShipLength: 1500,
   },
   supplier('perfilesaluminio-net', 'Perfiles Aluminio', 'https://perfilesaluminio.net/'),
   supplier('perfilesdealuminio-com', 'Perfiles de Aluminio', 'https://www.perfilesdealuminio.com/'),
@@ -261,7 +282,7 @@ export const DEFAULT_SUPPLIERS: Supplier[] = [
 
 export function createDefaultCatalog(): Catalog {
   return {
-    version: 1,
+    version: 2,
     profiles: structuredClone(DEFAULT_PROFILES),
     components: structuredClone(DEFAULT_COMPONENTS),
     surfaces: [
@@ -272,33 +293,8 @@ export function createDefaultCatalog(): Catalog {
       { id: 'melamina-negra', name: 'Melamina negra (aglomerado)', density: 650, color: '#26282b', thicknesses: [18, 25], notes: 'Densidad típica del aglomerado.' },
     ],
     suppliers: structuredClone(DEFAULT_SUPPLIERS),
-    prices: [
-      p('4040-aluar-cncshop', 'cncshop', 56383.45, 'm', 'transferencia', 'Precio orientativo por metro (transferencia).'),
-      p('escuadra-interna-4040', 'cncshop', 4449, 'unidad', 'transferencia', 'Aproximado.'),
-      p('escuadra-exterior-4040', 'cncshop', 7984, 'unidad', 'transferencia', 'Aproximado.'),
-      p('tuerca-martillo-m8', 'cncshop', 617, 'unidad', 'transferencia', 'Aproximado.'),
-      p('tuerca-deslizante-m8', 'cncshop', 841, 'unidad', 'transferencia', 'Aproximado.'),
-    ],
+    prices: cncshopPrices(),
     usdRate: null,
-  };
-}
-
-let seq = 0;
-function p(itemId: string, supplierId: string, price: number, unit: 'm' | 'unidad', paymentMethod: string, notes: string) {
-  return {
-    id: `precio-${++seq}`,
-    itemId,
-    supplierId,
-    price,
-    currency: 'ARS' as const,
-    unit,
-    barLength: null,
-    date: TODAY,
-    paymentMethod,
-    minQty: 1,
-    status: 'estimado' as const,
-    url: 'https://cncshop.ar/',
-    notes,
   };
 }
 

@@ -49,6 +49,7 @@ export interface Budget {
   total: number;
   missingPrices: number;
   estimatedLines: number;
+  publishedLines: number;
   confirmedLines: number;
   purchase: ProfilePurchase;
   currency: Project['purchase']['currency'];
@@ -88,6 +89,8 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
   const sup = (id: string | null | undefined) => cat.suppliers.find((s) => s.id === id) ?? null;
   const prefSup = sup(pur.preferredSupplierId);
   const q = { supplierId: pur.preferredSupplierId, paymentMethod: pur.paymentMethod, currency: cur };
+  const finish = String(project.params.finish ?? 'natural');
+  const qp = { ...q, finish };
 
   // ---------------------------------------------------------------- perfiles
   const missing: string[] = [];
@@ -95,7 +98,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
   const pieceLines: BomLine[] = [];
   for (const it of cl.items) {
     const meters = (it.length * it.qty) / 1000;
-    const pr = resolvePrice(cat, { ...q, itemId: it.profileId, qty: meters });
+    const pr = resolvePrice(cat, { ...qp, itemId: it.profileId, qty: meters });
     if (!pr && !missing.includes(it.profileName)) missing.push(it.profileName);
     const unitPrice = pr ? (pr.unitPrice * it.length) / 1000 : null;
     if (unitPrice === null) cutCost = null;
@@ -115,7 +118,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       status: pr ? pr.entry.status : 'sin-precio',
       url: pr?.entry.url ?? '',
       priceDate: pr?.entry.date ?? null,
-      note: pr ? `${pr.unitPrice.toFixed(2)} / m (${pr.entry.paymentMethod})` : 'Cargar precio por metro en el catálogo',
+      note: pr ? `${pr.unitPrice.toLocaleString('es-AR', { maximumFractionDigits: 2 })} / m (${pr.entry.paymentMethod}${pr.entry.finish ? ', ' + pr.entry.finish : ''})${pr.finishFallback ? ' · sin precio para el acabado elegido: se usa el natural' : ''}` : 'Cargar precio por metro en el catálogo',
     });
   }
 
@@ -136,7 +139,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
     const prof = cat.profiles.find((p) => p.id === bp.profileId)!;
     const stock = pur.stockLengths.length ? pur.stockLengths : prof.stockLengths;
     const remn = pur.useInventory ? inventory.filter((r) => r.profileId === bp.profileId) : [];
-    const priceFn = (L: number) => resolveBarPrice(cat, bp.profileId, L, q)?.value ?? null;
+    const priceFn = (L: number) => resolveBarPrice(cat, bp.profileId, L, qp)?.value ?? null;
     const res = optimizeCuts(pieces, { stockLengths: stock, kerf: pur.kerf, endTrim: pur.endTrim, minReusable: pur.minReusable }, priceFn, remn);
     plan = plan ? mergePlans(plan, res.best) : res.best;
     alternatives.push(...res.alternatives.map((a) => ({ ...a, strategy: `${prof.nominal}: ${a.strategy}` })));
@@ -145,7 +148,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
     const counts = new Map<number, number>();
     for (const b of res.best.bars.filter((x) => x.source === 'nueva')) counts.set(b.stockLength, (counts.get(b.stockLength) ?? 0) + 1);
     for (const [L, n] of counts) {
-      const bpz = resolveBarPrice(cat, bp.profileId, L, q);
+      const bpz = resolveBarPrice(cat, bp.profileId, L, qp);
       barLines.push({
         ref: `B${L}`,
         itemId: bp.profileId,
@@ -161,7 +164,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
         status: bpz ? bpz.entry.status : 'sin-precio',
         url: bpz?.entry.url ?? '',
         priceDate: bpz?.entry.date ?? null,
-        note: bpz?.fromPerMeter ? 'Calculado con precio por metro' : '',
+        note: bpz?.fromPerMeter ? 'Proporcional al precio por metro' : bpz ? 'Tramo publicado' : '',
       });
     }
   }
@@ -186,11 +189,15 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       material: item.material,
       supplier: pr ? sup(pr.entry.supplierId)?.name ?? null : null,
       unitPrice: pr?.unitPrice ?? null,
-      subtotal: pr ? pr.unitPrice * qty : null,
+      subtotal: pr ? pr.total : null,
       status: pr ? pr.entry.status : 'sin-precio',
       url: pr?.entry.url ?? '',
       priceDate: pr?.entry.date ?? null,
-      note: [...e.reasons].slice(0, 3).join('; '),
+      note: [
+        pr?.breakdown ? `Compra: ${pr.breakdown}${pr.buyQty > qty ? ` (sobran ${Math.round((pr.buyQty - qty) * 100) / 100})` : ''}` : pr?.entry.packSize ? `Compra: ${pr.buyQty / pr.entry.packSize} pack × ${pr.entry.packSize}${pr.buyQty > qty ? ` (sobran ${Math.round((pr.buyQty - qty) * 100) / 100})` : ''}` : null,
+        !pr ? (item.notes || 'Sin precio cargado') : null,
+        [...e.reasons].slice(0, 2).join('; '),
+      ].filter(Boolean).join(' · '),
     });
   }
   hwLines.sort((a, b) => BOM_CATEGORIES.indexOf(a.category) - BOM_CATEGORIES.indexOf(b.category) || a.description.localeCompare(b.description));
@@ -270,6 +277,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
     total: subtotal - discount + shipping,
     missingPrices: lines.filter((l) => l.subtotal === null).length,
     estimatedLines: lines.filter((l) => l.status === 'estimado').length,
+    publishedLines: lines.filter((l) => l.status === 'publicado').length,
     confirmedLines: lines.filter((l) => l.status === 'confirmado').length,
     purchase: { mode: pur.profileMode, cutCost, cutServiceCost, barCost, plan, alternatives, missing, minLengthViolations },
     currency: cur,

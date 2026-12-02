@@ -8,7 +8,8 @@
 export type Axis = 'x' | 'y' | 'z';
 export type Vec3 = [number, number, number];
 export type Currency = 'ARS' | 'USD';
-export type DataStatus = 'confirmado' | 'estimado' | 'a-confirmar';
+/** publicado = precio de lista publicado en la web del proveedor (no es una cotización). */
+export type DataStatus = 'confirmado' | 'publicado' | 'estimado' | 'a-confirmar';
 
 // ---------------------------------------------------------------- Catálogo --
 
@@ -113,6 +114,8 @@ export interface Supplier {
   machiningCostPerHole: number | null;
   tappingCostPerThread: number | null;
   shipping: number | null;
+  /** largo máximo de pieza que el proveedor despacha por envío estándar (mm) */
+  maxShipLength: number | null;
 }
 
 export interface PriceEntry {
@@ -123,6 +126,10 @@ export interface PriceEntry {
   currency: Currency;
   unit: 'm' | 'unidad' | 'm2' | 'barra';
   barLength: number | null; // si unit = 'barra'
+  /** se vende sólo en packs de N unidades (precio expresado por unidad) */
+  packSize: number | null;
+  /** acabado al que corresponde el precio (perfiles): 'natural', 'anodizado', 'anodizado-negro' */
+  finish: string | null;
   date: string; // ISO
   paymentMethod: string; // 'transferencia', 'tarjeta', 'efectivo', ...
   minQty: number;
