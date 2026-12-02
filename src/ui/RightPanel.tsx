@@ -6,7 +6,7 @@ import { bendingProps } from '../engine/structural';
 import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
 import type { JointSpec, Member, ProfileModel } from '../domain/types';
-import { Field, NumInput, Section, Switch } from './widgets';
+import { Field, NumInput, Section, Switch, ask } from './widgets';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   const g = buildSection(p);
@@ -86,7 +86,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
           <button
             className="btn sm danger"
             onClick={() => {
-              if (confirm(`¿Eliminar ${m.id} (${m.label}) del diseño? Se recalculan uniones, BOM y presupuesto.`)) removeMember(m.key);
+              ask(`¿Eliminar ${m.id} (${m.label}) del diseño? Se recalculan uniones, BOM y presupuesto.`).then((ok) => ok && removeMember(m.key));
             }}
           >
             Eliminar pieza

@@ -5,7 +5,7 @@ import { createDefaultCatalog } from '../catalog/defaults';
 import { buildSection } from '../catalog/section';
 import { getPath, setPath } from '../typologies/types';
 import { download } from '../export/exportRoot';
-import { Field, NumInput, Switch, pickFile, toast } from './widgets';
+import { Field, NumInput, Switch, ask, pickFile, toast } from './widgets';
 
 type ColType = 'ro' | 'text' | 'num' | 'numNull' | 'bool' | 'select' | 'list' | 'kit' | 'color' | 'date';
 interface Col {
@@ -72,7 +72,7 @@ function EditableTable<T extends { id: string }>({ rows, cols, onChange, onDelet
                 </td>
               ))}
               <td>
-                <button className="btn sm danger" onClick={() => confirm('¿Eliminar este registro?') && onDelete(r.id)}>
+                <button className="btn sm danger" onClick={() => ask('¿Eliminar este registro?').then((ok) => ok && onDelete(r.id))}>
                   ✕
                 </button>
               </td>
@@ -214,7 +214,7 @@ export default function CatalogView() {
         >
           Importar catálogo
         </button>
-        <button className="btn danger" onClick={() => confirm('¿Restaurar el catálogo inicial? Se pierden los cambios.') && setCatalog(createDefaultCatalog())}>
+        <button className="btn danger" onClick={() => ask('¿Restaurar el catálogo inicial? Se pierden los cambios.').then((ok) => ok && setCatalog(createDefaultCatalog()))}>
           Restaurar inicial
         </button>
       </div>
@@ -249,7 +249,7 @@ export default function CatalogView() {
               >
                 Duplicar
               </button>
-              <button className="btn sm danger" disabled={catalog.profiles.length < 2} onClick={() => confirm('¿Eliminar este perfil? Los proyectos que lo usen mostrarán un error.') && (del('profiles', prof.id), setPid(catalog.profiles[0].id))}>
+              <button className="btn sm danger" disabled={catalog.profiles.length < 2} onClick={() => ask('¿Eliminar este perfil? Los proyectos que lo usen mostrarán un error.').then((ok) => { if (ok) { del('profiles', prof.id); setPid(catalog.profiles.find((x) => x.id !== prof.id)?.id ?? ''); } })}>
                 Eliminar
               </button>
             </div>

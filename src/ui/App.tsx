@@ -7,7 +7,7 @@ import BottomPanel from './BottomPanel';
 import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
 import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
-import { Toast, toast } from './widgets';
+import { AskDialog, Toast, ask, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
@@ -170,7 +170,10 @@ export default function App() {
     const h = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
       if (e.key === 'Escape') select(null);
-      if (e.key === 'Delete' && sel?.kind === 'member' && confirm('¿Eliminar la pieza seleccionada?')) removeMember(sel.key);
+      if (e.key === 'Delete' && sel?.kind === 'member') {
+        const k = sel.key;
+        ask('¿Eliminar la pieza seleccionada?').then((ok) => ok && removeMember(k));
+      }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -224,6 +227,7 @@ export default function App() {
         )}
       </div>
       <Toast />
+      <AskDialog />
     </div>
   );
 }

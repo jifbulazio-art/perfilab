@@ -132,3 +132,36 @@ export function pickFile(accept: string): Promise<string | null> {
 }
 
 export const fmtN = (v: number, d = 1) => v.toLocaleString('es-AR', { maximumFractionDigits: d });
+
+// --------------------------------------------------------------- confirmación
+// Diálogo propio (window.confirm no está disponible en todos los entornos).
+const useAsk = create<{ msg: string | null; resolve: ((ok: boolean) => void) | null }>(() => ({ msg: null, resolve: null }));
+export function ask(msg: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    useAsk.getState().resolve?.(false);
+    useAsk.setState({ msg, resolve });
+  });
+}
+export function AskDialog() {
+  const { msg, resolve } = useAsk();
+  if (!msg) return null;
+  const done = (ok: boolean) => {
+    useAsk.setState({ msg: null, resolve: null });
+    resolve?.(ok);
+  };
+  return (
+    <div className="modal-bg" onClick={() => done(false)}>
+      <div className="modal" style={{ width: 440 }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ marginBottom: 14, lineHeight: 1.5 }}>{msg}</div>
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button className="btn" onClick={() => done(false)}>
+            Cancelar
+          </button>
+          <button className="btn primary" autoFocus onClick={() => done(true)}>
+            Aceptar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

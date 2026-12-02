@@ -3,7 +3,7 @@ import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import { getTypology, TYPOLOGIES } from '../typologies/registry';
 import { getPath, type ParamField } from '../typologies/types';
-import { Field, NumInput, Section, Switch } from './widgets';
+import { Field, NumInput, Section, Switch, ask } from './widgets';
 import type { Model } from '../engine/model';
 
 function ParamInput({ f, params }: { f: ParamField; params: Record<string, unknown> }) {
@@ -100,7 +100,8 @@ export default function LeftPanel({ model }: { model: Model }) {
           className="inp"
           value={project.typologyId}
           onChange={(e) => {
-            if (confirm('Cambiar la tipología reemplaza los parámetros actuales por los valores por defecto. ¿Continuar?')) changeTypology(e.target.value);
+            const v = e.target.value;
+            ask('Cambiar la tipología reemplaza los parámetros actuales por los valores por defecto. ¿Continuar?').then((ok) => ok && changeTypology(v));
           }}
         >
           {TYPOLOGIES.map((t) => (

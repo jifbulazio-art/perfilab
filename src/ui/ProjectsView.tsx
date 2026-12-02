@@ -3,7 +3,7 @@ import { useStore } from '../state/store';
 import { TYPOLOGIES, getTypology } from '../typologies/registry';
 import type { Project } from '../domain/types';
 import { download } from '../export/exportRoot';
-import { pickFile, toast } from './widgets';
+import { ask, pickFile, toast } from './widgets';
 
 export function exportProjectFile(p: Project) {
   const { catalog } = useStore.getState();
@@ -18,7 +18,7 @@ export async function importProjectFile() {
     const p: Project = data.project ?? data;
     if (!p.typologyId || !p.params) throw new Error('no es un proyecto válido');
     useStore.getState().importProject(p);
-    if (data.catalog && confirm('El archivo incluye un catálogo. ¿Reemplazar el catálogo actual por el del archivo?')) useStore.getState().setCatalog(data.catalog);
+    if (data.catalog && (await ask('El archivo incluye un catálogo. ¿Reemplazar el catálogo actual por el del archivo?'))) useStore.getState().setCatalog(data.catalog);
     toast('Proyecto importado');
   } catch (e) {
     toast('No se pudo importar: ' + (e as Error).message);
@@ -107,7 +107,7 @@ export default function ProjectsView() {
                       <button className="btn sm" onClick={() => exportProjectFile(p)}>
                         Exportar
                       </button>
-                      <button className="btn sm danger" onClick={() => confirm(`¿Eliminar "${p.name}" (${p.variantName})?`) && del(p.id)}>
+                      <button className="btn sm danger" onClick={() => ask(`¿Eliminar "${p.name}" (${p.variantName})?`).then((ok) => ok && del(p.id))}>
                         ✕
                       </button>
                     </div>
