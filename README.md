@@ -61,3 +61,8 @@ El perfil 4040 Aluar (CNC Insumos) se carga con: Ø de orificio axial **desconoc
 ## Publicación
 
 Cada push a `main` compila, corre las pruebas y publica la app en GitHub Pages (`.github/workflows/pages.yml`). Requiere que el repositorio sea público (plan gratuito) y que en *Settings → Pages* la fuente sea **GitHub Actions**. Los proyectos de cada visitante se guardan en su propio navegador.
+
+## Texturas
+
+Las fotos de madera de `public/texturas/` son CC0 (dominio público), graduadas a tono de madera terminada:
+Poly Haven (oak_veneer_01, black_walnut_veneer_02, ash_veneer, coated_pine, dark_wood, cherry_veneer, oak_veneer_02, angli_veneer, plywood) y ambientCG (Wood087, canto de multilaminado). El wengue es una variante oscurecida del nogal veteado.
