@@ -518,6 +518,7 @@ export const SPECIES: { value: string; label: string; color: string }[] = [
   { value: 'guatambu', label: 'Guatambú', color: '#e6d3ad' },
   { value: 'eucalipto', label: 'Eucalipto', color: '#b9855f' },
   { value: 'cerejeira', label: 'Cerejeira', color: '#b8774b' },
+  { value: 'wengue', label: 'Wengue', color: '#3e2c22' },
 ];
 export const speciesColor = (s: string | null | undefined) => SPECIES.find((x) => x.value === s)?.color ?? '#c49a6c';
 
@@ -771,6 +772,12 @@ const PRESETS: Preset[] = [
   },
 ];
 
+export const RECT_TOGGLE_MEMBERS: Record<string, string[]> = {
+  'lower.rear': ['larguero-inf-T'],
+  'lower.front': ['larguero-inf-F'],
+  'lower.sides': ['travesano-inf-'],
+};
+
 export const RECT_TYPOLOGIES: Typology[] = PRESETS.map((pr) => ({
   id: pr.id,
   name: pr.name,
@@ -780,6 +787,7 @@ export const RECT_TYPOLOGIES: Typology[] = PRESETS.map((pr) => ({
   defaults: () => rectDefaults(pr.params) as unknown as Record<string, unknown>,
   defaultLoads: pr.loads,
   schema: RECT_SCHEMA,
+  toggleMembers: RECT_TOGGLE_MEMBERS,
   generate: generateRectFrame,
 }));
 

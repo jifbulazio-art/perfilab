@@ -54,6 +54,8 @@ export interface Typology {
   defaults: () => Record<string, unknown>;
   defaultLoads?: () => Partial<LoadSettings>;
   schema: ParamGroup[];
+  /** interruptores que generan piezas: ruta del parámetro → prefijos de clave de esas piezas */
+  toggleMembers?: Record<string, string[]>;
   generate?: (params: Record<string, unknown>, catalog: Catalog) => GeneratedStructure;
 }
 

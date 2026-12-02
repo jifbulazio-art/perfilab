@@ -4,6 +4,7 @@ import type { Catalog, ExtraMember, JointSpec, Project, RemnantPiece, Template }
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
+import { buildAssembly } from '../engine/assembly';
 import { setPath } from '../typologies/types';
 
 export type MainView = 'diseno' | 'planos' | 'catalogo' | 'proyectos';
@@ -119,7 +120,16 @@ export const useStore = create<State>()(
       setCameraPreset: (name) => set((s) => ({ cameraPreset: { name, n: (s.cameraPreset?.n ?? 0) + 1 } })),
 
       updateProject: (patch) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, ...patch }) : p)) })),
-      setParam: (path, value) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, params: setPath(p.params, path, value) }) : p)) })),
+      setParam: (path, value) =>
+        set((s) => ({
+          projects: s.projects.map((p) => {
+            if (p.id !== s.currentId) return p;
+            // al (re)activar un interruptor de refuerzos se restauran sus piezas borradas a mano
+            const prefixes = getTypology(p.typologyId).toggleMembers?.[path];
+            const removed = prefixes ? p.removed.filter((k) => !prefixes.some((pre) => k.startsWith(pre))) : p.removed;
+            return stamp({ ...p, params: setPath(p.params, path, value), removed });
+          }),
+        })),
       setJointOverride: (key, spec) =>
         set((s) => ({
           projects: s.projects.map((p) => {
@@ -148,7 +158,17 @@ export const useStore = create<State>()(
               }
               return stamp({ ...p, extraMembers: extras });
             }
-            return stamp({ ...p, removed: [...new Set([...p.removed, key])] });
+            const removed = [...new Set([...p.removed, key])];
+            // si se borraron todas las piezas de un refuerzo, se apaga su interruptor
+            const toggles = getTypology(p.typologyId).toggleMembers ?? {};
+            for (const [path, prefixes] of Object.entries(toggles)) {
+              if (!prefixes.some((pre) => key.startsWith(pre))) continue;
+              const generated = buildAssembly({ ...p, removed: [] }, get().catalog).members.filter((m) => prefixes.some((pre) => m.key.startsWith(pre)));
+              if (generated.every((m) => removed.includes(m.key))) {
+                return stamp({ ...p, params: setPath(p.params, path, false), removed: removed.filter((k) => !prefixes.some((pre) => k.startsWith(pre))) });
+              }
+            }
+            return stamp({ ...p, removed });
           }),
         }));
       },

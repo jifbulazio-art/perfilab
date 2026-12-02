@@ -130,20 +130,50 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
         const d = NOMINAL_D[thread] ?? 8;
         const dimA = sectionExtents(a, pa)[dAx];
         const minEng = ENGAGEMENT_FACTOR * d;
-        const screw = findScrew(cat, thread, dimA + minEng);
+        const cells = cellCenters(pb);
+        const vAxis = otherAxis(b.axis, b.widthAxis);
+        const crossAx = otherAxis(a.axis, dAx);
+        const pts = cells.map(([u, v]) => ({ uv: [u, v] as [number, number], p0: add(add(j.point, scale(unit(b.widthAxis), u)), scale(unit(vAxis), v)) }));
+        // ¿se puede esconder la cabeza en la ranura de la cara opuesta?
+        const farExt = sectionExtents(a, pa)[crossAx];
+        const farSlots = Array.from({ length: Math.max(1, Math.round(farExt / pa.module)) }, (_, k) => -farExt / 2 + pa.module / 2 + k * pa.module);
+        const probe = findScrew(cat, thread, 0);
+        const headD = probe?.headDiameter ?? d * 1.6;
+        const headK = probe?.headHeight ?? d;
+        const hiddenOk =
+          pts.every(({ p0 }) => farSlots.some((c) => Math.abs(p0[axisIndex(crossAx)] - a.start[axisIndex(crossAx)] - c) < 0.5)) &&
+          headK <= pa.slot.innerDepth - 0.5 &&
+          headD <= pa.slot.innerWidth - 0.5;
+        const seat = hiddenOk ? pa.slot.innerDepth : 0; // profundidad del asiento de la cabeza desde la cara opuesta
+        const grip = dimA - seat; // largo de tornillo dentro del perfil A
+        const screw = findScrew(cat, thread, grip + minEng);
+        if (!hiddenOk) {
+          warnOnce(`cabeza-vista-${j.group}`, { severity: 'info', code: 'cabeza-vista', message: `Uniones ${j.group}: el tornillo no coincide con una ranura de la cara opuesta; la cabeza queda a la vista (o requiere avellanado).`, refs: [j.id] });
+        }
         if (!screw) {
-          warnings.push({ severity: 'error', code: 'sin-tornillo', message: `${j.id}: no hay tornillo DIN 912 ${thread} de longitud ≥ ${Math.ceil(dimA + minEng)} mm en el catálogo.`, refs: [j.id] });
+          warnings.push({ severity: 'error', code: 'sin-tornillo', message: `${j.id}: no hay tornillo DIN 912 ${thread} de longitud ≥ ${Math.ceil(grip + minEng)} mm en el catálogo.`, refs: [j.id] });
         } else {
-          const engagement = (screw.length ?? 0) - dimA;
-          const cells = cellCenters(pb);
-          const vAxis = otherAxis(b.axis, b.widthAxis);
+          const engagement = (screw.length ?? 0) - grip;
           const contactFaceInA = faceName(dAx, -sign);
           const farFace = faceName(dAx, sign);
-          for (const [u, v] of cells) {
-            const p0 = add(add(j.point, scale(unit(b.widthAxis), u)), scale(unit(vAxis), v));
+          for (const { uv, p0 } of pts) {
+            const [u, v] = uv;
             const posA = p0[axisIndex(a.axis)] - a.start[axisIndex(a.axis)];
-            const crossAx = otherAxis(a.axis, dAx);
             const offCross = p0[axisIndex(crossAx)] - a.start[axisIndex(crossAx)];
+            if (hiddenOk) {
+              a.machining.push({
+                kind: 'perforacion-acceso',
+                position: posA,
+                face: farFace,
+                axis: dAx,
+                diameter: Math.ceil((screw.headDiameter ?? headD) + 1),
+                depth: Math.round(pa.slot.neckDepth * 10) / 10,
+                offset: offCross,
+                thread: null,
+                jointId: j.id,
+                note: `Acceso para la cabeza (atraviesa el labio de la ranura) · la cabeza queda escondida en la ranura`,
+              });
+            }
             a.machining.push({
               kind: 'perforacion-pasante',
               position: posA,
@@ -159,22 +189,24 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
             tapEnd(b, j.bEnd, thread, Math.ceil(engagement + 3), j.id, `Rosca ${thread} prof. ${Math.ceil(engagement + 3)} para unión con ${a.id}`, [u, v]);
             hardware.push({ itemId: screw.id, qty: 1, jointId: j.id, reason: `Unión ${a.id}–${b.id}` });
             const unitDir = j.direction as Vec3;
-            const head = add(p0, scale(unitDir, dimA));
+            const head = add(p0, scale(unitDir, grip));
             const tip = add(p0, scale(unitDir, -engagement));
-            screws.push({ jointId: j.id, itemId: screw.id, from: head, to: tip, diameter: d });
+            screws.push({ jointId: j.id, itemId: screw.id, from: head, to: tip, diameter: d, headDiameter: screw.headDiameter ?? headD, headHeight: screw.headHeight ?? headK, hidden: hiddenOk });
 
             // ¿la cabeza queda contra la tabla u otra superficie?
-            const headPlane = head[axisIndex(dAx)];
-            for (const pn of panels) {
-              const i = axisIndex(dAx);
-              const touches = sign > 0 ? Math.abs(pn.min[i] - headPlane) < 0.01 : Math.abs(pn.min[i] + pn.size[i] - headPlane) < 0.01;
-              if (touches && screw.headHeight) {
-                warnOnce(`head-${pn.id}-${j.group}`, {
-                  severity: 'advertencia',
-                  code: 'cabeza-contra-tabla',
-                  message: `Uniones ${j.group}: la cabeza del tornillo (${screw.headHeight} mm) queda entre el perfil y ${pn.label}. Requiere alojamiento Ø${(screw.headDiameter ?? 13) + 2} × ${screw.headHeight + 1} mm en la tabla o cabeza baja.`,
-                  refs: [j.id],
-                });
+            if (!hiddenOk) {
+              const headPlane = head[axisIndex(dAx)];
+              for (const pn of panels) {
+                const i = axisIndex(dAx);
+                const touches = sign > 0 ? Math.abs(pn.min[i] - headPlane) < 0.01 : Math.abs(pn.min[i] + pn.size[i] - headPlane) < 0.01;
+                if (touches && screw.headHeight) {
+                  warnOnce(`head-${pn.id}-${j.group}`, {
+                    severity: 'advertencia',
+                    code: 'cabeza-contra-tabla',
+                    message: `Uniones ${j.group}: la cabeza del tornillo (${screw.headHeight} mm) queda entre el perfil y ${pn.label}. Requiere alojamiento Ø${(screw.headDiameter ?? 13) + 2} × ${screw.headHeight + 1} mm en la tabla o cabeza baja.`,
+                    refs: [j.id],
+                  });
+                }
               }
             }
           }

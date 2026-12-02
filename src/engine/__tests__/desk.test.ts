@@ -56,7 +56,9 @@ describe('Escritorio de referencia 1500×700×750, 4040, configuración A', () =
     expect(m.warnings.some((w) => w.code === 'interferencia-perforaciones')).toBe(true);
     const m2 = desk((p) => (p.params = setPath(p.params, 'crossEndInset', 40)));
     expect(m2.warnings.some((w) => w.code === 'interferencia-perforaciones')).toBe(false);
-    expect(m.budget.lines.some((l) => l.description.includes('M8×55'))).toBe(true);
+    expect(m.budget.lines.some((l) => l.description.includes('M8×40'))).toBe(true);
+    expect(m.assembly.screws.every((s) => s.hidden)).toBe(true);
+    expect(m.assembly.members[0].machining.some((h) => h.kind === 'perforacion-acceso' && h.diameter === 14)).toBe(true);
     expect(m.budget.lines.some((l) => l.description.includes('Escuadra interna'))).toBe(true);
   });
   it('presupuesto de perfiles con precio de referencia', () => {

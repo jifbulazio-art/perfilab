@@ -25,12 +25,28 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
           <NumInput value={Number(v ?? 0)} onChange={(x) => set(x ?? 0)} unit={f.unit} min={f.min} max={f.max} step={f.step} />
         </Field>
       );
-    case 'bool':
+    case 'bool': {
+      const project = useStore.getState().current();
+      const prefixes = getTypology(project.typologyId).toggleMembers?.[f.path];
+      const gone = prefixes ? project.removed.filter((k) => prefixes.some((pre) => k.startsWith(pre))) : [];
       return (
-        <Field label={f.label} help={f.help}>
+        <Field
+          label={
+            <>
+              {f.label}
+              {gone.length > 0 && (
+                <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} title="Volver a colocar las piezas borradas a mano" onClick={(e) => (e.preventDefault(), useStore.getState().updateProject({ removed: project.removed.filter((k) => !gone.includes(k)) }))}>
+                  restaurar ({gone.length})
+                </a>
+              )}
+            </>
+          }
+          help={f.help}
+        >
           <Switch on={!!v} onChange={set} />
         </Field>
       );
+    }
     case 'select':
       return (
         <Field label={f.label} help={f.help} wide>

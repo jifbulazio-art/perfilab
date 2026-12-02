@@ -125,26 +125,83 @@ export function particleTexture(color: string, coarse: boolean): THREE.CanvasTex
   });
 }
 
-/** Aluminio cepillado: rayado fino a lo largo de V (eje de extrusión). */
+/** Aluminio: variación de tono muy suave a lo largo (sin rayas marcadas). */
 export function brushedTexture(color: string, strength: number): THREE.CanvasTexture {
-  return make(`brushed|${color}|${strength}`, 256, 1024, (ctx) => {
+  return make(`brushed2|${color}|${strength}`, 256, 1024, (ctx) => {
     const base = hex(color);
     ctx.fillStyle = css(base);
     ctx.fillRect(0, 0, 256, 1024);
     const r = rng(11);
-    for (let k = 0; k < 900; k++) {
-      ctx.globalAlpha = 0.04 + r() * 0.1 * strength;
-      ctx.fillStyle = r() > 0.5 ? '#ffffff' : '#000000';
+    // manchas largas y difusas, contraste ~1-2 %
+    for (let k = 0; k < 60; k++) {
       const x = r() * 256;
-      const len = 80 + r() * 900;
-      ctx.fillRect(x, r() * 1024, 0.6 + r() * 1.2, len);
+      const w = 10 + r() * 50;
+      const g = ctx.createLinearGradient(x - w, 0, x + w, 0);
+      const a = (0.008 + r() * 0.012) * strength;
+      const tone = r() > 0.5 ? '255,255,255' : '0,0,0';
+      g.addColorStop(0, `rgba(${tone},0)`);
+      g.addColorStop(0.5, `rgba(${tone},${a})`);
+      g.addColorStop(1, `rgba(${tone},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(x - w, 0, 2 * w, 1024);
     }
-    ctx.globalAlpha = 1;
   });
 }
 
-const WOOD_TILE_U = 1000;
-const WOOD_TILE_V = 250;
+// ---------------------------------------------------------------- fotos reales
+// Texturas fotográficas CC0 (Poly Haven / ambientCG) en public/texturas,
+// graduadas a madera terminada. size = lado real que representa la foto (mm).
+export const WOOD_PHOTOS: Record<string, { file: string; size: number }> = {
+  roble: { file: 'roble', size: 1830 },
+  nogal: { file: 'nogal', size: 1000 },
+  fresno: { file: 'fresno', size: 1000 },
+  pino: { file: 'pino', size: 740 },
+  paraiso: { file: 'paraiso', size: 2000 },
+  cerejeira: { file: 'cerejeira', size: 1000 },
+  guatambu: { file: 'guatambu', size: 1000 },
+  eucalipto: { file: 'eucalipto', size: 1000 },
+  wengue: { file: 'wengue', size: 1000 },
+  multilaminado: { file: 'multilaminado', size: 500 },
+};
+const PLY_EDGE = { file: 'canto-multilaminado', pliesInImage: 40, widthMm: 60 };
+
+const photoCache = new Map<string, { tex: THREE.Texture; clones: THREE.Texture[]; loaded: boolean }>();
+const loader = new THREE.TextureLoader();
+
+function photo(file: string): THREE.Texture {
+  let e = photoCache.get(file);
+  if (!e) {
+    const entry = { tex: null as unknown as THREE.Texture, clones: [] as THREE.Texture[], loaded: false };
+    entry.tex = loader.load(`${import.meta.env.BASE_URL}texturas/${file}.jpg`, () => {
+      entry.loaded = true;
+      for (const c of entry.clones) c.needsUpdate = true;
+    });
+    entry.tex.wrapS = entry.tex.wrapT = THREE.RepeatWrapping;
+    entry.tex.colorSpace = THREE.SRGBColorSpace;
+    entry.tex.anisotropy = 8;
+    photoCache.set(file, entry);
+    e = entry;
+  }
+  const c = e.tex.clone();
+  c.wrapS = c.wrapT = THREE.RepeatWrapping;
+  c.colorSpace = THREE.SRGBColorSpace;
+  c.anisotropy = 8;
+  if (e.loaded) c.needsUpdate = true;
+  e.clones.push(c);
+  return c;
+}
+
+/** Veta fotográfica de una especie, en UV de mm. vScale: para cantos con V normalizada al espesor. */
+function woodPhoto(species: string | null | undefined, seed: number, vScaleMm?: number): THREE.Texture | null {
+  const p = species ? WOOD_PHOTOS[species] : undefined;
+  if (!p) return null;
+  const t = photo(p.file);
+  t.repeat.set(1 / p.size, vScaleMm ? vScaleMm / p.size : 1 / p.size);
+  t.offset.set((seed * 0.173) % 1, (seed * 0.311) % 1);
+  return t;
+}
+
+const WOOD_TILE_U = 1000;const WOOD_TILE_V = 250;
 
 /** Las UV de la geometría de la tabla están en mm: U = a lo largo de la veta,
  *  V = a través (en caras) o normalizada 0..1 al espesor (en cantos). */
@@ -168,23 +225,31 @@ export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickn
     if (f.type === 'fenolico') return new THREE.MeshStandardMaterial({ color: '#4e3120', roughness: 0.38, metalness: 0 });
     if (look.core === 'mdf' && f.type === 'natural') return new THREE.MeshStandardMaterial({ map: tiled(particleTexture(look.coreColor, false), 300, 300, seed), roughness: 0.85 });
     if (look.core === 'aglomerado' && f.type === 'natural') return new THREE.MeshStandardMaterial({ map: tiled(particleTexture(look.coreColor, true), 300, 300, seed), roughness: 0.85 });
+    const sp = f.type === 'chapa' ? f.species : look.core === 'multilaminado' ? 'multilaminado' : f.species ?? look.coreSpecies;
+    const ph = woodPhoto(sp, seed);
+    if (ph) return new THREE.MeshStandardMaterial({ map: ph, roughness: 0.55, metalness: 0 });
     return new THREE.MeshStandardMaterial({ map: tiled(woodTexture(f.color, (f.species?.length ?? 3) + 1), WOOD_TILE_U, WOOD_TILE_V, seed), roughness: 0.6 });
   }
   const e = look.edge;
   if (e.type === 'tapacanto-melamina') return new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.45 });
   if (e.type === 'tapacanto-madera') {
+    const ph = woodPhoto(e.species, seed + 3, thickness);
+    if (ph) return new THREE.MeshStandardMaterial({ map: ph, roughness: 0.55 });
     const t = tiled(woodTexture(e.color, (e.species?.length ?? 5) + 7), WOOD_TILE_U, 1, seed);
     t.repeat.set(1 / WOOD_TILE_U, thickness / WOOD_TILE_V);
     return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });
   }
   if (look.core === 'multilaminado') {
-    const plies = Math.max(3, Math.round(thickness / (look.plyThickness || 1.5)));
-    const t = plyEdgeTexture(plies, look.face.type === 'fenolico' ? '#4a2d1a' : look.coreColor, look.coreColor).clone();
-    t.needsUpdate = true;
-    t.repeat.set(1 / 500, 1);
-    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 });
+    const pt = photo(PLY_EDGE.file);
+    const nPlies = thickness / (look.plyThickness || 1.5);
+    pt.repeat.set(1 / PLY_EDGE.widthMm, nPlies / PLY_EDGE.pliesInImage);
+    pt.offset.set((seed * 0.29) % 1, 0);
+    // fenólico: cantos un poco más oscuros (cola fenólica)
+    return new THREE.MeshStandardMaterial({ map: pt, color: look.face.type === 'fenolico' ? '#d9b48f' : '#ffffff', roughness: 0.8 });
   }
   if (look.core === 'macizo') {
+    const ph = woodPhoto(look.coreSpecies, seed + 5, thickness);
+    if (ph) return new THREE.MeshStandardMaterial({ map: ph, roughness: 0.65 });
     const t = tiled(woodTexture(look.face.color, 9), WOOD_TILE_U, 1, seed);
     t.repeat.set(1 / WOOD_TILE_U, thickness / WOOD_TILE_V);
     return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 });

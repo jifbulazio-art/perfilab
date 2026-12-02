@@ -15,18 +15,18 @@ import type { JointSpec } from '../domain/types';
 import { markOf } from '../engine/cutlist';
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
-  natural: { color: '#c4c8ce', metalness: 0.9, roughness: 0.34, brushed: 1 },
-  anodizado: { color: '#b3b8bf', metalness: 0.65, roughness: 0.5, brushed: 0.6 },
-  'anodizado-negro': { color: '#2b2d31', metalness: 0.55, roughness: 0.42, brushed: 0.5 },
+  natural: { color: '#c9cdd2', metalness: 0.82, roughness: 0.38, brushed: 1 },
+  anodizado: { color: '#bfc3c9', metalness: 0.6, roughness: 0.52, brushed: 0.7 },
+  'anodizado-negro': { color: '#2b2d31', metalness: 0.5, roughness: 0.45, brushed: 0.5 },
   pintado: { color: '#1e1f22', metalness: 0.1, roughness: 0.55, brushed: 0 },
 };
 
-/** Rayado del aluminio: UV de la extrusión en mm (V = a lo largo del perfil). */
+/** Variación de tono muy sutil a lo largo del perfil (casi imperceptible). */
 function brushedMap(strength: number): THREE.Texture | null {
   if (strength <= 0) return null;
   const t = brushedTexture('#ffffff', strength).clone();
   t.needsUpdate = true;
-  t.repeat.set(1 / 60, 1 / 700);
+  t.repeat.set(1 / 120, 1 / 900);
   return t;
 }
 const MARK_COLORS = ['#4f9dff', '#ff9f43', '#2ecc71', '#e056fd', '#f9ca24', '#00cec9', '#ff6b6b', '#a29bfe', '#badc58', '#fd79a8'];
@@ -76,6 +76,15 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
 }) {
   const geom = useMemo(() => profileGeometry(p, m.length), [p, m.length]);
   const edges = useMemo(() => (technical ? new THREE.EdgesGeometry(geom, 25) : null), [geom, technical]);
+  // ExtrudeGeometry: grupo 0 = cortes de los extremos, grupo 1 = caras a lo largo
+  const mats = useMemo(() => {
+    const c = selected ? '#ffb02e' : color;
+    const em = hovered && !selected ? '#2a4a7a' : '#000000';
+    const common = { transparent: !!ghost, opacity: ghost ? 0.55 : 1, depthWrite: !ghost, clippingPlanes: clip, side: THREE.DoubleSide, emissive: new THREE.Color(em) };
+    const side = new THREE.MeshStandardMaterial({ ...common, color: c, map: selected ? null : map, metalness: metal.metalness, roughness: metal.roughness, envMapIntensity: 1.1 });
+    const cap = new THREE.MeshStandardMaterial({ ...common, color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.08), metalness: Math.max(0, metal.metalness - 0.25), roughness: Math.min(1, metal.roughness + 0.25) });
+    return [cap, side];
+  }, [color, selected, hovered, ghost, clip, map, metal.metalness, metal.roughness]);
   const mat = useMemo(() => {
     const off = explodeOffset(memberCenter(m), center, explode);
     const mm = memberMatrix({ ...m, start: [m.start[0] + off[0], m.start[1] + off[1], m.start[2] + off[2]] });
@@ -83,11 +92,11 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   }, [m, explode, center]);
   return (
     <group matrixAutoUpdate={false} matrix={mat} userData={{ memberId: m.id }} name={m.id}>
-      <mesh geometry={geom} onClick={onSelect} onPointerMove={onMove} onPointerOver={(e) => (e.stopPropagation(), onHover(true))} onPointerOut={() => onHover(false)} castShadow={!ghost} receiveShadow raycast={ghost ? () => null : undefined}>
+      <mesh geometry={geom} material={technical ? undefined : mats} onClick={onSelect} onPointerMove={onMove} onPointerOver={(e) => (e.stopPropagation(), onHover(true))} onPointerOut={() => onHover(false)} castShadow={!ghost} receiveShadow raycast={ghost ? () => null : undefined}>
         {technical ? (
           <meshBasicMaterial color={selected ? '#ffd27a' : hovered ? '#e8f0ff' : '#f4f5f7'} clippingPlanes={clip} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
         ) : (
-          <meshStandardMaterial transparent={ghost} opacity={ghost ? 0.55 : 1} depthWrite={!ghost} map={selected ? null : map} color={selected ? '#ffb02e' : color} emissive={hovered && !selected ? '#2a4a7a' : '#000000'} metalness={metal.metalness} roughness={metal.roughness} clippingPlanes={clip} side={THREE.DoubleSide} envMapIntensity={1.1} />
+          null
         )}
       </mesh>
       {edges && (

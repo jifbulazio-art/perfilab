@@ -293,9 +293,13 @@ export interface Warning {
 export interface Screw {
   jointId: string;
   itemId: string | null;
-  from: Vec3; // cabeza
+  from: Vec3; // asiento de la cabeza
   to: Vec3; // punta
   diameter: number;
+  headDiameter: number;
+  headHeight: number;
+  /** cabeza escondida dentro de la ranura de la cara opuesta */
+  hidden: boolean;
 }
 
 export interface Assembly {

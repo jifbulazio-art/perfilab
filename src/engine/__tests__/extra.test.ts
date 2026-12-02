@@ -32,3 +32,17 @@ it('candidato con imán: desde la cara interior del larguero delantero encuentra
   expect(c.geometry.length).toBeCloseTo(620, 6);
   expect(c.def.pos).toBe(505); // grilla de 5 mm
 });
+
+it('al reactivar un refuerzo borrado a mano vuelve a aparecer', async () => {
+  const { useStore } = await import('../../state/store');
+  const st = useStore.getState();
+  st.newProject('escritorio');
+  useStore.getState().setParam('lower.rear', true);
+  useStore.getState().removeMember('larguero-inf-T');
+  let p = useStore.getState().current();
+  expect(p.params.lower).toMatchObject({ rear: false }); // se apagó solo
+  expect(p.removed).not.toContain('larguero-inf-T');
+  useStore.getState().setParam('lower.rear', true);
+  p = useStore.getState().current();
+  expect(buildAssembly(p, cat).members.some((m) => m.key === 'larguero-inf-T')).toBe(true);
+});
