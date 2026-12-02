@@ -56,6 +56,8 @@ export interface RectParams {
   joints: { legRail: JointSpec; crossRail: JointSpec; lowerLeg: JointSpec };
   finish: 'natural' | 'anodizado' | 'anodizado-negro' | 'pintado';
   profileColor: string;
+  /** los extremos cortados llevan el mismo acabado (pintados después de cortar) */
+  cutEndsFinished: boolean;
   endCaps: boolean;
   slotCovers: boolean;
   tabletopFixings: boolean;
@@ -106,6 +108,7 @@ export function rectDefaults(over: Partial<RectParams> = {}): RectParams {
     },
     finish: 'natural',
     profileColor: '#1e1f22',
+    cutEndsFinished: false,
     endCaps: false,
     slotCovers: false,
     tabletopFixings: true,
@@ -701,6 +704,7 @@ export const RECT_SCHEMA: ParamGroup[] = [
         ],
       },
       { path: 'profileColor', label: 'Color de los perfiles', type: 'color', visible: (p) => p.finish === 'pintado', help: 'Pintura no incluida en el presupuesto: se usa el precio del perfil natural.' },
+      { path: 'cutEndsFinished', label: 'Extremos cortados con el mismo acabado', type: 'bool', visible: (p) => !!p.finish && p.finish !== 'natural', help: 'Apagado: en los cortes se ve el aluminio (pintado o anodizado antes de cortar).' },
       { path: 'topMaterial', label: 'Tablero (alma)', type: 'surface', visible: (p) => !!p.topEnabled },
       {
         path: 'topFace',

@@ -58,7 +58,9 @@ function explodeOffset(c: Vec3, center: Vec3, f: number): Vec3 {
   return [(c[0] - center[0]) * f * 0.6, (c[1] - center[1]) * f * 0.9, (c[2] - center[2]) * f * 0.6];
 }
 
-function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode, center, clip, onSelect, onHover, onMove, map, ghost, xray }: {
+function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode, center, clip, onSelect, onHover, onMove, map, ghost, xray, endColor }: {
+  /** color de los extremos cortados (si difiere del acabado: aluminio a la vista) */
+  endColor?: string;
   xray?: boolean;
   map: THREE.Texture | null;
   ghost?: boolean;
@@ -85,9 +87,12 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
     const see = ghost || xray;
     const common = { transparent: !!see, opacity: ghost ? 0.55 : xray ? 0.28 : 1, depthWrite: !see, clippingPlanes: clip, side: THREE.DoubleSide, emissive: new THREE.Color(em) };
     const side = new THREE.MeshStandardMaterial({ ...common, color: c, map: selected ? null : map, metalness: metal.metalness, roughness: metal.roughness, envMapIntensity: 1.1 });
-    const cap = new THREE.MeshStandardMaterial({ ...common, color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.08), metalness: Math.max(0, metal.metalness - 0.25), roughness: Math.min(1, metal.roughness + 0.25) });
+    const bare = !!endColor && !selected;
+    const cap = bare
+      ? new THREE.MeshStandardMaterial({ ...common, color: endColor, metalness: 0.6, roughness: 0.6 })
+      : new THREE.MeshStandardMaterial({ ...common, color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.08), metalness: Math.max(0, metal.metalness - 0.25), roughness: Math.min(1, metal.roughness + 0.25) });
     return [cap, side];
-  }, [color, selected, hovered, ghost, xray, clip, map, metal.metalness, metal.roughness]);
+  }, [color, endColor, selected, hovered, ghost, xray, clip, map, metal.metalness, metal.roughness]);
   const mat = useMemo(() => {
     const off = explodeOffset(memberCenter(m), center, explode);
     const mm = memberMatrix({ ...m, start: [m.start[0] + off[0], m.start[1] + off[1], m.start[2] + off[2]] });
@@ -295,6 +300,7 @@ export default function Viewer({ model }: { model: Model }) {
     setJointOverride(jointKey, { bracketSides: next, bracketCount: next.length, bracketType: joint && joint.spec.bracketType !== 'ninguna' ? joint.spec.bracketType : 'interna' });
   };
   const finishId = String(project.params.finish ?? 'natural');
+  const bareEnds = finishId !== 'natural' && !project.params.cutEndsFinished;
   const finishBase = FINISH[finishId] ?? FINISH.natural;
   const finish = finishId === 'pintado' ? { ...finishBase, color: String(project.params.profileColor ?? '#1e1f22') } : finishBase;
   const alumMap = useMemo(() => (flags.textures && !flags.colorByMark ? brushedMap(finish.brushed) : null), [flags.textures, flags.colorByMark, finish.brushed]);
@@ -372,6 +378,7 @@ export default function Viewer({ model }: { model: Model }) {
               color={flags.colorByMark ? MARK_COLORS[markIdx(m.id) % MARK_COLORS.length] : finish.color}
               metal={flags.colorByMark ? { metalness: 0.2, roughness: 0.6 } : finish}
               map={alumMap}
+              endColor={bareEnds && !flags.colorByMark ? '#c9cdd2' : undefined}
               xray={flags.showScrews && flags.explode === 0}
               selected={selection?.kind === 'member' && selection.key === m.key}
               hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key)}
