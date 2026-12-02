@@ -110,3 +110,27 @@ describe('escuadras', () => {
     expect(count(m)).toBe(count(base) + 1);
   });
 });
+
+describe('pie de las patas', () => {
+  it('tapón plástico: la pata descuenta su espesor y suma tapas al BOM', () => {
+    const m = desk((p) => (p.params = setPath(setPath(p.params, 'footType', 'tapon'), 'footCapHeight', 4)));
+    const legs = m.assembly.members.filter((x) => x.role === 'pata');
+    expect(legs[0].length).toBeCloseTo(750 - 25 - 40 - 4, 6);
+    expect(legs[0].ends[0].kind).toBe('tapon');
+    expect(m.assembly.hardware.filter((h) => h.itemId === 'tapa-4040').reduce((s, h) => s + h.qty, 0)).toBe(4);
+    expect(m.assembly.hardware.some((h) => h.itemId === 'nivelador-m8')).toBe(false);
+    expect(legs[0].machining.filter((h) => h.kind === 'roscado-extremo')).toHaveLength(1); // sólo la rosca superior
+  });
+  it('sin pie: la pata llega al piso', () => {
+    const m = desk((p) => (p.params = setPath(p.params, 'footType', 'ninguno')));
+    expect(m.assembly.members.find((x) => x.role === 'pata')!.length).toBeCloseTo(750 - 25 - 40, 6);
+  });
+});
+
+it('3D: el tapón-pie se dibuja en el piso con el color elegido', async () => {
+  const { buildAccessories } = await import('../accessories');
+  const m = desk((p) => (p.params = setPath(p.params, 'footType', 'tapon')));
+  const prims = buildAccessories(m.assembly, cat, '#eceae6').filter((x) => x.kind === 'box' && x.color === '#eceae6');
+  expect(prims).toHaveLength(8); // 4 patas × (placa + reborde)
+  for (const b of prims) if (b.kind === 'box') expect(b.center[2] - b.size[2] / 2).toBeGreaterThanOrEqual(-0.01);
+});

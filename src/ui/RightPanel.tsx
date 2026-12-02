@@ -22,7 +22,7 @@ function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   );
 }
 
-const endKind: Record<string, string> = { libre: 'Visible', tope: 'A tope', nivelador: 'Nivelador', oculto: 'Oculto' };
+const endKind: Record<string, string> = { libre: 'Visible', tope: 'A tope', nivelador: 'Nivelador', tapon: 'Tapón-pie', oculto: 'Oculto' };
 const faceTxt = (f: string) => f.replace('+', '+').toUpperCase();
 
 function MemberInspector({ m, model }: { m: Member; model: Model }) {

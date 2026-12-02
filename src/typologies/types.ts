@@ -40,6 +40,8 @@ export interface GeneratedStructure {
     slotCovers: boolean;
     tabletopFixings: boolean;
     levelers: boolean;
+    /** color de tapas terminales y tapones-pie */
+    capColor: string;
     levelerHeight: number;
     finish: string;
   };

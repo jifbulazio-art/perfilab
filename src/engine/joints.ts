@@ -291,6 +291,11 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
           tapEnd(m, idx as 0 | 1, lev.thread ?? thread, 20, '', `Rosca ${lev.thread ?? thread} para pata niveladora`, [0, 0]);
         }
       }
+      if (e.kind === 'tapon') {
+        const cap = cat.components.find((c) => c.category === 'tapa' && c.id === `tapa-${p.nominal}`) ?? null;
+        if (!cap) warnOnce(`cap-${p.nominal}`, { severity: 'advertencia', code: 'sin-tapa', message: `No hay tapa/tapón ${p.nominal} en el catálogo.`, refs: [] });
+        else hardware.push({ itemId: cap.id, qty: 1, jointId: null, reason: `Tapón-pie ${m.id}` });
+      }
       if (e.cap) {
         const cap = cat.components.find((c) => c.category === 'tapa' && c.id === `tapa-${p.nominal}`) ?? null;
         if (!cap) warnOnce(`cap-${p.nominal}`, { severity: 'advertencia', code: 'sin-tapa', message: `No hay tapa terminal ${p.nominal} en el catálogo.`, refs: [] });

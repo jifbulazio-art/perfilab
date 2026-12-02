@@ -167,7 +167,7 @@ export type MemberRole =
   | 'travesano-inferior'
   | 'refuerzo';
 
-export type EndKind = 'libre' | 'tope' | 'nivelador' | 'oculto';
+export type EndKind = 'libre' | 'tope' | 'nivelador' | 'tapon' | 'oculto';
 
 export interface MemberEnd {
   kind: EndKind; // libre = extremo visible; tope = apoya contra otra pieza

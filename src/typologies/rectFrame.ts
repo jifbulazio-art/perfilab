@@ -34,6 +34,10 @@ export interface RectParams {
   overhangBack: number;
   levelers: boolean;
   levelerHeight: number;
+  /** pie de las patas: nivelador roscado, tapón plástico encastrado o nada */
+  footType: 'nivelador' | 'tapon' | 'ninguno';
+  footCapHeight: number;
+  capColor: string;
   assembly: 'A' | 'B' | 'C';
   profiles: { legs: string; rails: string; cross: string; lower: string };
   orientation: { rails: Orientation; cross: Orientation; lower: Orientation };
@@ -84,6 +88,9 @@ export function rectDefaults(over: Partial<RectParams> = {}): RectParams {
     overhangBack: 0,
     levelers: true,
     levelerHeight: 10,
+    footType: 'nivelador',
+    footCapHeight: 4,
+    capColor: '#1c1d20',
     assembly: 'A',
     profiles: { legs: P4040, rails: P4040, cross: P4040, lower: P4040 },
     orientation: { rails: 'canto', cross: 'canto', lower: 'canto' },
@@ -164,7 +171,9 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
   const inset = p.topEnabled && p.topMount === 'calada';
   const topT = p.topEnabled && !inset ? p.topThickness : 0;
   const zTop = p.height - topT;
-  const zFloor = p.levelers ? p.levelerHeight : 0;
+  // compatibilidad: proyectos viejos sólo tenían 'levelers'
+  const foot: RectParams['footType'] = (raw as Partial<RectParams>).footType ?? (p.levelers ? 'nivelador' : 'ninguno');
+  const zFloor = foot === 'nivelador' ? p.levelerHeight : foot === 'tapon' ? p.footCapHeight : 0;
 
   if (p.assembly === 'C') {
     warnings.push({ severity: 'info', code: 'config-c-pendiente', message: 'Configuración C (estructura personalizada) pendiente de implementación: se genera la configuración A.', refs: [] });
@@ -191,7 +200,7 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
     return `Pata ${side === 'F' ? 'delantera' : 'trasera'} ${pos || names}`;
   };
 
-  const legBottomEnd: MemberEnd = p.levelers ? { kind: 'nivelador', cap: false, covered: false } : end('libre', memberCaps);
+  const legBottomEnd: MemberEnd = foot === 'nivelador' ? { kind: 'nivelador', cap: false, covered: false } : foot === 'tapon' ? { kind: 'tapon', cap: false, covered: false } : end('libre', memberCaps);
   const legTopEnd: MemberEnd = A ? end('tope', false) : { kind: 'oculto', cap: false, covered: true };
 
   legXs.forEach((lx, i) => {
@@ -503,7 +512,7 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
     panels,
     warnings,
     notes,
-    finishing: { endCaps: p.endCaps, slotCovers: p.slotCovers, tabletopFixings: p.tabletopFixings && p.topEnabled && !inset, levelers: p.levelers, levelerHeight: p.levelerHeight, finish: p.finish },
+    finishing: { endCaps: p.endCaps, slotCovers: p.slotCovers, tabletopFixings: p.tabletopFixings && p.topEnabled && !inset, levelers: foot !== 'ninguno', levelerHeight: zFloor, finish: p.finish, capColor: p.capColor },
   };
 }
 
@@ -609,8 +618,18 @@ export const RECT_SCHEMA: ParamGroup[] = [
       { visible: (p) => p.topMount !== 'calada', path: 'overhangSides', label: 'Voladizo lateral (c/lado)', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
       { visible: (p) => p.topMount !== 'calada', path: 'overhangFront', label: 'Voladizo frontal', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
       { visible: (p) => p.topMount !== 'calada', path: 'overhangBack', label: 'Voladizo trasero', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
-      { path: 'levelers', label: 'Patas niveladoras', type: 'bool' },
-      { path: 'levelerHeight', label: 'Altura efectiva nivelador', type: 'number', unit: 'mm', min: 0, max: 60, step: 1, visible: (p) => !!p.levelers, help: 'Separación de la estructura respecto del suelo.' },
+      {
+        path: 'footType',
+        label: 'Pie de las patas',
+        type: 'select',
+        options: [
+          { value: 'nivelador', label: 'Nivelador roscado (regulable)' },
+          { value: 'tapon', label: 'Tapón plástico encastrado' },
+          { value: 'ninguno', label: 'Sin pie (perfil al piso)' },
+        ],
+      },
+      { path: 'levelerHeight', label: 'Altura efectiva nivelador', type: 'number', unit: 'mm', min: 0, max: 60, step: 1, visible: (p) => (p.footType ?? (p.levelers ? 'nivelador' : 'ninguno')) === 'nivelador', help: 'Separación de la estructura respecto del suelo.' },
+      { path: 'footCapHeight', label: 'Espesor del tapón', type: 'number', unit: 'mm', min: 1, max: 15, step: 0.5, visible: (p) => p.footType === 'tapon', help: 'Lo que el tapón separa al perfil del piso.' },
     ],
   },
   {
@@ -710,6 +729,16 @@ export const RECT_SCHEMA: ParamGroup[] = [
       { path: 'topEdgeSpecies', label: 'Especie del tapacanto', type: 'select', options: SPECIES.map((x) => ({ value: x.value, label: x.label })), visible: (p) => !!p.topEnabled && p.topEdge === 'tapacanto-madera' },
       { path: 'topEdgeColor', label: 'Color del tapacanto', type: 'color', visible: (p) => !!p.topEnabled && p.topEdge === 'tapacanto-melamina' },
       { path: 'endCaps', label: 'Tapas terminales en extremos visibles', type: 'bool' },
+      {
+        path: 'capColor',
+        label: 'Color de tapas y tapones',
+        type: 'select',
+        options: [
+          { value: '#1c1d20', label: 'Negro' },
+          { value: '#8e9298', label: 'Gris' },
+          { value: '#eceae6', label: 'Blanco' },
+        ],
+      },
       { path: 'slotCovers', label: 'Cubreranuras en caras visibles', type: 'bool' },
       { path: 'tabletopFixings', label: 'Fijaciones de tablero', type: 'bool', visible: (p) => !!p.topEnabled && p.topMount !== 'calada' },
     ],

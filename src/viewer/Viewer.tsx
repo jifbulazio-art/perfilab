@@ -282,7 +282,8 @@ export default function Viewer({ model }: { model: Model }) {
     setCand({ ...c, fromKey: key } as typeof cand);
   };
   const asm = model.assembly;
-  const accPrims = useMemo(() => buildAccessories(model.assembly, catalog), [model.assembly, catalog]);
+  const capColor = String(project.params.capColor ?? '#1c1d20');
+  const accPrims = useMemo(() => buildAccessories(model.assembly, catalog, capColor), [model.assembly, catalog, capColor]);
   const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
   const setJointOverride = useStore((s) => s.setJointOverride);
   const toggleBracket = (p: AccPrim) => {
@@ -341,7 +342,7 @@ export default function Viewer({ model }: { model: Model }) {
     <div style={{ position: 'absolute', inset: 0 }}>
     <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => (tool === 'agregar' ? setCand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
-      <OrbitControls makeDefault enableDamping dampingFactor={0.12} />
+      <OrbitControls makeDefault enableDamping dampingFactor={0.12} zoomToCursor />
       <CameraRig center={center} size={size} />
       <ClipSetup on={flags.clip} />
       {!flags.technical && <EnvLight />}

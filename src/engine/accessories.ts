@@ -29,7 +29,7 @@ function boxAlong(center: Vec3, sizes: Partial<Record<Axis, number>>, color: str
   return { kind: 'box', center, size: [sizes.x ?? 1, sizes.y ?? 1, sizes.z ?? 1], color, metal, group };
 }
 
-export function buildAccessories(asm: Assembly, cat: Catalog): AccPrim[] {
+export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d20'): AccPrim[] {
   const out: AccPrim[] = [];
   const prof = (id: string) => cat.profiles.find((p) => p.id === id)!;
   const byKey = new Map(asm.members.map((m) => [m.key, m]));
@@ -133,11 +133,15 @@ export function buildAccessories(asm: Assembly, cat: Catalog): AccPrim[] {
         const baseH = Math.min(6, Math.max(2, endPt[2] * 0.5));
         out.push({ kind: 'cyl', a: floor, b: [floor[0], floor[1], baseH], r: Math.min(ext.x, ext.y) / 2, color: DARK, metal: 0.2, group: 'herrajes' });
         out.push({ kind: 'cyl', a: [floor[0], floor[1], baseH], b: endPt, r: 4, color: STEEL, metal: 0.7, group: 'herrajes' });
-      } else if (e.cap) {
-        const c = add(endPt, scale(n, 1));
-        const size: Partial<Record<Axis, number>> = { x: ext.x, y: ext.y, z: ext.z };
-        size[m.axis] = 2;
-        out.push(boxAlong(c, size, '#1c1d20', 0.1, 'herrajes'));
+      } else if (e.kind === 'tapon' || e.cap) {
+        // tapa / tapón plástico: placa con bordes levemente redondeados (aprox. con dos placas)
+        const th = e.kind === 'tapon' && m.axis === 'z' && i === 0 ? Math.max(1, endPt[2]) : 3.5;
+        const plate: Partial<Record<Axis, number>> = { x: ext.x, y: ext.y, z: ext.z };
+        plate[m.axis] = th * 0.7;
+        out.push(boxAlong(add(endPt, scale(n, th * 0.35)), plate, capColor, 0.05, 'herrajes'));
+        const lip: Partial<Record<Axis, number>> = { x: ext.x - 2, y: ext.y - 2, z: ext.z - 2 };
+        lip[m.axis] = th * 0.3;
+        out.push(boxAlong(add(endPt, scale(n, th * 0.85)), lip, capColor, 0.05, 'herrajes'));
       }
     });
   }

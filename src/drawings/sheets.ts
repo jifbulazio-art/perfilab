@@ -388,7 +388,7 @@ function pieceSheets(model: Model, cat: Catalog): Sheet[] {
 
 function endText(m: Member, i: 0 | 1): string {
   const e = m.ends[i];
-  const k = { libre: 'visible (corte recto)', tope: 'a tope contra otra pieza', nivelador: 'pata niveladora', oculto: 'oculto bajo la tabla' }[e.kind];
+  const k = { libre: 'visible (corte recto)', tope: 'a tope contra otra pieza', nivelador: 'pata niveladora', tapon: 'tapón plástico (pie)', oculto: 'oculto bajo la tabla' }[e.kind];
   return `${k}${e.cap ? ' + tapa terminal' : ''}`;
 }
 
@@ -413,6 +413,7 @@ function assemblySheet(model: Model, cat: Catalog, project: Project): Sheet {
   steps.push(`Verificar cortes y marcar piezas (${asm.members.map((m) => m.id).join(', ')}).`);
   if (model.cutList.holes || model.cutList.threads) steps.push(`Ejecutar mecanizados: ${model.cutList.holes} perforaciones y ${model.cutList.threads} roscados según planos de piezas.`);
   if (asm.members.some((m) => m.ends.some((e) => e.kind === 'nivelador'))) steps.push('Roscar las patas niveladoras en el extremo inferior de las patas.');
+  if (asm.members.some((m) => m.ends.some((e) => e.kind === 'tapon'))) steps.push('Encastrar los tapones plásticos en el extremo inferior de las patas.');
   const isA = (project.params.assembly ?? 'A') !== 'B';
   const tc = byGroup('travesano-larguero');
   const pl = byGroup('pata-larguero');
