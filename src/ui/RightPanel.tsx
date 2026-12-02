@@ -96,6 +96,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
           El perfil y la posición se controlan con los parámetros del panel izquierdo (edición libre: pendiente).
         </div>
       </Section>
+      {m.key.startsWith('extra-') && <ExtraEditor m={m} model={model} />}
       <Section title={`Mecanizados (${m.machining.length})`}>
         {m.machining.length === 0 && <div className="small muted">Sin mecanizados.</div>}
         {m.machining.map((h, i) => (
@@ -123,6 +124,44 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
         ))}
       </Section>
     </>
+  );
+}
+
+function ExtraEditor({ m, model }: { m: Member; model: Model }) {
+  const project = useProject();
+  const catalog = useStore((s) => s.catalog);
+  const update = useStore((s) => s.updateExtraMember);
+  const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
+  if (!def) return null;
+  const idOf = (k: string) => model.assembly.members.find((x) => x.key === k)?.id ?? '?';
+  return (
+    <Section title="Perfil agregado">
+      <div className="small muted" style={{ marginBottom: 6 }}>
+        Une <span className="pid">{idOf(def.a)}</span> con <span className="pid">{idOf(def.b)}</span>. La longitud se calcula sola y sigue a la estructura si cambian las medidas.
+      </div>
+      <Field label={`Posición sobre ${idOf(def.a)}`} help="Distancia desde el extremo A de la pieza de origen (eje del perfil nuevo).">
+        <NumInput value={Math.round(def.pos * 10) / 10} onChange={(v) => update(def.id, { pos: v ?? 0 })} unit="mm" step={5} />
+      </Field>
+      <Field label="Corrimiento lateral">
+        <NumInput value={def.offset} onChange={(v) => update(def.id, { offset: v ?? 0 })} unit="mm" step={5} />
+      </Field>
+      <Field label="Perfil" wide>
+        <select className="inp" value={def.profileId ?? ''} onChange={(e) => update(def.id, { profileId: e.target.value || null })}>
+          <option value="">Igual a la pieza de origen</option>
+          {catalog.profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nominal} · {p.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Orientación" wide>
+        <select className="inp" value={def.orientation} onChange={(e) => update(def.id, { orientation: e.target.value as 'canto' | 'plano' })}>
+          <option value="canto">Ancho sobre el eje de la pieza de origen</option>
+          <option value="plano">Ancho sobre el eje transversal</option>
+        </select>
+      </Field>
+    </Section>
   );
 }
 
@@ -237,16 +276,21 @@ function Overview({ model }: { model: Model }) {
           ))}
         </Section>
       ))}
-      {model.assembly.panels.map((pn) => (
-        <Section key={pn.key} title="Superficie">
-          <div className="row small" style={{ justifyContent: 'space-between' }}>
-            <span>
-              <span className="pid">{pn.id}</span> {pn.label}
-            </span>
+      {model.assembly.panels.length > 0 && (
+        <Section title={`Superficie (${model.assembly.panels.length})`}>
+          {model.assembly.panels.map((pn) => (
+            <div key={pn.key} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
+              <a href="#" onClick={(e) => (e.preventDefault(), select({ kind: 'panel', key: pn.key }))} style={{ color: 'inherit', textDecoration: 'none' }}>
+                <span className="pid">{pn.id}</span> {pn.label}
+              </a>
+            </div>
+          ))}
+          <div className="row small" style={{ justifyContent: 'space-between', marginTop: 4 }}>
+            <span className="muted">Mostrar tabla</span>
             <Switch on={flags.showTop} onChange={(on) => setFlags({ showTop: on })} />
           </div>
         </Section>
-      ))}
+      )}
       {flags.hidden.length > 0 && (
         <div style={{ padding: 10 }}>
           <button className="btn sm" onClick={() => setFlags({ hidden: [] })}>
@@ -284,8 +328,29 @@ export default function RightPanel({ model }: { model: Model }) {
             <dt>Superficie</dt>
             <dd>{((panel.size[0] * panel.size[1]) / 1e6).toFixed(3)} m²</dd>
             <dt>Cota inferior</dt>
-            <dd>{panel.min[2]} mm</dd>
+            <dd>{Math.round(panel.min[2] * 10) / 10} mm</dd>
+            <dt>Cara</dt>
+            <dd>{panel.look.face.type === 'chapa' ? `chapa ${panel.look.face.species}` : panel.look.face.type}</dd>
+            <dt>Cantos</dt>
+            <dd>{panel.look.edge.type === 'tapacanto-madera' ? `tapacanto ${panel.look.edge.species}` : panel.look.edge.type}</dd>
+            {panel.inset && (
+              <>
+                <dt>Medida de corte</dt>
+                <dd style={{ color: '#ffb02e' }}>
+                  {panel.inset.cutSize.map((v) => Math.round(v * 10) / 10).join(' × ')} mm
+                </dd>
+                <dt>Lengüeta</dt>
+                <dd>
+                  {panel.inset.tongueThickness.toFixed(1)} × {panel.inset.tongueDepth.toFixed(1)} mm
+                </dd>
+                <dt>Rebaje arriba / abajo</dt>
+                <dd>
+                  {panel.inset.rebateTop.toFixed(1)} / {panel.inset.rebateBottom.toFixed(1)} mm
+                </dd>
+              </>
+            )}
           </dl>
+          {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>Las esquinas de la lengüeta van recortadas. La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
         </Section>
       )}
       {!sel && <Overview model={model} />}

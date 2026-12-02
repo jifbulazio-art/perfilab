@@ -427,7 +427,10 @@ function assemblySheet(model: Model, cat: Catalog, project: Project): Sheet {
   }
   if (rp.length) steps.push(`Montar refuerzos inferiores (${rp.join(', ')}). Colocar tuercas en ranuras antes de cerrar marcos.`);
   steps.push('Escuadrar el conjunto (medir diagonales) y ajustar todas las uniones.');
-  if (asm.panels.length) steps.push('Apoyar la tabla, centrar voladizos y fijar desde abajo.');
+  if (asm.panels.some((p) => p.inset)) {
+    const t = asm.panels[0].inset!;
+    steps.splice(Math.max(1, steps.length - 2), 0, `Calar las tablas (${asm.panels.map((p) => p.id).join(', ')}): lengüeta perimetral de ${t.tongueThickness.toFixed(1)} × ${t.tongueDepth.toFixed(1)} mm con esquinas recortadas. Insertarlas en las ranuras ANTES de cerrar el último lado del bastidor superior.`);
+  } else if (asm.panels.length) steps.push('Apoyar la tabla, centrar voladizos y fijar desde abajo.');
   steps.forEach((s, i) => row(`${i + 1}. ${s}`));
   ty += 3;
   row('HERRAJES', 3, 'title');

@@ -114,6 +114,9 @@ function TopBar({ model }: { model: Model }) {
 
 function ViewportTools() {
   const f = useStore((s) => s.flags);
+  const tool = useStore((s) => s.tool);
+  const setTool = useStore((s) => s.setTool);
+  const hint = useStore((s) => s.addHint);
   const set = useStore((s) => s.setFlags);
   const cam = useStore((s) => s.setCameraPreset);
   const T = ({ k, label, title }: { k: keyof typeof f; label: string; title?: string }) => (
@@ -122,7 +125,13 @@ function ViewportTools() {
     </button>
   );
   return (
+    <>
     <div className="vp-tools">
+      <div className="grp">
+        <button className={`btn ${tool === 'agregar' ? 'on' : ''}`} title="Agregar un perfil entre dos perfiles paralelos (Esc para salir)" onClick={() => setTool(tool === 'agregar' ? 'seleccionar' : 'agregar')}>
+          ＋ Perfil
+        </button>
+      </div>
       <div className="grp">
         {[
           ['iso', 'Iso'],
@@ -138,6 +147,7 @@ function ViewportTools() {
         <T k="ortho" label="Orto" title="Proyección ortográfica" />
       </div>
       <div className="grp">
+        <T k="textures" label="Texturas" title="Materiales con textura (aluminio, vetas, cantos) / colores lisos" />
         <T k="showTop" label="Tabla" />
         <T k="technical" label="Técnica" title="Vista técnica con aristas" />
         <T k="showDims" label="Cotas" />
@@ -154,6 +164,12 @@ function ViewportTools() {
         {f.clip && <input type="range" min={0} max={1} step={0.005} value={f.clipPos} onChange={(e) => set({ clipPos: Number(e.target.value) })} />}
       </div>
     </div>
+    {tool === 'agregar' && (
+      <div className="add-hint">
+        <b>Agregar perfil</b> · {hint} <span className="muted">· Esc para salir</span>
+      </div>
+    )}
+    </>
   );
 }
 
@@ -182,7 +198,10 @@ export default function App() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
-      if (e.key === 'Escape') select(null);
+      if (e.key === 'Escape') {
+        if (useStore.getState().tool === 'agregar') useStore.getState().setTool('seleccionar');
+        else select(null);
+      }
       if (e.key === 'Delete' && sel?.kind === 'member') {
         const k = sel.key;
         ask('¿Eliminar la pieza seleccionada?').then((ok) => ok && removeMember(k));

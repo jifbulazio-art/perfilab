@@ -203,3 +203,13 @@ textarea.inp { font-family: var(--mono); font-size: 11.5px; }
 body.resizing-v, body.resizing-v * { cursor: col-resize !important; user-select: none; }
 body.resizing-h, body.resizing-h * { cursor: row-resize !important; user-select: none; }
 body.resizing-v canvas, body.resizing-h canvas { pointer-events: none; }
+
+.add-hint { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); z-index: 6; background: rgba(18,40,26,.94); border: 1px solid #2ecc71; color: #d7f5e3; padding: 6px 12px; border-radius: 6px; font-size: 12px; max-width: 80%; text-align: center; pointer-events: none; }
+
+/* el área central nunca empuja a los paneles laterales */
+.center { grid-template-columns: minmax(0, 1fr); }
+.viewport { min-width: 0; overflow: hidden; }
+.bottom { min-width: 0; }
+.bottom-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.bottom-tabs .tab, .bottom-tabs .chip { white-space: nowrap; flex: none; }
+.vp-tools { max-width: calc(100% - 16px); }

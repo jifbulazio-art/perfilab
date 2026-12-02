@@ -282,15 +282,16 @@ export const DEFAULT_SUPPLIERS: Supplier[] = [
 
 export function createDefaultCatalog(): Catalog {
   return {
-    version: 2,
+    version: 3,
     profiles: structuredClone(DEFAULT_PROFILES),
     components: structuredClone(DEFAULT_COMPONENTS),
     surfaces: [
-      { id: 'mdf', name: 'MDF', density: 750, color: '#c9b79c', thicknesses: [15, 18, 25, 30], notes: 'Densidad típica (kg/m³), confirmar con el fabricante.' },
-      { id: 'pino', name: 'Pino macizo / alistonado', density: 500, color: '#d8b98a', thicknesses: [18, 25, 30, 36], notes: 'Densidad típica, varía según humedad y especie.' },
-      { id: 'paraiso', name: 'Paraíso macizo', density: 550, color: '#a8794e', thicknesses: [25, 30, 36], notes: 'Densidad típica.' },
-      { id: 'multilaminado', name: 'Multilaminado fenólico', density: 600, color: '#cfa978', thicknesses: [18, 25, 30], notes: 'Densidad típica.' },
-      { id: 'melamina-negra', name: 'Melamina negra (aglomerado)', density: 650, color: '#26282b', thicknesses: [18, 25], notes: 'Densidad típica del aglomerado.' },
+      { id: 'mdf', name: 'MDF', density: 750, color: '#c9b79c', core: 'mdf', factoryFace: 'natural', thicknesses: [15, 18, 25, 30], notes: 'Densidad típica (kg/m³), confirmar con el fabricante.' },
+      { id: 'pino', name: 'Pino macizo / alistonado', density: 500, color: '#d8b98a', core: 'macizo', species: 'pino', factoryFace: 'natural', thicknesses: [18, 25, 30, 36], notes: 'Densidad típica, varía según humedad y especie.' },
+      { id: 'paraiso', name: 'Paraíso macizo', density: 550, color: '#a8794e', core: 'macizo', species: 'paraiso', factoryFace: 'natural', thicknesses: [25, 30, 36], notes: 'Densidad típica.' },
+      { id: 'multilaminado', name: 'Multilaminado fenólico (film)', density: 600, color: '#5b3a24', core: 'multilaminado', factoryFace: 'fenolico', plyThickness: 1.5, thicknesses: [18, 25, 30], notes: 'Caras con film fenólico marrón; cantos con capas a la vista. Densidad típica.' },
+      { id: 'multilaminado-natural', name: 'Multilaminado (sin film, guatambú/eucalipto)', density: 600, color: '#d9c09a', core: 'multilaminado', species: 'guatambu', factoryFace: 'natural', plyThickness: 1.5, thicknesses: [15, 18, 25], notes: 'Cara de madera clara; cantos con capas a la vista. Densidad típica.' },
+      { id: 'melamina-negra', name: 'Aglomerado melamínico', density: 650, color: '#26282b', core: 'aglomerado', factoryFace: 'melamina', thicknesses: [18, 25], notes: 'Densidad típica del aglomerado.' },
     ],
     suppliers: structuredClone(DEFAULT_SUPPLIERS),
     prices: cncshopPrices(),

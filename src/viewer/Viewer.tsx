@@ -9,13 +9,26 @@ import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
 import { memberMatrix, profileGeometry } from './profileGeometry';
 import { setExportRoot } from '../export/exportRoot';
+import { boardGeometry, brushedTexture, panelFaceMaterial } from './textures';
+import { findBridgeCandidate, type BridgeCandidate } from '../engine/extraMembers';
+import type { JointSpec } from '../domain/types';
 import { markOf } from '../engine/cutlist';
 
-const FINISH: Record<string, { color: string; metalness: number; roughness: number }> = {
-  natural: { color: '#c4c8ce', metalness: 0.9, roughness: 0.34 },
-  anodizado: { color: '#b3b8bf', metalness: 0.65, roughness: 0.5 },
-  'anodizado-negro': { color: '#2b2d31', metalness: 0.55, roughness: 0.42 },
+const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
+  natural: { color: '#c4c8ce', metalness: 0.9, roughness: 0.34, brushed: 1 },
+  anodizado: { color: '#b3b8bf', metalness: 0.65, roughness: 0.5, brushed: 0.6 },
+  'anodizado-negro': { color: '#2b2d31', metalness: 0.55, roughness: 0.42, brushed: 0.5 },
+  pintado: { color: '#1e1f22', metalness: 0.1, roughness: 0.55, brushed: 0 },
 };
+
+/** Rayado del aluminio: UV de la extrusión en mm (V = a lo largo del perfil). */
+function brushedMap(strength: number): THREE.Texture | null {
+  if (strength <= 0) return null;
+  const t = brushedTexture('#ffffff', strength).clone();
+  t.needsUpdate = true;
+  t.repeat.set(1 / 60, 1 / 700);
+  return t;
+}
 const MARK_COLORS = ['#4f9dff', '#ff9f43', '#2ecc71', '#e056fd', '#f9ca24', '#00cec9', '#ff6b6b', '#a29bfe', '#badc58', '#fd79a8'];
 
 function EnvLight() {
@@ -44,11 +57,14 @@ function explodeOffset(c: Vec3, center: Vec3, f: number): Vec3 {
   return [(c[0] - center[0]) * f * 0.6, (c[1] - center[1]) * f * 0.9, (c[2] - center[2]) * f * 0.6];
 }
 
-function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode, center, clip, onSelect, onHover }: {
+function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode, center, clip, onSelect, onHover, onMove, map, ghost }: {
+  map: THREE.Texture | null;
+  ghost?: boolean;
+  onMove?: (e: ThreeEvent<PointerEvent>) => void;
   m: Member;
   p: ProfileModel;
   color: string;
-  metal: { metalness: number; roughness: number };
+  metal: { metalness: number; roughness: number; brushed?: number };
   selected: boolean;
   hovered: boolean;
   technical: boolean;
@@ -67,11 +83,11 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   }, [m, explode, center]);
   return (
     <group matrixAutoUpdate={false} matrix={mat} userData={{ memberId: m.id }} name={m.id}>
-      <mesh geometry={geom} onClick={onSelect} onPointerOver={(e) => (e.stopPropagation(), onHover(true))} onPointerOut={() => onHover(false)} castShadow receiveShadow>
+      <mesh geometry={geom} onClick={onSelect} onPointerMove={onMove} onPointerOver={(e) => (e.stopPropagation(), onHover(true))} onPointerOut={() => onHover(false)} castShadow={!ghost} receiveShadow raycast={ghost ? () => null : undefined}>
         {technical ? (
           <meshBasicMaterial color={selected ? '#ffd27a' : hovered ? '#e8f0ff' : '#f4f5f7'} clippingPlanes={clip} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
         ) : (
-          <meshStandardMaterial color={selected ? '#ffb02e' : color} emissive={hovered && !selected ? '#2a4a7a' : '#000000'} metalness={metal.metalness} roughness={metal.roughness} clippingPlanes={clip} side={THREE.DoubleSide} envMapIntensity={1.1} />
+          <meshStandardMaterial transparent={ghost} opacity={ghost ? 0.55 : 1} depthWrite={!ghost} map={selected ? null : map} color={selected ? '#ffb02e' : color} emissive={hovered && !selected ? '#2a4a7a' : '#000000'} metalness={metal.metalness} roughness={metal.roughness} clippingPlanes={clip} side={THREE.DoubleSide} envMapIntensity={1.1} />
         )}
       </mesh>
       {edges && (
@@ -83,22 +99,44 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   );
 }
 
-function PanelMesh({ pn, explode, technical, selected, onSelect, clip }: { pn: Panel; explode: number; technical: boolean; selected: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void; clip: THREE.Plane[] }) {
-  const pos: Vec3 = [pn.min[0] + pn.size[0] / 2, pn.min[1] + pn.size[1] / 2, pn.min[2] + pn.size[2] / 2 + explode * 350];
-  const geo = useMemo(() => new THREE.BoxGeometry(...pn.size), [pn.size]);
+function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect }: { min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void }) {
+  const pos: Vec3 = [min[0] + size[0] / 2, min[1] + size[1] / 2, min[2] + size[2] / 2 + lift];
+  const geo = useMemo(() => boardGeometry(size[0], size[1], size[2]), [size]);
   const edges = useMemo(() => new THREE.EdgesGeometry(geo), [geo]);
+  const mats = useMemo(() => {
+    if (technical) return null;
+    const m = [panelFaceMaterial(look, 'face', size[2], textured, seed), panelFaceMaterial(look, 'edge', size[2], textured, seed)];
+    for (const x of m) {
+      x.clippingPlanes = clip;
+      if (selected) x.emissive = new THREE.Color('#5a3a00');
+    }
+    return m;
+  }, [look, size, textured, seed, technical, selected, clip]);
   return (
-    <group position={pos} name={pn.id}>
-      <mesh geometry={geo} onClick={onSelect} castShadow receiveShadow>
-        {technical ? (
+    <group position={pos}>
+      {technical ? (
+        <mesh geometry={geo} onClick={onSelect}>
           <meshBasicMaterial color={selected ? '#ffe3a6' : '#ffffff'} transparent opacity={0.35} clippingPlanes={clip} depthWrite={false} />
-        ) : (
-          <meshStandardMaterial color={selected ? '#ffcf73' : pn.color} roughness={0.75} metalness={0} clippingPlanes={clip} />
-        )}
-      </mesh>
+        </mesh>
+      ) : (
+        <mesh geometry={geo} material={mats!} onClick={onSelect} castShadow receiveShadow />
+      )}
       <lineSegments geometry={edges}>
-        <lineBasicMaterial color={technical ? '#1b1e24' : '#5d4a36'} transparent opacity={technical ? 1 : 0.35} clippingPlanes={clip} />
+        <lineBasicMaterial color={technical ? '#1b1e24' : '#3d3126'} transparent opacity={technical ? 1 : 0.25} clippingPlanes={clip} />
       </lineSegments>
+    </group>
+  );
+}
+
+function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip }: { pn: Panel; explode: number; technical: boolean; textured: boolean; selected: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void; clip: THREE.Plane[] }) {
+  const lift = explode * 350;
+  const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
+  return (
+    <group name={pn.id}>
+      <Board min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
+      {pn.inset?.strips.map((st, i) => (
+        <Board key={i} min={st.min} size={st.size} look={{ ...pn.look, edge: { type: 'visible', species: pn.look.coreSpecies, color: pn.look.coreColor } }} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
+      ))}
     </group>
   );
 }
@@ -171,8 +209,36 @@ export default function Viewer({ model }: { model: Model }) {
   const select = useStore((s) => s.select);
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
   const [hover, setHover] = useState<string | null>(null);
+  const tool = useStore((s) => s.tool);
+  const addExtra = useStore((s) => s.addExtraMember);
+  const [cand, setCand] = useState<(BridgeCandidate & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
+  const setAddHint = useStore((s) => s.setAddHint);
+  const extraSpec: JointSpec = ((project.params.joints as Record<string, JointSpec> | undefined)?.lowerLeg) ?? { method: 'tornillo-axial', bracketType: 'interna', bracketCount: 1 };
+  useEffect(() => {
+    if (tool !== 'agregar') setCand(null);
+  }, [tool]);
+  useEffect(() => {
+    if (tool !== 'agregar') return setAddHint(null);
+    if (!cand) return setAddHint('Pasá el mouse sobre una cara lateral de un perfil.');
+    if ('error' in cand) return setAddHint(`No se puede: ${cand.error}.`);
+    const g = cand.geometry.member;
+    setAddHint(`Nuevo perfil de ${Math.round(g.length * 10) / 10} mm entre ${model.assembly.members.find((m) => m.key === cand.def.a)?.id} y ${model.assembly.members.find((m) => m.key === cand.targetKey)?.id} · posición ${Math.round(cand.def.pos)} mm · clic para agregar`);
+  }, [tool, cand, model.assembly.members, setAddHint]);
+  const onMemberMove = (key: string) => (e: ThreeEvent<PointerEvent>) => {
+    if (tool !== 'agregar' || flags.explode > 0 || !e.face) return;
+    e.stopPropagation();
+    const P = e.point;
+    const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
+    const hit: Vec3 = [P.x, -P.z, P.y];
+    const nrm: Vec3 = [nW.x, -nW.z, nW.y];
+    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec);
+    setCand({ ...c, fromKey: key } as typeof cand);
+  };
   const asm = model.assembly;
-  const finish = FINISH[String(project.params.finish ?? 'natural')] ?? FINISH.natural;
+  const finishId = String(project.params.finish ?? 'natural');
+  const finishBase = FINISH[finishId] ?? FINISH.natural;
+  const finish = finishId === 'pintado' ? { ...finishBase, color: String(project.params.profileColor ?? '#1e1f22') } : finishBase;
+  const alumMap = useMemo(() => (flags.textures && !flags.colorByMark ? brushedMap(finish.brushed) : null), [flags.textures, flags.colorByMark, finish.brushed]);
 
   const { min, max } = asm.bbox;
   const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
@@ -215,7 +281,7 @@ export default function Viewer({ model }: { model: Model }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => select(null)} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
+    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => (tool === 'agregar' ? setCand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
       <OrbitControls makeDefault enableDamping dampingFactor={0.12} />
       <CameraRig center={center} size={size} />
@@ -246,24 +312,57 @@ export default function Viewer({ model }: { model: Model }) {
               p={profOf(m.profileId)}
               color={flags.colorByMark ? MARK_COLORS[markIdx(m.id) % MARK_COLORS.length] : finish.color}
               metal={flags.colorByMark ? { metalness: 0.2, roughness: 0.6 } : finish}
+              map={alumMap}
               selected={selection?.kind === 'member' && selection.key === m.key}
-              hovered={hover === m.key}
+              hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key)}
               technical={flags.technical}
               explode={flags.explode}
               center={center}
               clip={clipPlanes}
               onSelect={(e) => {
                 e.stopPropagation();
+                if (tool === 'agregar') {
+                  if (cand && !('error' in cand) && cand.fromKey === m.key) {
+                    const id = addExtra(cand.def);
+                    setCand(null);
+                    select({ kind: 'member', key: `extra-${id}` });
+                  }
+                  return;
+                }
                 select({ kind: 'member', key: m.key });
               }}
-              onHover={(on) => setHover(on ? m.key : null)}
+              onMove={onMemberMove(m.key)}
+              onHover={(on) => {
+                setHover(on ? m.key : null);
+                if (!on && tool === 'agregar') setCand((c) => (c && c.fromKey === m.key ? null : c));
+              }}
             />
           ))}
+        {tool === 'agregar' && cand && !('error' in cand) && (
+          <MemberMesh
+            key={`ghost-${cand.geometry.member.start.join(',')}-${cand.geometry.member.length}`}
+            m={{ ...cand.geometry.member, id: 'nuevo', machining: [] }}
+            p={profOf(cand.geometry.member.profileId)}
+            color="#2ecc71"
+            metal={{ metalness: 0, roughness: 0.5 }}
+            map={null}
+            ghost
+            selected={false}
+            hovered={false}
+            technical={false}
+            explode={0}
+            center={center}
+            clip={[]}
+            onSelect={() => {}}
+            onHover={() => {}}
+          />
+        )}
         {flags.showTop &&
           asm.panels
             .filter((pn) => !hidden.has(pn.key))
             .map((pn) => (
               <PanelMesh
+                textured={flags.textures}
                 key={pn.key}
                 pn={pn}
                 explode={flags.explode}

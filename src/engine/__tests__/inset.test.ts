@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { createDefaultCatalog } from '../../catalog/defaults';
+import { buildModel, newProjectFromTypology } from '../model';
+import { setPath } from '../../typologies/types';
+
+const cat = createDefaultCatalog();
+const desk = (over: Record<string, unknown>) => {
+  const p = newProjectFromTypology('escritorio');
+  for (const [k, v] of Object.entries(over)) p.params = setPath(p.params, k, v);
+  return buildModel(p, cat);
+};
+
+describe('tabla calada en ranuras', () => {
+  it('25 mm enrasada: patas más largas, 2 piezas, lengüeta y rebajes', () => {
+    const m = desk({ topMount: 'calada' });
+    const legs = m.assembly.members.filter((x) => x.role === 'pata');
+    expect(legs[0].length).toBeCloseTo(750 - 40 - 10, 6); // la tabla ya no suma altura
+    expect(m.assembly.panels).toHaveLength(2); // dividida por el travesaño intermedio
+    const t = m.assembly.panels[0];
+    expect(t.inset!.tongueThickness).toBeCloseTo(7.5, 6);
+    expect(t.inset!.rebateBottom).toBeCloseTo(1.25, 6);
+    expect(t.inset!.rebateTop).toBeCloseTo(16.25, 6);
+    expect(t.size[0]).toBeCloseTo(689, 6);
+    expect(t.inset!.cutSize[0]).toBeCloseTo(706, 6);
+    expect(t.inset!.cutSize[1]).toBeCloseTo(636, 6);
+    expect(m.warnings.some((w) => w.code === 'calado-incompatible')).toBe(false);
+  });
+  it('una sola pieza sin travesaño intermedio', () => {
+    const m = desk({ topMount: 'calada', crossIntermediate: 0 });
+    expect(m.assembly.panels).toHaveLength(1);
+    expect(m.assembly.panels[0].size[0]).toBeCloseTo(1500 - 80 - 1, 6);
+  });
+  it('18 mm enrasada no alcanza la ranura → error de compatibilidad', () => {
+    const m = desk({ topMount: 'calada', topThickness: 18 });
+    expect(m.warnings.some((w) => w.code === 'calado-incompatible')).toBe(true);
+    const c = desk({ topMount: 'calada', topThickness: 18, insetAlign: 'centrada' });
+    expect(c.warnings.some((w) => w.code === 'calado-incompatible')).toBe(false);
+  });
+});

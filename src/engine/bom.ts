@@ -118,7 +118,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       status: pr ? pr.entry.status : 'sin-precio',
       url: pr?.entry.url ?? '',
       priceDate: pr?.entry.date ?? null,
-      note: pr ? `${pr.unitPrice.toLocaleString('es-AR', { maximumFractionDigits: 2 })} / m (${pr.entry.paymentMethod}${pr.entry.finish ? ', ' + pr.entry.finish : ''})${pr.finishFallback ? ' · sin precio para el acabado elegido: se usa el natural' : ''}` : 'Cargar precio por metro en el catálogo',
+      note: pr ? `${pr.unitPrice.toLocaleString('es-AR', { maximumFractionDigits: 2 })} / m (${pr.entry.paymentMethod}${pr.entry.finish ? ', ' + pr.entry.finish : ''})${pr.finishFallback ? (finish === 'pintado' ? ' · perfil natural; pintura no incluida' : ' · sin precio para el acabado elegido: se usa el natural') : ''}` : 'Cargar precio por metro en el catálogo',
     });
   }
 
@@ -206,14 +206,22 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
   // --------------------------------------------------------------- superficie
   for (const pn of asm.panels) {
     const mat = cat.surfaces.find((s) => s.id === pn.materialId);
-    const area = (pn.size[0] * pn.size[1]) / 1e6;
+    const cut: [number, number] = pn.inset ? pn.inset.cutSize : [pn.size[0], pn.size[1]];
+    const area = (cut[0] * cut[1]) / 1e6;
     const pr = resolvePrice(cat, { ...q, itemId: pn.materialId, qty: area });
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    const lk = pn.look;
+    const finishTxt = [
+      lk.face.type === 'chapa' ? `enchapado ${lk.face.species}` : lk.face.type === 'melamina' ? 'melamina' : lk.face.type === 'fenolico' ? 'film fenólico' : null,
+      lk.edge.type === 'tapacanto-madera' ? `tapacanto ${lk.edge.species}` : lk.edge.type === 'tapacanto-melamina' ? 'tapacanto melamínico' : 'cantos a la vista',
+    ].filter(Boolean).join(', ');
+    const insetTxt = pn.inset ? `Calado perimetral: lengüeta ${r1(pn.inset.tongueThickness)} × ${r1(pn.inset.tongueDepth)} mm (rebaje ${r1(pn.inset.rebateTop)} arriba / ${r1(pn.inset.rebateBottom)} abajo), esquinas de la lengüeta recortadas.` : '';
     lines.push({
       ref: pn.id,
       itemId: pn.materialId,
       category: 'Superficie',
       description: pn.label,
-      measures: `${pn.size[0]} × ${pn.size[1]} × ${pn.size[2]} mm`,
+      measures: `corte ${r1(cut[0])} × ${r1(cut[1])} × ${pn.size[2]} mm`,
       qty: Math.round(area * 1000) / 1000,
       unit: 'm²',
       material: mat?.name ?? pn.materialId,
@@ -223,7 +231,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       status: pr ? pr.entry.status : 'sin-precio',
       url: pr?.entry.url ?? '',
       priceDate: pr?.entry.date ?? null,
-      note: pr ? '' : 'Cargar precio por m² del tablero',
+      note: [finishTxt, insetTxt, pr ? '' : 'Precio del tablero pendiente (se verá más adelante).'].filter(Boolean).join(' · '),
     });
   }
 

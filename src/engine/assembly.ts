@@ -3,6 +3,8 @@ import { axisIndex, memberBox } from '../domain/geometry';
 import { getTypology } from '../typologies/registry';
 import { ROLE_ORDER } from '../typologies/rectFrame';
 import { resolveJoints } from './joints';
+import { applyExtraMembers } from './extraMembers';
+import type { JointSpec } from '../domain/types';
 
 /**
  * Construye el ensamble completo (fuente única de verdad) a partir del
@@ -19,6 +21,9 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
 
   // ---------------------------------------------- piezas (orden estable → IDs)
   const raw = gen.members.filter((m) => !removed.has(m.key));
+  const genJoints = [...gen.joints];
+  const extraSpec: JointSpec = ((project.params.joints as Record<string, JointSpec> | undefined)?.lowerLeg) ?? { method: 'tornillo-axial', bracketType: 'interna', bracketCount: 1 };
+  applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings);
   raw.sort((a, b) => {
     const r = ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role);
     if (r) return r;
@@ -30,7 +35,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
 
   // ---------------------------------------------------------------- uniones
   const joints: Joint[] = [];
-  for (const j of gen.joints) {
+  for (const j of genJoints) {
     const a = byKey.get(j.a);
     const b = byKey.get(j.b);
     if (!a || !b) {

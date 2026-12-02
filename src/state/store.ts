@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Catalog, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
+import type { Catalog, ExtraMember, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
@@ -22,6 +22,7 @@ export interface ViewFlags {
   clipPos: number; // 0..1 a lo largo de X
   hidden: string[]; // keys
   colorByMark: boolean;
+  textures: boolean;
 }
 
 type CatalogCollection = 'profiles' | 'components' | 'surfaces' | 'suppliers' | 'prices';
@@ -60,6 +61,12 @@ interface State {
   setParam: (path: string, value: unknown) => void;
   setJointOverride: (key: string, spec: Partial<JointSpec> | null) => void;
   removeMember: (key: string) => void;
+  addExtraMember: (def: Omit<ExtraMember, 'id'>) => string;
+  updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
+  tool: 'seleccionar' | 'agregar';
+  addHint: string | null;
+  setAddHint: (h: string | null) => void;
+  setTool: (t: 'seleccionar' | 'agregar') => void;
   restoreMembers: () => void;
 
   newProject: (typologyId: string) => void;
@@ -100,7 +107,7 @@ export const useStore = create<State>()(
       bottomTab: 'piezas',
       bottomOpen: true,
       selection: null,
-      flags: { showTop: true, showJoints: false, showScrews: false, showDims: true, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false },
+      flags: { showTop: true, showJoints: false, showScrews: false, showDims: true, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true },
       cameraPreset: null,
 
       current: () => get().projects.find((p) => p.id === get().currentId) ?? get().projects[0],
@@ -124,8 +131,38 @@ export const useStore = create<State>()(
           }),
         })),
       removeMember: (key) => {
-        set((s) => ({ selection: null, projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, removed: [...new Set([...p.removed, key])] }) : p)) }));
+        set((s) => ({
+          selection: null,
+          projects: s.projects.map((p) => {
+            if (p.id !== s.currentId) return p;
+            if (key.startsWith('extra-')) {
+              // quitar el agregado y los que dependen de él
+              const gone = new Set([key]);
+              let extras = p.extraMembers ?? [];
+              let changed = true;
+              while (changed) {
+                const before = extras.length;
+                extras = extras.filter((e) => !gone.has(`extra-${e.id}`) && !gone.has(e.a) && !gone.has(e.b));
+                (p.extraMembers ?? []).forEach((e) => { if (!extras.includes(e)) gone.add(`extra-${e.id}`); });
+                changed = extras.length !== before;
+              }
+              return stamp({ ...p, extraMembers: extras });
+            }
+            return stamp({ ...p, removed: [...new Set([...p.removed, key])] });
+          }),
+        }));
       },
+      addExtraMember: (def) => {
+        const id = Math.random().toString(36).slice(2, 8);
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: [...(p.extraMembers ?? []), { ...def, id }] }) : p)) }));
+        return id;
+      },
+      updateExtraMember: (id, patch) =>
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
+      tool: 'seleccionar',
+      addHint: null,
+      setAddHint: (addHint) => set({ addHint }),
+      setTool: (tool) => set({ tool }),
       restoreMembers: () => get().updateProject({ removed: [] }),
 
       newProject: (typologyId) => {
@@ -200,12 +237,17 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 2,
+      version: 3,
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {
         const st = persisted as Partial<State>;
         if (version < 2) st.catalog = createDefaultCatalog();
+        else if (version < 3 && st.catalog) {
+          // v3: superficies con tipo de alma (cantos y texturas); se conservan precios y perfiles editados
+          const fresh = createDefaultCatalog();
+          st.catalog = { ...st.catalog, version: 3, surfaces: fresh.surfaces };
+        }
         return st as State;
       },
       partialize: (s) => ({ layout: s.layout, catalog: s.catalog, projects: s.projects, currentId: s.currentId, templates: s.templates, inventory: s.inventory }),

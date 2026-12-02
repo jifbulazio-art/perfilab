@@ -1,0 +1,221 @@
+import * as THREE from 'three';
+import type { PanelLook } from '../domain/types';
+
+// ============================================================================
+// Texturas procedurales (canvas): aluminio cepillado, vetas de madera, capas
+// de multilaminado, MDF, aglomerado y melamina. No se descargan imágenes.
+// Escala: la textura representa TILE mm; las caras ajustan su repeat según
+// sus medidas reales para que la veta tenga tamaño realista.
+// ============================================================================
+
+const cache = new Map<string, THREE.CanvasTexture>();
+
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+
+/** Ruido de valor 1D suave (para variar vetas). */
+function noise1(r: () => number, n = 64) {
+  const pts = Array.from({ length: n + 1 }, r);
+  pts[n] = pts[0];
+  return (x: number) => {
+    const t = ((x % 1) + 1) % 1 * n;
+    const i = Math.floor(t);
+    const f = t - i;
+    const u = f * f * (3 - 2 * f);
+    return pts[i] * (1 - u) + pts[i + 1] * u;
+  };
+}
+
+const hex = (c: string) => new THREE.Color(c);
+const mix = (a: THREE.Color, b: THREE.Color, t: number) => a.clone().lerp(b, t);
+const css = (c: THREE.Color) => `#${c.getHexString()}`;
+
+function make(key: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const ctx = cv.getContext('2d')!;
+  draw(ctx);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  cache.set(key, tex);
+  return tex;
+}
+
+/** Madera: la veta corre a lo largo de U (horizontal en la textura). Representa 1000 × 250 mm. */
+export function woodTexture(color: string, seed = 1): THREE.CanvasTexture {
+  return make(`wood|${color}|${seed}`, 1024, 256, (ctx) => {
+    const base = hex(color);
+    const dark = mix(base, new THREE.Color('#2a1606'), 0.45);
+    const light = mix(base, new THREE.Color('#fff'), 0.18);
+    const r = rng(seed * 97 + color.length);
+    ctx.fillStyle = css(base);
+    ctx.fillRect(0, 0, 1024, 256);
+    const wobble = noise1(r, 32);
+    const wobble2 = noise1(r, 16);
+    // anillos/vetas: líneas finas onduladas a lo largo
+    // bandas anchas de tono (madera temprana / tardía)
+    for (let k = 0; k < 14; k++) {
+      ctx.globalAlpha = 0.08 + r() * 0.12;
+      ctx.fillStyle = css(r() > 0.5 ? dark : light);
+      ctx.fillRect(0, r() * 256, 1024, 6 + r() * 26);
+    }
+    for (let k = 0; k < 90; k++) {
+      const y0 = r() * 256;
+      const amp = 4 + r() * 14;
+      const a = 0.12 + r() * 0.35;
+      ctx.strokeStyle = css(r() > 0.35 ? dark : light);
+      ctx.globalAlpha = a;
+      ctx.lineWidth = 0.6 + r() * 2.2;
+      ctx.beginPath();
+      for (let x = 0; x <= 1024; x += 8) {
+        const y = y0 + (wobble(x / 1024 + k * 0.13) - 0.5) * amp + (wobble2(x / 512 + k * 0.07) - 0.5) * amp * 0.6;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    // poros
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = css(dark);
+    for (let k = 0; k < 2600; k++) ctx.fillRect(r() * 1024, r() * 256, 2 + r() * 6, 0.8);
+    ctx.globalAlpha = 1;
+  });
+}
+
+/** Capas de multilaminado: franjas a lo largo de U; `plies` franjas en V (0..1 = espesor). */
+export function plyEdgeTexture(plies: number, faceColor: string, coreColor: string): THREE.CanvasTexture {
+  return make(`ply|${plies}|${faceColor}|${coreColor}`, 512, 256, (ctx) => {
+    const r = rng(plies * 31);
+    const a = hex(coreColor);
+    const b = mix(a, new THREE.Color('#000'), 0.22);
+    const h = 256 / plies;
+    for (let i = 0; i < plies; i++) {
+      const c = i % 2 ? a : b;
+      ctx.fillStyle = css(mix(c, new THREE.Color(r() > 0.5 ? '#fff' : '#000'), r() * 0.08));
+      ctx.fillRect(0, i * h, 512, Math.ceil(h));
+      ctx.fillStyle = 'rgba(40,20,5,0.55)';
+      ctx.fillRect(0, i * h, 512, Math.max(1, h * 0.08)); // línea de cola
+    }
+    // film de las caras (fenólico) en el borde superior e inferior
+    ctx.fillStyle = faceColor;
+    ctx.fillRect(0, 0, 512, Math.max(2, h * 0.18));
+    ctx.fillRect(0, 256 - Math.max(2, h * 0.18), 512, Math.max(2, h * 0.18));
+  });
+}
+
+/** Partículas (MDF fino / aglomerado grueso). */
+export function particleTexture(color: string, coarse: boolean): THREE.CanvasTexture {
+  return make(`part|${color}|${coarse}`, 256, 256, (ctx) => {
+    const base = hex(color);
+    ctx.fillStyle = css(base);
+    ctx.fillRect(0, 0, 256, 256);
+    const r = rng(coarse ? 7 : 3);
+    for (let k = 0; k < (coarse ? 3500 : 6000); k++) {
+      ctx.fillStyle = css(mix(base, new THREE.Color(r() > 0.5 ? '#fff' : '#000'), 0.08 + r() * (coarse ? 0.3 : 0.12)));
+      const s = coarse ? 1 + r() * 4 : 1 + r() * 1.5;
+      ctx.fillRect(r() * 256, r() * 256, s, s * (coarse ? 0.6 + r() : 1));
+    }
+  });
+}
+
+/** Aluminio cepillado: rayado fino a lo largo de V (eje de extrusión). */
+export function brushedTexture(color: string, strength: number): THREE.CanvasTexture {
+  return make(`brushed|${color}|${strength}`, 256, 1024, (ctx) => {
+    const base = hex(color);
+    ctx.fillStyle = css(base);
+    ctx.fillRect(0, 0, 256, 1024);
+    const r = rng(11);
+    for (let k = 0; k < 900; k++) {
+      ctx.globalAlpha = 0.04 + r() * 0.1 * strength;
+      ctx.fillStyle = r() > 0.5 ? '#ffffff' : '#000000';
+      const x = r() * 256;
+      const len = 80 + r() * 900;
+      ctx.fillRect(x, r() * 1024, 0.6 + r() * 1.2, len);
+    }
+    ctx.globalAlpha = 1;
+  });
+}
+
+const WOOD_TILE_U = 1000;
+const WOOD_TILE_V = 250;
+
+/** Las UV de la geometría de la tabla están en mm: U = a lo largo de la veta,
+ *  V = a través (en caras) o normalizada 0..1 al espesor (en cantos). */
+function tiled(tex: THREE.CanvasTexture, tileU: number, tileV: number, seed: number): THREE.Texture {
+  const t = tex.clone();
+  t.needsUpdate = true;
+  t.repeat.set(1 / tileU, 1 / tileV);
+  t.offset.set((seed * 0.137) % 1, (seed * 0.071) % 1);
+  return t;
+}
+
+/** Material de una cara de la tabla según su apariencia. */
+export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickness: number, textured: boolean, seed: number): THREE.MeshStandardMaterial {
+  if (!textured) {
+    const c = kind === 'face' ? look.face.color : look.edge.type === 'visible' ? (look.face.type === 'fenolico' ? '#8a5a3a' : look.coreColor) : look.edge.color;
+    return new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, metalness: 0 });
+  }
+  if (kind === 'face') {
+    const f = look.face;
+    if (f.type === 'melamina') return new THREE.MeshStandardMaterial({ color: f.color, roughness: 0.42, metalness: 0 });
+    if (f.type === 'fenolico') return new THREE.MeshStandardMaterial({ color: '#4e3120', roughness: 0.38, metalness: 0 });
+    if (look.core === 'mdf' && f.type === 'natural') return new THREE.MeshStandardMaterial({ map: tiled(particleTexture(look.coreColor, false), 300, 300, seed), roughness: 0.85 });
+    if (look.core === 'aglomerado' && f.type === 'natural') return new THREE.MeshStandardMaterial({ map: tiled(particleTexture(look.coreColor, true), 300, 300, seed), roughness: 0.85 });
+    return new THREE.MeshStandardMaterial({ map: tiled(woodTexture(f.color, (f.species?.length ?? 3) + 1), WOOD_TILE_U, WOOD_TILE_V, seed), roughness: 0.6 });
+  }
+  const e = look.edge;
+  if (e.type === 'tapacanto-melamina') return new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.45 });
+  if (e.type === 'tapacanto-madera') {
+    const t = tiled(woodTexture(e.color, (e.species?.length ?? 5) + 7), WOOD_TILE_U, 1, seed);
+    t.repeat.set(1 / WOOD_TILE_U, thickness / WOOD_TILE_V);
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });
+  }
+  if (look.core === 'multilaminado') {
+    const plies = Math.max(3, Math.round(thickness / (look.plyThickness || 1.5)));
+    const t = plyEdgeTexture(plies, look.face.type === 'fenolico' ? '#4a2d1a' : look.coreColor, look.coreColor).clone();
+    t.needsUpdate = true;
+    t.repeat.set(1 / 500, 1);
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 });
+  }
+  if (look.core === 'macizo') {
+    const t = tiled(woodTexture(look.face.color, 9), WOOD_TILE_U, 1, seed);
+    t.repeat.set(1 / WOOD_TILE_U, thickness / WOOD_TILE_V);
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 });
+  }
+  const t = tiled(particleTexture(look.coreColor, look.core === 'aglomerado'), 200, 1, seed);
+  t.repeat.set(1 / 200, thickness / 200);
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 });
+}
+
+/**
+ * Caja con UV en mm y grupos de material: 0 = caras (arriba/abajo), 1 = cantos.
+ * La veta corre a lo largo del lado más largo de la cara superior.
+ */
+export function boardGeometry(sx: number, sy: number, sz: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(sx, sy, sz);
+  const pos = g.getAttribute('position');
+  const nor = g.getAttribute('normal');
+  const uv = g.getAttribute('uv');
+  const alongX = sx >= sy;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + sx / 2;
+    const y = pos.getY(i) + sy / 2;
+    const z = pos.getZ(i) + sz / 2;
+    const nz = Math.abs(nor.getZ(i));
+    const nx = Math.abs(nor.getX(i));
+    if (nz > 0.5) uv.setXY(i, alongX ? x : y, alongX ? y : x);
+    else if (nx > 0.5) uv.setXY(i, y, z / sz); // canto izquierdo/derecho: largo = Y
+    else uv.setXY(i, x, z / sz); // canto frontal/trasero: largo = X
+  }
+  uv.needsUpdate = true;
+  // grupos de BoxGeometry: +x,-x,+y,-y,+z,-z → material 1,1,1,1,0,0
+  g.groups.forEach((gr, k) => (gr.materialIndex = k >= 4 ? 0 : 1));
+  return g;
+}

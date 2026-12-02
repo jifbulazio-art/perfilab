@@ -91,11 +91,20 @@ export interface ComponentItem {
   notes: string;
 }
 
+export type PanelCore = 'mdf' | 'multilaminado' | 'macizo' | 'aglomerado';
+
 export interface SurfaceMaterial {
   id: string;
   name: string;
   density: number | null; // kg/m³
   color: string;
+  /** tipo de alma: define cómo se ven los cantos */
+  core?: PanelCore;
+  /** especie de madera (macizos) */
+  species?: string | null;
+  /** cara de fábrica: 'fenolico' = film fenólico marrón, 'melamina', o sin recubrimiento */
+  factoryFace?: 'natural' | 'fenolico' | 'melamina';
+  plyThickness?: number | null; // mm por chapa (multilaminados)
   thicknesses: number[];
   notes: string;
 }
@@ -233,14 +242,37 @@ export interface Joint {
   spec: JointSpec;
 }
 
+export interface PanelLook {
+  core: PanelCore;
+  coreSpecies: string | null;
+  coreColor: string;
+  plyThickness: number;
+  face: { type: 'natural' | 'fenolico' | 'chapa' | 'melamina'; species: string | null; color: string };
+  edge: { type: 'visible' | 'tapacanto-madera' | 'tapacanto-melamina'; species: string | null; color: string };
+}
+
+/** Tabla calada: encastrada en las ranuras con una lengüeta perimetral. */
+export interface PanelInset {
+  tongueThickness: number; // mm
+  tongueDepth: number; // penetración en la ranura (mm)
+  tongueBottom: number; // distancia de la cara inferior de la tabla a la cara inferior de la lengüeta
+  rebateTop: number; // material a rebajar desde la cara superior
+  rebateBottom: number; // material a rebajar desde la cara inferior
+  cutSize: [number, number]; // medida de corte del tablero (con lengüetas)
+  strips: { min: Vec3; size: Vec3 }[]; // lengüetas (esquinas recortadas)
+}
+
 export interface Panel {
   id: string;
   key: string;
   label: string;
   materialId: string;
+  /** cuerpo visible de la tabla */
   min: Vec3;
   size: Vec3;
   color: string;
+  look: PanelLook;
+  inset: PanelInset | null;
 }
 
 export interface HardwareUse {
@@ -289,6 +321,8 @@ export interface Project {
   jointOverrides: Record<string, Partial<JointSpec>>;
   /** piezas eliminadas manualmente (claves semánticas) */
   removed: string[];
+  /** perfiles agregados a mano, definidos entre dos perfiles existentes */
+  extraMembers?: ExtraMember[];
   purchase: PurchaseSettings;
   loads: LoadSettings;
   variantGroup: string;
@@ -339,4 +373,20 @@ export interface RemnantPiece {
   length: number;
   source: string;
   createdAt: string;
+}
+
+/**
+ * Perfil agregado por el usuario como "puente" entre dos perfiles paralelos
+ * existentes. Se guarda en forma relativa (claves + posición), así sigue a la
+ * estructura cuando cambian las medidas.
+ */
+export interface ExtraMember {
+  id: string;
+  a: string; // clave de la pieza de origen
+  b: string; // clave de la pieza de enfrente (paralela a la de origen)
+  dir: Axis; // eje del perfil nuevo
+  pos: number; // posición a lo largo de la pieza A, desde su extremo A (mm)
+  offset: number; // corrimiento sobre el tercer eje respecto del centro de A (mm)
+  profileId: string | null; // null = mismo perfil que A
+  orientation: 'canto' | 'plano';
 }
