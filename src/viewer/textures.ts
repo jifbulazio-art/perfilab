@@ -284,3 +284,44 @@ export function boardGeometry(sx: number, sy: number, sz: number): THREE.BufferG
   g.groups.forEach((gr, k) => (gr.materialIndex = k >= 4 ? 0 : 1));
   return g;
 }
+
+/** Tabla con aristas redondeadas (radio r) y las mismas UV / grupos que boardGeometry. */
+export function roundedBoardGeometry(sx: number, sy: number, sz: number, r: number): THREE.BufferGeometry {
+  r = Math.max(0, Math.min(r, sz / 2 - 0.05, sx / 2 - 0.05, sy / 2 - 0.05));
+  if (r < 0.1) return boardGeometry(sx, sy, sz);
+  const sh = new THREE.Shape();
+  const x = -sx / 2 + r;
+  const y = -sy / 2 + r;
+  const w = sx - 2 * r;
+  const h = sy - 2 * r;
+  const rc = 0.01;
+  sh.moveTo(x + rc, y);
+  sh.lineTo(x + w - rc, y);
+  sh.lineTo(x + w, y + rc);
+  sh.lineTo(x + w, y + h - rc);
+  sh.lineTo(x + w - rc, y + h);
+  sh.lineTo(x + rc, y + h);
+  sh.lineTo(x, y + h - rc);
+  sh.lineTo(x, y + rc);
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: sz - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 4, curveSegments: 4 });
+  g.translate(0, 0, -(sz - 2 * r) / 2);
+  g.computeVertexNormals();
+  const pos = g.getAttribute('position');
+  const nor = g.getAttribute('normal');
+  const uv = g.getAttribute('uv');
+  const alongX = sx >= sy;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i) + sx / 2;
+    const py = pos.getY(i) + sy / 2;
+    const pz = pos.getZ(i) + sz / 2;
+    const nz = Math.abs(nor.getZ(i));
+    const nx = Math.abs(nor.getX(i));
+    if (nz > 0.7) uv.setXY(i, alongX ? px : py, alongX ? py : px);
+    else if (nx > Math.abs(nor.getY(i))) uv.setXY(i, py, pz / sz);
+    else uv.setXY(i, px, pz / sz);
+  }
+  uv.needsUpdate = true;
+  // ExtrudeGeometry: grupo 0 = caras superior/inferior, 1 = laterales y redondeos
+  return g;
+}

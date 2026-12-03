@@ -40,6 +40,7 @@ function profile(p: Partial<ProfileModel> & Pick<ProfileModel, 'id' | 'name' | '
 export const DEFAULT_PROFILES: ProfileModel[] = [
   profile({
     id: '4040-aluar-cncshop',
+    cornerRadius: 3,
     name: '4040 Aluar · 5 fijaciones axiales (CNC Insumos)',
     nominal: '4040',
     series: '40',

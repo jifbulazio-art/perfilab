@@ -29,6 +29,8 @@ export interface RectParams {
   topEdge: 'visible' | 'tapacanto-madera' | 'tapacanto-melamina';
   topEdgeSpecies: string;
   topEdgeColor: string;
+  /** redondeo de las aristas de la tabla (mm); 0 = canto vivo */
+  topEdgeRadius: number;
   overhangSides: number;
   overhangFront: number;
   overhangBack: number;
@@ -85,6 +87,7 @@ export function rectDefaults(over: Partial<RectParams> = {}): RectParams {
     topEdge: 'visible',
     topEdgeSpecies: 'roble',
     topEdgeColor: '#1e1f22',
+    topEdgeRadius: 2,
     overhangSides: 0,
     overhangFront: 0,
     overhangBack: 0,
@@ -428,6 +431,7 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
         color: look.face.color,
         look,
         inset: null,
+        edgeRadius: Math.max(0, Math.min(p.topEdgeRadius ?? 2, T / 2 - 0.5)),
       });
     } else {
       // ------------------------------------------------ tabla calada en ranuras
@@ -492,6 +496,7 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
           size: body.size,
           color: look.face.color,
           look,
+          edgeRadius: Math.max(0, Math.min(p.topEdgeRadius ?? 2, T / 2 - 0.5)),
           inset: { tongueThickness: t, tongueDepth: e, tongueBottom: tb - zb, rebateTop: Math.max(0, rebateTop), rebateBottom: Math.max(0, rebateBottom), cutSize: [body.size[0] + 2 * ext, body.size[1] + 2 * ext], strips },
         };
         panels.push(panel);
@@ -732,6 +737,7 @@ export const RECT_SCHEMA: ParamGroup[] = [
       },
       { path: 'topEdgeSpecies', label: 'Especie del tapacanto', type: 'select', options: SPECIES.map((x) => ({ value: x.value, label: x.label })), visible: (p) => !!p.topEnabled && p.topEdge === 'tapacanto-madera' },
       { path: 'topEdgeColor', label: 'Color del tapacanto', type: 'color', visible: (p) => !!p.topEnabled && p.topEdge === 'tapacanto-melamina' },
+      { path: 'topEdgeRadius', label: 'Redondeo de aristas de la tabla', type: 'number', unit: 'mm', min: 0, max: 10, step: 0.5, visible: (p) => !!p.topEnabled, help: '0 = canto vivo (habitual en tabla calada). 1–3 mm = canto lijado.' },
       { path: 'endCaps', label: 'Tapas terminales en extremos visibles', type: 'bool' },
       { path: 'capColor', label: 'Color de tapas y tapones', type: 'color' },
       { path: 'slotCovers', label: 'Cubreranuras en caras visibles', type: 'bool' },

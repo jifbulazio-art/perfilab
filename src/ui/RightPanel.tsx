@@ -11,6 +11,7 @@ import { ColorField, Field, NumInput, Section, Switch, ask } from './widgets';
 import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
+import { borePositions } from '../engine/joints';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   const g = buildSection(p);
@@ -83,6 +84,10 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
             Ø axial: {p.axial.diameter ?? 's/d'} · roscado: {p.axial.threaded}
           </div>
         </div>
+        <Field label={<>Color de esta pieza{project.memberColors?.[m.key] && <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), useStore.getState().setMemberColor(m.key, null))}>usar el general</a>}</>}>
+          <ColorField value={project.memberColors?.[m.key] ?? (project.params.finish === 'pintado' ? String(project.params.profileColor) : '')} onChange={(c) => useStore.getState().setMemberColor(m.key, c)} />
+        </Field>
+        <div className="small muted">Sólo esta pieza. El color general se cambia en Terminación (panel izquierdo).</div>
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn sm" onClick={() => setFlags({ hidden: [...flags.hidden, m.key] })}>
             Ocultar
@@ -131,6 +136,64 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
   );
 }
 
+function ScrewControls({ jointKey, uv, model }: { jointKey: string; uv: [number, number]; model: Model }) {
+  const catalog = useStore((s) => s.catalog);
+  const setOverride = useStore((s) => s.setJointOverride);
+  const select = useStore((s) => s.select);
+  const j = model.assembly.joints.find((x) => x.key === jointKey);
+  const b = j && model.assembly.members.find((m) => m.key === j.b);
+  if (!j || !b) return null;
+  const pb = catalog.profiles.find((p) => p.id === b.profileId)!;
+  const bores = borePositions(pb);
+  const current = model.assembly.screws.filter((s) => s.jointKey === jointKey).map((s) => s.uv);
+  const same = (p: [number, number], q: [number, number]) => Math.abs(p[0] - q[0]) < 0.5 && Math.abs(p[1] - q[1]) < 0.5;
+  const idx = bores.findIndex((bp) => same(bp.uv, uv));
+  return (
+    <div style={{ marginTop: 10 }}>
+      <Field label="Orificio de la pieza a tope" wide help={`Los 5 puntos de fijación del ${pb.nominal}. Al cambiarlo se rehacen los agujeros y el largo del tornillo.`}>
+        <select
+          className="inp"
+          value={idx}
+          onChange={(e) => {
+            const target = bores[Number(e.target.value)].uv;
+            const next = current.map((p) => (same(p, uv) ? target : p));
+            setOverride(jointKey, { screwPoints: next, method: 'tornillo-axial' });
+            select(null);
+          }}
+        >
+          {bores.map((bp, i) => (
+            <option key={i} value={i} disabled={i !== idx && current.some((p) => same(p, bp.uv))}>
+              {bp.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="row" style={{ marginTop: 6 }}>
+        <button
+          className="btn sm"
+          onClick={() => {
+            const next = current.filter((p) => !same(p, uv));
+            setOverride(jointKey, next.length ? { screwPoints: next } : { method: 'solo-escuadras', screwPoints: undefined });
+            select(null);
+          }}
+        >
+          Quitar este tornillo
+        </button>
+        <button
+          className="btn sm"
+          onClick={() => {
+            const free = bores.find((bp) => !current.some((p) => same(p, bp.uv)));
+            if (free) setOverride(jointKey, { screwPoints: [...current, free.uv], method: 'tornillo-axial' });
+          }}
+        >
+          + Otro tornillo
+        </button>
+      </div>
+      <div className="small muted" style={{ marginTop: 6 }}>Si quitás todos los tornillos, la unión queda sólo con escuadras (poné escuadras con la herramienta Escuadras).</div>
+    </div>
+  );
+}
+
 function AccessoryInspector({ id, model }: { id: string; model: Model }) {
   const catalog = useStore((s) => s.catalog);
   const project = useProject();
@@ -161,7 +224,7 @@ function AccessoryInspector({ id, model }: { id: string; model: Model }) {
         </div>
       )}
       {ref.type === 'bracket' && <div className="small muted" style={{ marginTop: 6 }}>La escuadra va en el rincón de la unión; sólo puede estar en los lugares donde sus dos alas apoyan en los perfiles (herramienta Escuadras).</div>}
-      {ref.type === 'screw' && <div className="small muted" style={{ marginTop: 6 }}>La posición del tornillo la fija la unión: entra por el orificio axial de la pieza a tope. Para moverlo hay que mover la pieza.</div>}
+      {ref.type === 'screw' && ref.jointKey && ref.uv && <ScrewControls jointKey={ref.jointKey} uv={ref.uv} model={model} />}
       {ref.type === 'foot' && (
         <div style={{ marginTop: 10 }}>
           <Field label="Pie de las patas" wide>

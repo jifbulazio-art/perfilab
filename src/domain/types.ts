@@ -31,6 +31,8 @@ export interface ProfileModel {
     innerDepth: number; // profundidad total de la cámara desde la cara
   };
   wallThickness: number | null;
+  /** radio del empalme de las esquinas exteriores (mm) */
+  cornerRadius?: number;
   axial: {
     /** orificios axiales por celda (central) */
     centerBore: boolean;
@@ -226,6 +228,8 @@ export interface JointSpec {
   bracketCount: number;
   /** lados elegidos a mano para las escuadras (+1 / −1 sobre el eje de la pieza continua). Sin definir = automático. */
   bracketSides?: number[];
+  /** orificios axiales usados por los tornillos (coordenadas u,v de la sección de la pieza a tope). Sin definir = centros. */
+  screwPoints?: [number, number][];
 }
 
 /** Escuadra ubicada en una unión (posición válida dentro del mueble). */
@@ -285,6 +289,8 @@ export interface Panel {
   color: string;
   look: PanelLook;
   inset: PanelInset | null;
+  /** radio de redondeo de las aristas visibles (mm) */
+  edgeRadius?: number;
 }
 
 export interface HardwareUse {
@@ -312,6 +318,9 @@ export interface Screw {
   headHeight: number;
   /** cabeza escondida dentro de la ranura de la cara opuesta */
   hidden: boolean;
+  jointKey: string;
+  /** orificio axial usado (coordenadas de la sección de la pieza a tope) */
+  uv: [number, number];
 }
 
 export interface Assembly {
@@ -340,6 +349,8 @@ export interface Project {
   removed: string[];
   /** perfiles agregados a mano, definidos entre dos perfiles existentes */
   extraMembers?: ExtraMember[];
+  /** color individual por pieza (clave → color); tiene prioridad sobre el acabado general */
+  memberColors?: Record<string, string>;
   purchase: PurchaseSettings;
   loads: LoadSettings;
   variantGroup: string;
@@ -385,6 +396,7 @@ export interface Template {
   extraMembers?: ExtraMember[];
   removed?: string[];
   jointOverrides?: Record<string, Partial<JointSpec>>;
+  memberColors?: Record<string, string>;
 }
 
 export interface RemnantPiece {

@@ -137,3 +137,27 @@ it('3D: el tapón-pie se dibuja en el piso con el color elegido', async () => {
     expect(c.origin[2] + c.n[2] * c.th).toBeCloseTo(0, 6); // apoya en el piso
   }
 });
+
+describe('tornillos a elección', () => {
+  it('mover el tornillo de la pata a un orificio de esquina resuelve el choque y rehace los agujeros', async () => {
+    const { borePositions } = await import('../joints');
+    const p = newProjectFromTypology('escritorio');
+    const base = buildModel(p, cat);
+    const prof = cat.profiles.find((x) => x.id === '4040-aluar-cncshop')!;
+    const corner = borePositions(prof).find((b) => b.kind === 'esquina' && b.uv[0] > 0 && b.uv[1] > 0)!.uv;
+    for (const j of base.assembly.joints.filter((x) => x.group === 'pata-larguero')) p.jointOverrides[j.key] = { screwPoints: [corner] };
+    const m = buildModel(p, cat);
+    expect(base.warnings.filter((w) => w.code === 'interferencia-perforaciones').length).toBeGreaterThan(0);
+    expect(m.warnings.filter((w) => w.code === 'interferencia-perforaciones')).toHaveLength(0);
+    const legScrews = m.assembly.screws.filter((s) => m.assembly.joints.find((j) => j.key === s.jointKey)?.group === 'pata-larguero');
+    expect(legScrews.every((s) => s.diameter === 5)).toBe(true); // rosca M5 asumida en esquinas
+    expect(m.warnings.some((w) => w.code === 'orificio-esquina')).toBe(true);
+  });
+  it('quitar los tornillos deja la unión sólo con escuadras', () => {
+    const p = newProjectFromTypology('escritorio');
+    const j = buildModel(p, cat).assembly.joints.find((x) => x.b === 'travesano-sup-2')!;
+    p.jointOverrides[j.key] = { method: 'solo-escuadras' };
+    const m = buildModel(p, cat);
+    expect(m.assembly.screws.filter((s) => s.jointKey === j.key)).toHaveLength(0);
+  });
+});

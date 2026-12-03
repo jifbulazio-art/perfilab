@@ -8,8 +8,9 @@ import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
 import { memberMatrix, profileGeometry } from './profileGeometry';
+import { drilledGeometry } from './csg';
 import { setExportRoot } from '../export/exportRoot';
-import { boardGeometry, brushedTexture, panelFaceMaterial } from './textures';
+import { brushedTexture, panelFaceMaterial, roundedBoardGeometry } from './textures';
 import { findBridgeCandidate, type BridgeCandidate } from '../engine/extraMembers';
 import { buildAccessories, type AccPrim } from '../engine/accessories';
 import { HardwareMesh } from './hardware';
@@ -80,7 +81,8 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   onSelect: (e: ThreeEvent<MouseEvent>) => void;
   onHover: (on: boolean) => void;
 }) {
-  const geom = useMemo(() => profileGeometry(p, m.length), [p, m.length]);
+  const baseGeom = useMemo(() => profileGeometry(p, m.length), [p, m.length]);
+  const geom = useMemo(() => (ghost ? baseGeom : drilledGeometry(baseGeom, m, p)), [baseGeom, m, p, ghost]);
   const edges = useMemo(() => (technical ? new THREE.EdgesGeometry(geom, 25) : null), [geom, technical]);
   // ExtrudeGeometry: grupo 0 = cortes de los extremos, grupo 1 = caras a lo largo
   const mats = useMemo(() => {
@@ -118,10 +120,10 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   );
 }
 
-function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect }: { min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void }) {
+function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0 }: { min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number }) {
   const pos: Vec3 = [min[0] + size[0] / 2, min[1] + size[1] / 2, min[2] + size[2] / 2 + lift];
-  const geo = useMemo(() => boardGeometry(size[0], size[1], size[2]), [size]);
-  const edges = useMemo(() => new THREE.EdgesGeometry(geo), [geo]);
+  const geo = useMemo(() => roundedBoardGeometry(size[0], size[1], size[2], radius), [size, radius]);
+  const edges = useMemo(() => new THREE.EdgesGeometry(geo, 30), [geo]);
   const mats = useMemo(() => {
     if (technical) return null;
     const m = [panelFaceMaterial(look, 'face', size[2], textured, seed), panelFaceMaterial(look, 'edge', size[2], textured, seed)];
@@ -152,7 +154,7 @@ function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip 
   const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
   return (
     <group name={pn.id}>
-      <Board min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
+      <Board radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
       {pn.inset?.strips.map((st, i) => (
         <Board key={i} min={st.min} size={st.size} look={{ ...pn.look, edge: { type: 'visible', species: pn.look.coreSpecies, color: pn.look.coreColor } }} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
       ))}
@@ -246,6 +248,7 @@ export function primCenter(p: AccPrim): Vec3 {
     case 'leveler':
       return p.floor;
     case 'box':
+    case 'ring':
       return p.center;
     default:
       return p.a;
@@ -302,7 +305,7 @@ export default function Viewer({ model }: { model: Model }) {
   const asm = model.assembly;
   const capColor = String(project.params.capColor ?? '#1c1d20');
   const accPrims = useMemo(() => buildAccessories(model.assembly, catalog, capColor), [model.assembly, catalog, capColor]);
-  const accGroups = new Set<string>(['acceso', ...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
+  const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
   const onAccClick = (p: AccPrim) => {
     if (tool === 'escuadras' && p.kind === 'bracket') return toggleBracketSide(model, p.pick.jointKey, p.pick.side, p.pick.used);
     if (p.info) select({ kind: 'accessory', key: p.id });
@@ -384,10 +387,10 @@ export default function Viewer({ model }: { model: Model }) {
               key={m.key}
               m={m}
               p={profOf(m.profileId)}
-              color={flags.colorByMark ? MARK_COLORS[markIdx(m.id) % MARK_COLORS.length] : finish.color}
-              metal={flags.colorByMark ? { metalness: 0.2, roughness: 0.6 } : finish}
-              map={alumMap}
-              endColor={bareEnds && !flags.colorByMark ? '#c9cdd2' : undefined}
+              color={flags.colorByMark ? MARK_COLORS[markIdx(m.id) % MARK_COLORS.length] : project.memberColors?.[m.key] ?? finish.color}
+              metal={flags.colorByMark ? { metalness: 0.2, roughness: 0.6 } : project.memberColors?.[m.key] ? { metalness: 0.1, roughness: 0.55 } : finish}
+              map={project.memberColors?.[m.key] ? null : alumMap}
+              endColor={(bareEnds || !!project.memberColors?.[m.key]) && !project.params.cutEndsFinished && !flags.colorByMark ? '#c9cdd2' : undefined}
               xray={flags.xray}
               selected={selection?.kind === 'member' && selection.key === m.key}
               hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key)}

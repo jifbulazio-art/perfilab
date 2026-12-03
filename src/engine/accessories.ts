@@ -16,7 +16,7 @@ export interface AccPick {
 export interface AccInfo {
   title: string;
   lines: [string, string][];
-  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' };
+  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' };
 }
 
 interface Base {
@@ -28,6 +28,7 @@ interface Base {
 export type AccPrim =
   | (Base & { kind: 'cyl'; a: Vec3; b: Vec3; r: number; color: string; metal: number; pick?: AccPick })
   | (Base & { kind: 'box'; center: Vec3; size: Vec3; color: string; metal: number; pick?: AccPick })
+  | (Base & { kind: 'ring'; center: Vec3; axis: Vec3; r: number; color: string })
   /** tornillo: origen = asiento de la cabeza; u = hacia la cabeza; largo = vástago */
   | (Base & { kind: 'screw'; origin: Vec3; u: Vec3; length: number; d: number; dk: number; k: number; head: 'allen' | 'boton' })
   /** escuadra: marco local X = a lo largo de la pieza continua, Y = a lo largo de la pieza a tope, Z = ancho */
@@ -44,7 +45,7 @@ export type AccPrim =
       pick: AccPick;
     })
   /** tapón / tapa: placa redondeada pegada al extremo del perfil (n = hacia afuera) */
-  | (Base & { kind: 'cap'; origin: Vec3; n: Vec3; U: Vec3; V: Vec3; su: number; sv: number; th: number; color: string })
+  | (Base & { kind: 'cap'; origin: Vec3; n: Vec3; U: Vec3; V: Vec3; su: number; sv: number; th: number; r: number; color: string })
   | (Base & { kind: 'leveler'; floor: Vec3; top: Vec3; baseR: number; rodR: number });
 
 const HOLE = '#0b0c0e';
@@ -86,7 +87,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
           ['Cabeza', s.hidden ? `escondida en la ranura opuesta (acceso Ø${Math.ceil(s.headDiameter + 1)})` : 'a la vista'],
           ['Ubicación', 'fija: entra en el orificio axial de la pieza a tope'],
         ],
-        ref: { type: 'screw', jointId: s.jointId },
+        ref: { type: 'screw', jointId: s.jointId, jointKey: s.jointKey, uv: s.uv },
       },
     });
   });
@@ -113,7 +114,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
         const f: Vec3 = [...c];
         f[axisIndex(h.axis)] += sign * half;
         const n = scale(unit(h.axis), sign);
-        out.push({ id: `acceso-${m.id}-${h.position}`, kind: 'cyl', group: 'acceso', a: add(f, scale(n, -0.6)), b: add(f, scale(n, 0.2)), r: h.diameter / 2, color: HOLE, metal: 0 });
+        out.push({ id: `acceso-${m.id}-${h.position}`, kind: 'ring', group: 'agujeros', center: add(f, scale(n, 0.3)), axis: n, r: h.diameter / 2, color: '#ff5c5c' });
         continue;
       }
       for (const f of [1, -1]) {
@@ -121,7 +122,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
         const ctrFace: Vec3 = [...c];
         ctrFace[axisIndex(h.axis)] += f * half;
         const n = scale(unit(h.axis), f);
-        out.push({ id: `perf-${m.id}-${h.position}-${f}`, kind: 'cyl', group: 'agujeros', a: add(ctrFace, scale(n, -0.4)), b: add(ctrFace, scale(n, 0.3)), r: h.diameter / 2, color: HOLE, metal: 0 });
+        out.push({ id: `perf-${m.id}-${h.position}-${f}`, kind: 'ring', group: 'agujeros', center: add(ctrFace, scale(n, 0.3)), axis: n, r: h.diameter / 2, color: '#ff5c5c' });
       }
     }
   }
@@ -215,6 +216,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
           su: ext[perp[0]],
           sv: ext[perp[1]],
           th,
+          r: p.cornerRadius ?? (p.series === '40' ? 3 : 1.5),
           color: capColor,
           info: { title: isFoot ? `Tapón-pie ${p.nominal}` : `Tapa terminal ${p.nominal}`, lines: [['Pieza', `${m.id} · extremo ${i === 0 ? 'A' : 'B'}`], ['Espesor', `${th.toFixed(1)} mm`]], ref: isFoot ? { type: 'foot', memberId: m.id } : { type: 'cap', memberId: m.id } },
         });

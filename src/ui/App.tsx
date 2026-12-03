@@ -13,6 +13,9 @@ import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
 import { cutListCsv } from './tabs/PartsTab';
 import { getTypology } from '../typologies/registry';
+import { setAllBrackets } from './bracketActions';
+import { buildModel } from '../engine/model';
+const modelRef = () => { const st = useStore.getState(); return buildModel(st.current(), st.catalog, st.inventory); };
 import type { Model } from '../engine/model';
 
 const Viewer = lazy(() => import('../viewer/Viewer'));
@@ -186,6 +189,10 @@ function ViewportTools() {
     {tool === 'escuadras' && (
       <div className="add-hint">
         <b>Escuadras</b> · En verde, los lugares donde entra una escuadra (sólo rincones interiores). Clic en una verde para ponerla, clic en una puesta para quitarla. <span className="muted">· Esc para salir</span>
+        <div className="row" style={{ justifyContent: 'center', marginTop: 6, pointerEvents: 'auto' }}>
+          <button className="btn sm" onClick={() => setAllBrackets(modelRef(), false)}>Quitar todas</button>
+          <button className="btn sm" onClick={() => setAllBrackets(modelRef(), true)}>Poner en todos los lugares</button>
+        </div>
       </div>
     )}
     {tool === 'agregar' && (

@@ -132,17 +132,27 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
       } else if (dAx === a.axis) {
         warnings.push({ severity: 'error', code: 'union-colineal', message: `${j.id}: la dirección de la unión es paralela al eje de ${a.id}.`, refs: [j.id] });
       } else {
-        const { thread, assumed } = axialThread(pb);
-        if (assumed) {
-          warnOnce(`assumed-${pb.id}`, { severity: 'info', code: 'rosca-asumida', message: `${pb.name}: rosca axial no informada; se asume ${thread} (convención serie ${pb.series}).`, refs: [] });
+        const axial = axialThread(pb);
+        if (axial.assumed) {
+          warnOnce(`assumed-${pb.id}`, { severity: 'info', code: 'rosca-asumida', message: `${pb.name}: rosca axial no informada; se asume ${axial.thread} (convención serie ${pb.series}).`, refs: [] });
         }
+        const vAxis = otherAxis(b.axis, b.widthAxis);
+        // puntos de fijación: los elegidos a mano o los centros de celda
+        const bores = borePositions(pb);
+        const chosen = j.spec.screwPoints?.length ? j.spec.screwPoints : cellCenters(pb);
+        const groups = new Map<string, [number, number][]>();
+        for (const uv of chosen) {
+          const isCorner = bores.some((bp) => bp.kind === 'esquina' && Math.abs(bp.uv[0] - uv[0]) < 0.5 && Math.abs(bp.uv[1] - uv[1]) < 0.5);
+          const thr = isCorner ? CORNER_THREAD : axial.thread;
+          if (isCorner) warnOnce(`esquina-${pb.id}`, { severity: 'advertencia', code: 'orificio-esquina', message: `${pb.name}: el Ø de los orificios de esquina no está informado; se asume rosca ${CORNER_THREAD}. Confirmar con el proveedor.`, refs: [] });
+          groups.set(thr, [...(groups.get(thr) ?? []), uv]);
+        }
+        for (const [thread, uvs] of groups) {
         const d = NOMINAL_D[thread] ?? 8;
         const dimA = sectionExtents(a, pa)[dAx];
         const minEng = ENGAGEMENT_FACTOR * d;
-        const cells = cellCenters(pb);
-        const vAxis = otherAxis(b.axis, b.widthAxis);
         const crossAx = otherAxis(a.axis, dAx);
-        const pts = cells.map(([u, v]) => ({ uv: [u, v] as [number, number], p0: add(add(j.point, scale(unit(b.widthAxis), u)), scale(unit(vAxis), v)) }));
+        const pts = uvs.map(([u, v]) => ({ uv: [u, v] as [number, number], p0: add(add(j.point, scale(unit(b.widthAxis), u)), scale(unit(vAxis), v)) }));
         // ¿se puede esconder la cabeza en la ranura de la cara opuesta?
         const farExt = sectionExtents(a, pa)[crossAx];
         const farSlots = Array.from({ length: Math.max(1, Math.round(farExt / pa.module)) }, (_, k) => -farExt / 2 + pa.module / 2 + k * pa.module);
@@ -200,7 +210,7 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
             const unitDir = j.direction as Vec3;
             const head = add(p0, scale(unitDir, grip));
             const tip = add(p0, scale(unitDir, -engagement));
-            screws.push({ jointId: j.id, itemId: screw.id, from: head, to: tip, diameter: d, headDiameter: screw.headDiameter ?? headD, headHeight: screw.headHeight ?? headK, hidden: hiddenOk });
+            screws.push({ jointId: j.id, itemId: screw.id, from: head, to: tip, diameter: d, headDiameter: screw.headDiameter ?? headD, headHeight: screw.headHeight ?? headK, hidden: hiddenOk, jointKey: j.key, uv: [u, v] });
 
             // ¿la cabeza queda contra la tabla u otra superficie?
             if (!hiddenOk) {
@@ -222,6 +232,7 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
           if (engagement < minEng) {
             warnings.push({ severity: 'advertencia', code: 'rosca-corta', message: `${j.id}: penetración de rosca ${engagement.toFixed(1)} mm < ${minEng.toFixed(1)} mm recomendada.`, refs: [j.id] });
           }
+        }
         }
       }
     } else if (j.spec.method === 'anclaje-oculto') {
@@ -376,6 +387,25 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
  * pieza puede darse vuelta de punta (A↔B) o girarse sobre su eje, por lo que
  * piezas espejadas (p.ej. larguero delantero y trasero) son la misma marca.
  */
+export const CORNER_THREAD = 'M5';
+
+/** Puntos de fijación axial de la sección (centro de cada celda y, si existen, esquinas). */
+export function borePositions(p: ProfileModel): { uv: [number, number]; kind: 'centro' | 'esquina'; label: string }[] {
+  const out: { uv: [number, number]; kind: 'centro' | 'esquina'; label: string }[] = [];
+  const wi = Math.min(p.slot.innerWidth, p.module * 0.8);
+  const off = (p.module / 2 + wi / 2) / 2;
+  cellCenters(p).forEach(([u, v], i) => {
+    const cell = cellCenters(p).length > 1 ? ` celda ${i + 1}` : '';
+    if (p.axial.centerBore) out.push({ uv: [u, v], kind: 'centro', label: `Centro${cell}` });
+    if (p.axial.cornerBores) {
+      const names = ['esquina ↙', 'esquina ↘', 'esquina ↖', 'esquina ↗'];
+      let k = 0;
+      for (const sv of [-1, 1]) for (const su of [-1, 1]) out.push({ uv: [u + su * off, v + sv * off], kind: 'esquina', label: `${names[k++]}${cell}` });
+    }
+  });
+  return out;
+}
+
 export function machiningSignature(m: Member, p: ProfileModel): string {
   const square = Math.abs(p.width - p.height) < 0.01;
   const variants: string[] = [];

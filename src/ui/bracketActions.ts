@@ -12,3 +12,14 @@ export function toggleBracketSide(model: Model, jointKey: string, side: number, 
 export function setBracketType(jointKey: string, type: 'interna' | 'exterior') {
   useStore.getState().setJointOverride(jointKey, { bracketType: type });
 }
+
+/** Quita todas las escuadras o las pone en todos los lugares posibles. */
+export function setAllBrackets(model: Model, on: boolean) {
+  const st = useStore.getState();
+  const byJoint = new Map<string, number[]>();
+  for (const b of model.assembly.brackets) byJoint.set(b.jointKey, [...(byJoint.get(b.jointKey) ?? []), b.side]);
+  for (const j of model.assembly.joints) {
+    const sides = on ? byJoint.get(j.key) ?? [] : [];
+    st.setJointOverride(j.key, { bracketSides: sides, bracketCount: sides.length, bracketType: j.spec.bracketType !== 'ninguna' ? j.spec.bracketType : 'interna' });
+  }
+}

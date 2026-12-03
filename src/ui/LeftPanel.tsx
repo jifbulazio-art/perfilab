@@ -6,11 +6,24 @@ import { getPath, type ParamField } from '../typologies/types';
 import { ColorField, Field, NumInput, Section, Switch, ask } from './widgets';
 import type { Model } from '../engine/model';
 
+let askOpen = false;
+
 function ParamInput({ f, params }: { f: ParamField; params: Record<string, unknown> }) {
   const setParam = useStore((s) => s.setParam);
   const catalog = useStore((s) => s.catalog);
   const v = getPath(params, f.path);
-  const set = (x: unknown) => setParam(f.path, x);
+  const set = (x: unknown) => {
+    const proj = useStore.getState().current();
+    const n = Object.keys(proj.memberColors ?? {}).length;
+    if ((f.path === 'profileColor' || f.path === 'finish') && n > 0 && !askOpen) {
+      askOpen = true;
+      ask(`${n} pieza(s) tienen un color propio. ¿Aplicar el color general también a esas piezas? (Cancelar = mantener sus colores)`).then((ok) => {
+        askOpen = false;
+        if (ok) useStore.getState().updateProject({ memberColors: {} });
+      });
+    }
+    setParam(f.path, x);
+  };
   if (f.pending) {
     return (
       <Field label={<>{f.label}<span className="pending" title={f.pending}>pendiente</span></>} help={f.pending}>

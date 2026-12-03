@@ -136,6 +136,7 @@ function ProfileEditor({ p, onChange }: { p: ProfileModel; onChange: (p: Profile
         {F('slot.innerWidth', 'Ancho interior ranura', 'num')}
         {F('slot.innerDepth', 'Profundidad ranura', 'num')}
         {F('wallThickness', 'Espesor de pared', 'numNull')}
+        {F('cornerRadius', 'Radio de esquinas exteriores', 'numNull')}
         {F('axial.centerBore', 'Orificio axial central', 'bool')}
         {F('axial.cornerBores', 'Orificios en esquinas', 'bool')}
         {F('axial.totalFixingPoints', 'Puntos de fijación axial', 'numNull')}

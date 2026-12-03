@@ -72,6 +72,7 @@ interface State {
   removeMember: (key: string) => void;
   addExtraMember: (def: Omit<ExtraMember, 'id'>) => string;
   updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
+  setMemberColor: (key: string, color: string | null) => void;
   tool: 'seleccionar' | 'agregar' | 'escuadras';
   addHint: string | null;
   setAddHint: (h: string | null) => void;
@@ -191,6 +192,16 @@ export const useStore = create<State>()(
       },
       updateExtraMember: (id, patch) =>
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
+      setMemberColor: (key, color) =>
+        set((s) => ({
+          projects: s.projects.map((p) => {
+            if (p.id !== s.currentId) return p;
+            const mc = { ...(p.memberColors ?? {}) };
+            if (color) mc[key] = color;
+            else delete mc[key];
+            return stamp({ ...p, memberColors: mc });
+          }),
+        })),
       tool: 'seleccionar',
       addHint: null,
       setAddHint: (addHint) => set({ addHint }),
@@ -242,7 +253,7 @@ export const useStore = create<State>()(
 
       saveTemplate: (name) => {
         const p = get().current();
-        set((s) => ({ templates: [...s.templates, { id: `tpl-${Date.now()}`, name, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides) }] }));
+        set((s) => ({ templates: [...s.templates, { id: `tpl-${Date.now()}`, name, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) } }] }));
       },
       newFromTemplate: (id) => {
         const t = get().templates.find((x) => x.id === id);
@@ -252,6 +263,7 @@ export const useStore = create<State>()(
         p.extraMembers = structuredClone(t.extraMembers ?? []);
         p.removed = [...(t.removed ?? [])];
         p.jointOverrides = structuredClone(t.jointOverrides ?? {});
+        p.memberColors = { ...(t.memberColors ?? {}) };
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
       deleteTemplate: (id) => set((s) => ({ templates: s.templates.filter((t) => t.id !== id) })),

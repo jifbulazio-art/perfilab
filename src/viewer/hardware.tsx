@@ -142,14 +142,45 @@ function Bracket({ p, c }: { p: Extract<AccPrim, { kind: 'bracket' }>; c: Common
   );
 }
 
+function roundedRect(w: number, h: number, r: number) {
+  const sh = new THREE.Shape();
+  const x = -w / 2;
+  const y = -h / 2;
+  r = Math.max(0.01, Math.min(r, w / 2 - 0.01, h / 2 - 0.01));
+  sh.moveTo(x + r, y);
+  sh.lineTo(x + w - r, y);
+  sh.quadraticCurveTo(x + w, y, x + w, y + r);
+  sh.lineTo(x + w, y + h - r);
+  sh.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  sh.lineTo(x + r, y + h);
+  sh.quadraticCurveTo(x, y + h, x, y + h - r);
+  sh.lineTo(x, y + r);
+  sh.quadraticCurveTo(x, y, x + r, y);
+  return sh;
+}
+
+/** Tapa / tapón: planta con esquinas R del perfil; canto vivo contra el perfil
+ *  y redondeo suave sólo del lado exterior (piso o vista). */
 function Cap({ p, c }: { p: Extract<AccPrim, { kind: 'cap' }>; c: Common }) {
-  const m = useMemo(() => basis([p.origin[0] + (p.n[0] * p.th) / 2, p.origin[1] + (p.n[1] * p.th) / 2, p.origin[2] + (p.n[2] * p.th) / 2], p.U, p.V, p.n), [p]);
-  const r = Math.min(2, p.th / 2 - 0.05, Math.min(p.su, p.sv) / 6);
+  const m = useMemo(() => basis(p.origin, p.U, p.V, p.n), [p]);
+  const geos = useMemo(() => {
+    const b = Math.min(1, p.th * 0.3);
+    const shape = roundedRect(p.su, p.sv, p.r);
+    const body = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.1, p.th - b), bevelEnabled: false, curveSegments: 6 });
+    const inner = roundedRect(p.su - 2 * b, p.sv - 2 * b, Math.max(0.2, p.r - b));
+    const tip = new THREE.ExtrudeGeometry(inner, { depth: 0.001, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 4, curveSegments: 6 });
+    tip.translate(0, 0, p.th - b);
+    return [body, tip];
+  }, [p.su, p.sv, p.r, p.th]);
+  const col = { color: p.color, metalness: 0.05, roughness: 0.6 };
   return (
     <group matrixAutoUpdate={false} matrix={m} onClick={c.onClick}>
-      <RoundedBox args={[p.su, p.sv, p.th]} radius={Math.max(0.2, r)} smoothness={4} castShadow receiveShadow>
-        {mat({ color: p.color, metalness: 0.05, roughness: 0.65 }, c)}
-      </RoundedBox>
+      <mesh geometry={geos[0]} castShadow receiveShadow>
+        {mat(col, c)}
+      </mesh>
+      <mesh geometry={geos[1]} castShadow receiveShadow>
+        {mat(col, c)}
+      </mesh>
     </group>
   );
 }
@@ -203,6 +234,16 @@ function Simple({ p, c }: { p: Extract<AccPrim, { kind: 'cyl' | 'box' }>; c: Com
   );
 }
 
+function Ring({ p }: { p: Extract<AccPrim, { kind: 'ring' }> }) {
+  const q = useMemo(() => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...p.axis)), [p.axis]);
+  return (
+    <mesh position={p.center} quaternion={q}>
+      <torusGeometry args={[p.r + 0.6, 0.45, 8, 32]} />
+      <meshBasicMaterial color={p.color} />
+    </mesh>
+  );
+}
+
 export function HardwareMesh({ p, selected, onClick }: { p: AccPrim; selected: boolean; onClick?: (e: ThreeEvent<MouseEvent>) => void }) {
   const c: Common = { selected, ghost: p.group === 'escuadras-libres', onClick };
   switch (p.kind) {
@@ -214,6 +255,8 @@ export function HardwareMesh({ p, selected, onClick }: { p: AccPrim; selected: b
       return <Cap p={p} c={c} />;
     case 'leveler':
       return <Leveler p={p} c={c} />;
+    case 'ring':
+      return <Ring p={p} />;
     default:
       return <Simple p={p} c={c} />;
   }
