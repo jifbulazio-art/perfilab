@@ -58,8 +58,8 @@ export function buildSection(p: ProfileModel): SectionGeometry {
       // arco de la esquina final de esta cara hacia la siguiente
       outer.push(at(f.length - r, 0));
       const C: P2 = [f.start[0] + f.t[0] * (f.length - r) + f.nrm[0] * r, f.start[1] + f.t[1] * (f.length - r) + f.nrm[1] * r];
-      for (let k = 1; k <= 6; k++) {
-        const ph = (k / 6) * (Math.PI / 2);
+      for (let k = 1; k <= 14; k++) {
+        const ph = (k / 14) * (Math.PI / 2);
         outer.push([C[0] + r * (-Math.cos(ph) * f.nrm[0] + Math.sin(ph) * f.t[0]), C[1] + r * (-Math.cos(ph) * f.nrm[1] + Math.sin(ph) * f.t[1])]);
       }
     }
