@@ -2,48 +2,96 @@ import type { Assembly, Axis, Catalog, Member, Vec3 } from '../domain/types';
 import { add, axisIndex, otherAxis, scale, sectionExtents, sub, unit } from '../domain/geometry';
 
 // ============================================================================
-// Geometría 3D de herrajes derivada del ensamble (misma fuente que BOM y
-// planos): tornillos, agujeros, escuadras, patas niveladoras y tapas.
-// Coordenadas del mueble (Z arriba), mm.
+// Herrajes en 3D derivados del ensamble (misma fuente que BOM y planos).
+// Cada pieza es un objeto seleccionable con su información. Coordenadas del
+// mueble (Z arriba), mm. La forma detallada se arma en el visor.
 // ============================================================================
 
-export type AccGroup = 'tornillos' | 'agujeros' | 'herrajes' | 'escuadras-libres';
-export interface AccPick { jointKey: string; side: number; used: boolean }
+export type AccGroup = 'tornillos' | 'agujeros' | 'acceso' | 'herrajes' | 'escuadras-libres';
+export interface AccPick {
+  jointKey: string;
+  side: number;
+  used: boolean;
+}
+export interface AccInfo {
+  title: string;
+  lines: [string, string][];
+  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' };
+}
+
+interface Base {
+  id: string;
+  group: AccGroup;
+  info?: AccInfo;
+}
 
 export type AccPrim =
-  | { kind: 'cyl'; a: Vec3; b: Vec3; r: number; color: string; metal: number; group: AccGroup; hex?: boolean; pick?: AccPick }
-  | { kind: 'box'; center: Vec3; size: Vec3; color: string; metal: number; group: AccGroup; pick?: AccPick };
+  | (Base & { kind: 'cyl'; a: Vec3; b: Vec3; r: number; color: string; metal: number; pick?: AccPick })
+  | (Base & { kind: 'box'; center: Vec3; size: Vec3; color: string; metal: number; pick?: AccPick })
+  /** tornillo: origen = asiento de la cabeza; u = hacia la cabeza; largo = vástago */
+  | (Base & { kind: 'screw'; origin: Vec3; u: Vec3; length: number; d: number; dk: number; k: number; head: 'allen' | 'boton' })
+  /** escuadra: marco local X = a lo largo de la pieza continua, Y = a lo largo de la pieza a tope, Z = ancho */
+  | (Base & {
+      kind: 'bracket';
+      origin: Vec3;
+      X: Vec3;
+      Y: Vec3;
+      Z: Vec3;
+      type: 'interna' | 'exterior';
+      L: number;
+      slot: { opening: number; neck: number; innerWidth: number; innerDepth: number };
+      module: number;
+      pick: AccPick;
+    })
+  /** tapón / tapa: placa redondeada pegada al extremo del perfil (n = hacia afuera) */
+  | (Base & { kind: 'cap'; origin: Vec3; n: Vec3; U: Vec3; V: Vec3; su: number; sv: number; th: number; color: string })
+  | (Base & { kind: 'leveler'; floor: Vec3; top: Vec3; baseR: number; rodR: number });
 
-const STEEL = '#8b8f96';
-const DARK = '#2a2c30';
 const HOLE = '#0b0c0e';
-const CAST = '#b7bbc1';
-
 const len = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
 const norm = (v: Vec3): Vec3 => {
   const l = len(v) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
 };
-
-function boxAlong(center: Vec3, sizes: Partial<Record<Axis, number>>, color: string, metal: number, group: AccGroup): AccPrim {
-  return { kind: 'box', center, size: [sizes.x ?? 1, sizes.y ?? 1, sizes.z ?? 1], color, metal, group };
-}
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d20'): AccPrim[] {
   const out: AccPrim[] = [];
   const prof = (id: string) => cat.profiles.find((p) => p.id === id)!;
+  const comp = (id: string | null) => cat.components.find((c) => c.id === id);
   const byKey = new Map(asm.members.map((m) => [m.key, m]));
+  const jById = new Map(asm.joints.map((j) => [j.id, j]));
 
   // ------------------------------------------------------------- tornillos
-  for (const s of asm.screws) {
-    out.push({ kind: 'cyl', a: s.from, b: s.to, r: s.diameter / 2, color: STEEL, metal: 0.7, group: 'tornillos' });
-    const u = norm(sub(s.from, s.to)); // hacia la cabeza
-    const top = add(s.from, scale(u, s.headHeight));
-    out.push({ kind: 'cyl', a: s.from, b: top, r: s.headDiameter / 2, color: DARK, metal: 0.6, group: 'tornillos' });
-    out.push({ kind: 'cyl', a: add(top, scale(u, -s.headHeight * 0.5)), b: add(top, scale(u, 0.05)), r: s.headDiameter * 0.27, color: HOLE, metal: 0, group: 'tornillos', hex: true });
-  }
+  asm.screws.forEach((s, i) => {
+    const u = norm(sub(s.from, s.to));
+    const c = comp(s.itemId);
+    const j = jById.get(s.jointId);
+    out.push({
+      id: `tornillo-${i}`,
+      kind: 'screw',
+      group: 'tornillos',
+      origin: s.from,
+      u,
+      length: len(sub(s.from, s.to)),
+      d: s.diameter,
+      dk: s.headDiameter,
+      k: s.headHeight,
+      head: 'allen',
+      info: {
+        title: c?.name ?? 'Tornillo',
+        lines: [
+          ['Unión', `${s.jointId}${j ? ` · ${j.label}` : ''}`],
+          ['Norma', c?.standard ?? '—'],
+          ['Cabeza', s.hidden ? `escondida en la ranura opuesta (acceso Ø${Math.ceil(s.headDiameter + 1)})` : 'a la vista'],
+          ['Ubicación', 'fija: entra en el orificio axial de la pieza a tope'],
+        ],
+        ref: { type: 'screw', jointId: s.jointId },
+      },
+    });
+  });
 
-  // ------------------------------------------------------------- agujeros
+  // ---------------------------------------------- agujeros y accesos a cabeza
   for (const m of asm.members) {
     const p = prof(m.profileId);
     const ext = sectionExtents(m, p);
@@ -52,7 +100,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
         const endPt: Vec3 = [...m.start];
         endPt[axisIndex(m.axis)] += h.face === 'A' ? 0 : m.length;
         const n = scale(unit(m.axis), h.face === 'A' ? -1 : 1);
-        out.push({ kind: 'cyl', a: add(endPt, scale(n, -0.3)), b: add(endPt, scale(n, 0.25)), r: (h.diameter * 0.85) / 2, color: HOLE, metal: 0, group: 'agujeros' });
+        out.push({ id: `rosca-${m.id}-${h.face}-${h.position}`, kind: 'cyl', group: 'agujeros', a: add(endPt, scale(n, -0.3)), b: add(endPt, scale(n, 0.25)), r: (h.diameter * 0.85) / 2, color: HOLE, metal: 0 });
         continue;
       }
       if (!h.axis) continue;
@@ -60,13 +108,20 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
       const c: Vec3 = add(add([...m.start], scale(unit(m.axis), h.position)), scale(unit(third), h.offset));
       const sign = h.face.startsWith('-') ? -1 : 1;
       const half = ext[h.axis] / 2;
-      const faces = h.kind === 'perforacion-pasante' ? [1, -1] : [sign];
-      for (const f of faces) {
-        if (h.kind === 'perforacion-pasante' && f === sign && m.machining.some((x) => x.kind === 'perforacion-acceso' && x.jointId === h.jointId && Math.abs(x.position - h.position) < 0.1)) continue;
+      if (h.kind === 'perforacion-acceso') {
+        // el "comido" de la ranura: siempre visible (es parte de la pieza mecanizada)
+        const f: Vec3 = [...c];
+        f[axisIndex(h.axis)] += sign * half;
+        const n = scale(unit(h.axis), sign);
+        out.push({ id: `acceso-${m.id}-${h.position}`, kind: 'cyl', group: 'acceso', a: add(f, scale(n, -0.6)), b: add(f, scale(n, 0.2)), r: h.diameter / 2, color: HOLE, metal: 0 });
+        continue;
+      }
+      for (const f of [1, -1]) {
+        if (f === sign && m.machining.some((x) => x.kind === 'perforacion-acceso' && x.jointId === h.jointId && Math.abs(x.position - h.position) < 0.1)) continue;
         const ctrFace: Vec3 = [...c];
         ctrFace[axisIndex(h.axis)] += f * half;
         const n = scale(unit(h.axis), f);
-        out.push({ kind: 'cyl', a: add(ctrFace, scale(n, -0.4)), b: add(ctrFace, scale(n, 0.3)), r: h.diameter / 2, color: HOLE, metal: 0, group: 'agujeros' });
+        out.push({ id: `perf-${m.id}-${h.position}-${f}`, kind: 'cyl', group: 'agujeros', a: add(ctrFace, scale(n, -0.4)), b: add(ctrFace, scale(n, 0.3)), r: h.diameter / 2, color: HOLE, metal: 0 });
       }
     }
   }
@@ -82,68 +137,96 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
     const pa = prof(a.profileId);
     const pb = prof(b.profileId);
     const dir = norm(j.direction as Vec3); // de b hacia a
-    const aAx = a.axis;
-    const t = otherAxis(aAx, b.axis);
     const extB = sectionExtents(b, pb);
     const mod = Math.min(pa.module, pb.module);
-    const s = bp.side;
-    const sv = scale(unit(aAx), s);
-    const C = add(j.point, scale(sv, extB[aAx] / 2));
-    const group: AccGroup = bp.used ? 'herrajes' : 'escuadras-libres';
-    const pick: AccPick = { jointKey: bp.jointKey, side: s, used: bp.used };
-    const col = (c: string) => (bp.used ? c : '#2ecc71');
-    const box = (center: Vec3, sizes: Partial<Record<Axis, number>>, c: string, metal: number): AccPrim => ({ ...boxAlong(center, sizes, col(c), metal, group), pick });
-    if (bp.type === 'exterior') {
-      const L = 2 * mod - 1;
+    const X = scale(unit(a.axis), bp.side);
+    const Y = scale(dir, -1);
+    const Z = norm(cross(X, Y));
+    const origin = add(j.point, scale(X, extB[a.axis] / 2));
+    const c = comp(bp.itemId);
+    out.push({
+      id: `escuadra-${bp.jointKey}-${bp.side}`,
+      kind: 'bracket',
+      group: bp.used ? 'herrajes' : 'escuadras-libres',
+      origin,
+      X,
+      Y,
+      Z,
+      type: bp.type,
+      L: bp.type === 'exterior' ? 2 * mod - 1 : 31.5 * (mod / 40),
+      slot: { opening: Math.min(pa.slot.opening, pb.slot.opening), neck: Math.min(pa.slot.neckDepth, pb.slot.neckDepth), innerWidth: Math.min(pa.slot.innerWidth, pb.slot.innerWidth), innerDepth: Math.min(pa.slot.innerDepth, pb.slot.innerDepth) },
+      module: mod,
+      pick: { jointKey: bp.jointKey, side: bp.side, used: bp.used },
+      info: {
+        title: c?.name ?? 'Escuadra',
+        lines: [
+          ['Unión', `${bp.jointId} · ${j.label}`],
+          ['Entre', `${a.id} y ${b.id}`],
+          ['Tipo', bp.type === 'exterior' ? 'exterior reforzada (tornillos aparte)' : 'interna oculta (trae 2 tornillos)'],
+          ['Estado', bp.used ? 'colocada' : 'lugar libre'],
+        ],
+        ref: { type: 'bracket', jointKey: bp.jointKey, side: bp.side },
+      },
+    });
+    if (bp.used && bp.type === 'exterior') {
+      // tornillos cabeza botón (con tuerca martillo dentro de la ranura) en cada ala
       const th = Math.max(3, mod * 0.1);
-      const w = mod * 0.9;
-      out.push(box(add(add(C, scale(dir, -L / 2)), scale(sv, th / 2)), { [b.axis]: L, [aAx]: th, [t]: w }, CAST, 0.55));
-      out.push(box(add(add(C, scale(sv, L / 2)), scale(dir, -th / 2)), { [aAx]: L, [b.axis]: th, [t]: w }, CAST, 0.55));
-      out.push(box(add(add(C, scale(sv, th + 4)), scale(dir, -(th + 4))), { [aAx]: 8, [b.axis]: 8, [t]: 3 }, CAST, 0.55));
-      if (bp.used) {
-        const d1 = add(add(C, scale(dir, -L * 0.62)), scale(sv, th));
-        out.push({ kind: 'cyl', a: d1, b: add(d1, scale(sv, 4.4)), r: 7, color: STEEL, metal: 0.7, group, pick });
-        const d2 = add(add(C, scale(sv, L * 0.62)), scale(dir, -th));
-        out.push({ kind: 'cyl', a: d2, b: add(d2, scale(dir, -4.4)), r: 7, color: STEEL, metal: 0.7, group, pick });
-      }
-    } else {
-      const L = 31.5 * (mod / 40);
-      const inB = pb.slot.neckDepth + 2.5;
-      const inA = pa.slot.neckDepth + 2.5;
-      const w = Math.min(pb.slot.innerWidth, pa.slot.innerWidth) * 0.55;
-      const th = 5;
-      // las libres se muestran sobre la cara (no dentro de la ranura) para poder hacer clic
-      const dB = bp.used ? -inB : th / 2;
-      const dA = bp.used ? inA : -th / 2;
-      out.push(box(add(add(C, scale(dir, -L / 2)), scale(sv, dB)), { [b.axis]: L, [aAx]: th, [t]: w }, DARK, 0.5));
-      out.push(box(add(add(C, scale(sv, L / 2)), scale(dir, dA)), { [aAx]: L, [b.axis]: th, [t]: w }, DARK, 0.5));
+      const L = 2 * mod - 1;
+      const s1 = add(add(origin, scale(Y, L * 0.62)), scale(X, th));
+      const s2 = add(add(origin, scale(X, L * 0.62)), scale(Y, th));
+      const info: AccInfo = { title: 'Tornillo cabeza botón M8×16 + tuerca martillo', lines: [['Escuadra', bp.jointId]], ref: { type: 'screw', jointId: bp.jointId } };
+      out.push({ id: `boton-${bp.jointKey}-${bp.side}-1`, kind: 'screw', group: 'tornillos', origin: s1, u: X, length: 14, d: 8, dk: 14, k: 4.4, head: 'boton', info });
+      out.push({ id: `boton-${bp.jointKey}-${bp.side}-2`, kind: 'screw', group: 'tornillos', origin: s2, u: Y, length: 14, d: 8, dk: 14, k: 4.4, head: 'boton', info });
     }
   }
 
-  // ------------------------------------------------- niveladores y tapas
+  // ------------------------------------------------- pies y tapas
   for (const m of asm.members) {
     const p = prof(m.profileId);
     const ext = sectionExtents(m, p);
+    const perp = (['x', 'y', 'z'] as Axis[]).filter((x) => x !== m.axis);
     m.ends.forEach((e, i) => {
       const endPt: Vec3 = [...m.start];
       endPt[axisIndex(m.axis)] += i === 0 ? 0 : m.length;
       const n = scale(unit(m.axis), i === 0 ? -1 : 1);
       if (e.kind === 'nivelador' && m.axis === 'z') {
-        const floor: Vec3 = [endPt[0], endPt[1], 0];
-        const baseH = Math.min(6, Math.max(2, endPt[2] * 0.5));
-        out.push({ kind: 'cyl', a: floor, b: [floor[0], floor[1], baseH], r: Math.min(ext.x, ext.y) / 2, color: DARK, metal: 0.2, group: 'herrajes' });
-        out.push({ kind: 'cyl', a: [floor[0], floor[1], baseH], b: endPt, r: 4, color: STEEL, metal: 0.7, group: 'herrajes' });
+        const lev = cat.components.find((c) => c.category === 'nivelador' && c.series.includes(p.series));
+        out.push({
+          id: `nivelador-${m.id}`,
+          kind: 'leveler',
+          group: 'herrajes',
+          floor: [endPt[0], endPt[1], 0],
+          top: endPt,
+          baseR: Math.min(ext.x, ext.y) / 2,
+          rodR: 4,
+          info: { title: lev?.name ?? 'Pata niveladora', lines: [['Pata', m.id], ['Altura', `${endPt[2].toFixed(1)} mm (regulable)`]], ref: { type: 'foot', memberId: m.id } },
+        });
       } else if (e.kind === 'tapon' || e.cap) {
-        // tapa / tapón plástico: placa con bordes levemente redondeados (aprox. con dos placas)
-        const th = e.kind === 'tapon' && m.axis === 'z' && i === 0 ? Math.max(1, endPt[2]) : 3.5;
-        const plate: Partial<Record<Axis, number>> = { x: ext.x, y: ext.y, z: ext.z };
-        plate[m.axis] = th * 0.7;
-        out.push(boxAlong(add(endPt, scale(n, th * 0.35)), plate, capColor, 0.05, 'herrajes'));
-        const lip: Partial<Record<Axis, number>> = { x: ext.x - 2, y: ext.y - 2, z: ext.z - 2 };
-        lip[m.axis] = th * 0.3;
-        out.push(boxAlong(add(endPt, scale(n, th * 0.85)), lip, capColor, 0.05, 'herrajes'));
+        const isFoot = e.kind === 'tapon';
+        const th = isFoot && m.axis === 'z' ? Math.max(1, endPt[2]) : 3.5;
+        out.push({
+          id: `${isFoot ? 'tapon' : 'tapa'}-${m.id}-${i}`,
+          kind: 'cap',
+          group: 'herrajes',
+          origin: endPt,
+          n,
+          U: unit(perp[0]),
+          V: unit(perp[1]),
+          su: ext[perp[0]],
+          sv: ext[perp[1]],
+          th,
+          color: capColor,
+          info: { title: isFoot ? `Tapón-pie ${p.nominal}` : `Tapa terminal ${p.nominal}`, lines: [['Pieza', `${m.id} · extremo ${i === 0 ? 'A' : 'B'}`], ['Espesor', `${th.toFixed(1)} mm`]], ref: isFoot ? { type: 'foot', memberId: m.id } : { type: 'cap', memberId: m.id } },
+        });
       }
     });
+  }
+  // ids únicos (dos mecanizados pueden coincidir en posición)
+  const seen = new Map<string, number>();
+  for (const p of out) {
+    const n = seen.get(p.id) ?? 0;
+    seen.set(p.id, n + 1);
+    if (n) p.id = `${p.id}#${n}`;
   }
   return out;
 }

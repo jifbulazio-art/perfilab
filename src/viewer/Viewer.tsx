@@ -12,6 +12,8 @@ import { setExportRoot } from '../export/exportRoot';
 import { boardGeometry, brushedTexture, panelFaceMaterial } from './textures';
 import { findBridgeCandidate, type BridgeCandidate } from '../engine/extraMembers';
 import { buildAccessories, type AccPrim } from '../engine/accessories';
+import { HardwareMesh } from './hardware';
+import { toggleBracketSide } from '../ui/bracketActions';
 import type { JointSpec } from '../domain/types';
 import { markOf } from '../engine/cutlist';
 
@@ -100,7 +102,7 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   }, [m, explode, center]);
   return (
     <group matrixAutoUpdate={false} matrix={mat} userData={{ memberId: m.id }} name={m.id}>
-      <mesh geometry={geom} material={technical ? undefined : mats} onClick={onSelect} onPointerMove={onMove} onPointerOver={(e) => (e.stopPropagation(), onHover(true))} onPointerOut={() => onHover(false)} castShadow={!ghost} receiveShadow raycast={ghost ? () => null : undefined}>
+      <mesh geometry={geom} material={technical ? undefined : mats} onClick={onSelect} onDoubleClick={(e) => (e.stopPropagation(), useStore.getState().focusOn(memberCenter(m), Math.max(40, m.length / 3)))} onPointerMove={onMove} onPointerOver={(e) => (e.stopPropagation(), onHover(true))} onPointerOut={() => onHover(false)} castShadow={!ghost} receiveShadow raycast={ghost ? () => null : undefined}>
         {technical ? (
           <meshBasicMaterial color={selected ? '#ffd27a' : hovered ? '#e8f0ff' : '#f4f5f7'} clippingPlanes={clip} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
         ) : (
@@ -216,40 +218,51 @@ function CameraRig({ center, size }: { center: Vec3; size: number }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset?.n, controls, camera]);
+  // enfocar una pieza: misma dirección de vista, acercándose al punto
+  const focus = useStore((s) => s.focus);
+  useEffect(() => {
+    if (!focus || !controls) return;
+    const c = new THREE.Vector3(focus.center[0], focus.center[2], -focus.center[1]);
+    const dir = camera.position.clone().sub(controls.target).normalize();
+    camera.position.copy(c.clone().add(dir.multiplyScalar(Math.max(60, focus.radius * 4))));
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera) {
+      (camera as THREE.OrthographicCamera).zoom = (0.25 * Math.min(window.innerWidth, window.innerHeight)) / Math.max(30, focus.radius);
+      (camera as THREE.OrthographicCamera).updateProjectionMatrix();
+    }
+    controls.target.copy(c);
+    controls.update();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.n]);
   return null;
 }
 
-function AccMesh({ p, onPick }: { p: AccPrim; onPick?: (p: AccPrim) => void }) {
-  const ghost = p.group === 'escuadras-libres';
-  const click = onPick && p.pick ? (e: ThreeEvent<MouseEvent>) => (e.stopPropagation(), onPick(p)) : undefined;
-  if (p.kind === 'box') {
-    return (
-      <mesh position={p.center} castShadow={!ghost} onClick={click}>
-        <boxGeometry args={p.size} />
-        <meshStandardMaterial color={p.color} metalness={p.metal} roughness={0.45} transparent={ghost} opacity={ghost ? 0.45 : 1} depthWrite={!ghost} />
-      </mesh>
-    );
+/** Centro aproximado de un herraje (para enfocar la cámara). */
+export function primCenter(p: AccPrim): Vec3 {
+  switch (p.kind) {
+    case 'screw':
+    case 'bracket':
+    case 'cap':
+      return p.origin;
+    case 'leveler':
+      return p.floor;
+    case 'box':
+      return p.center;
+    default:
+      return p.a;
   }
-  const a = new THREE.Vector3(...p.a);
-  const b = new THREE.Vector3(...p.b);
-  const l = a.distanceTo(b);
-  if (l < 1e-6) return null;
-  const mid = a.clone().add(b).multiplyScalar(0.5);
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  return (
-    <mesh position={mid} quaternion={q} castShadow={!ghost} onClick={click}>
-      <cylinderGeometry args={[p.r, p.r, l, p.hex ? 6 : 20]} />
-      <meshStandardMaterial color={p.color} metalness={p.metal} roughness={0.4} />
-    </mesh>
-  );
 }
+const focusPrim = (p: AccPrim) => useStore.getState().focusOn(primCenter(p), 25);
 
-function Accessories({ prims, groups, onPick }: { prims: AccPrim[]; groups: Set<string>; onPick?: (p: AccPrim) => void }) {
+function Accessories({ prims, groups, selectedId, onClick }: { prims: AccPrim[]; groups: Set<string>; selectedId: string | null; onClick: (p: AccPrim) => void }) {
   return (
     <group name="herrajes">
-      {prims.filter((p) => groups.has(p.group)).map((p, i) => (
-        <AccMesh key={i} p={p} onPick={onPick} />
-      ))}
+      {prims
+        .filter((p) => groups.has(p.group))
+        .map((p) => (
+          <group key={p.id} onDoubleClick={(e) => (e.stopPropagation(), focusPrim(p))}>
+            <HardwareMesh p={p} selected={p.id === selectedId} onClick={p.info || p.kind === 'bracket' ? (e) => (e.stopPropagation(), onClick(p)) : undefined} />
+          </group>
+        ))}
     </group>
   );
 }
@@ -289,16 +302,12 @@ export default function Viewer({ model }: { model: Model }) {
   const asm = model.assembly;
   const capColor = String(project.params.capColor ?? '#1c1d20');
   const accPrims = useMemo(() => buildAccessories(model.assembly, catalog, capColor), [model.assembly, catalog, capColor]);
-  const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
-  const setJointOverride = useStore((s) => s.setJointOverride);
-  const toggleBracket = (p: AccPrim) => {
-    if (!p.pick) return;
-    const { jointKey, side, used } = p.pick;
-    const cur = model.assembly.brackets.filter((b) => b.jointKey === jointKey && b.used).map((b) => b.side);
-    const next = used ? cur.filter((x) => x !== side) : [...cur, side];
-    const joint = model.assembly.joints.find((j) => j.key === jointKey);
-    setJointOverride(jointKey, { bracketSides: next, bracketCount: next.length, bracketType: joint && joint.spec.bracketType !== 'ninguna' ? joint.spec.bracketType : 'interna' });
+  const accGroups = new Set<string>(['acceso', ...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
+  const onAccClick = (p: AccPrim) => {
+    if (tool === 'escuadras' && p.kind === 'bracket') return toggleBracketSide(model, p.pick.jointKey, p.pick.side, p.pick.used);
+    if (p.info) select({ kind: 'accessory', key: p.id });
   };
+
   const finishId = String(project.params.finish ?? 'natural');
   const bareEnds = finishId !== 'natural' && !project.params.cutEndsFinished;
   const finishBase = FINISH[finishId] ?? FINISH.natural;
@@ -379,7 +388,7 @@ export default function Viewer({ model }: { model: Model }) {
               metal={flags.colorByMark ? { metalness: 0.2, roughness: 0.6 } : finish}
               map={alumMap}
               endColor={bareEnds && !flags.colorByMark ? '#c9cdd2' : undefined}
-              xray={flags.showScrews && flags.explode === 0}
+              xray={flags.xray}
               selected={selection?.kind === 'member' && selection.key === m.key}
               hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key)}
               technical={flags.technical}
@@ -442,7 +451,7 @@ export default function Viewer({ model }: { model: Model }) {
                 }}
               />
             ))}
-        {flags.explode === 0 && <Accessories prims={accPrims} groups={accGroups} onPick={tool === 'escuadras' ? toggleBracket : undefined} />}
+        {flags.explode === 0 && <Accessories prims={accPrims} groups={accGroups} selectedId={selection?.kind === 'accessory' ? selection.key : null} onClick={onAccClick} />}
         </group>
         {flags.showJoints &&
           asm.joints.map((j) => {

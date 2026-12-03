@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import type { Model } from '../engine/model';
@@ -6,7 +7,10 @@ import { bendingProps } from '../engine/structural';
 import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
 import type { JointSpec, Member, ProfileModel } from '../domain/types';
-import { Field, NumInput, Section, Switch, ask } from './widgets';
+import { ColorField, Field, NumInput, Section, Switch, ask } from './widgets';
+import { useMemo } from 'react';
+import { buildAccessories } from '../engine/accessories';
+import { setBracketType, toggleBracketSide } from './bracketActions';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   const g = buildSection(p);
@@ -124,6 +128,63 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
         ))}
       </Section>
     </>
+  );
+}
+
+function AccessoryInspector({ id, model }: { id: string; model: Model }) {
+  const catalog = useStore((s) => s.catalog);
+  const project = useProject();
+  const setParam = useStore((s) => s.setParam);
+  const select = useStore((s) => s.select);
+  const prims = useMemo(() => buildAccessories(model.assembly, catalog, String(project.params.capColor ?? '#1c1d20')), [model.assembly, catalog, project.params.capColor]);
+  const p = prims.find((x) => x.id === id);
+  if (!p || !p.info) return <div className="empty">El herraje ya no existe (cambió el diseño).</div>;
+  const ref = p.info.ref;
+  return (
+    <Section title={p.info.title}>
+      <dl className="kv">
+        {p.info.lines.map(([k, v]) => (
+          <Fragment key={k}>
+            <dt>{k}</dt>
+            <dd style={{ whiteSpace: 'normal' }}>{v}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {ref.type === 'bracket' && p.kind === 'bracket' && (
+        <div className="row" style={{ marginTop: 10 }}>
+          <button className="btn sm" onClick={() => (toggleBracketSide(model, ref.jointKey, ref.side, p.pick.used), p.pick.used && select(null))}>
+            {p.pick.used ? 'Quitar esta escuadra' : 'Poner escuadra acá'}
+          </button>
+          <button className="btn sm" onClick={() => setBracketType(ref.jointKey, p.type === 'interna' ? 'exterior' : 'interna')}>
+            Cambiar a {p.type === 'interna' ? 'exterior' : 'interna'}
+          </button>
+        </div>
+      )}
+      {ref.type === 'bracket' && <div className="small muted" style={{ marginTop: 6 }}>La escuadra va en el rincón de la unión; sólo puede estar en los lugares donde sus dos alas apoyan en los perfiles (herramienta Escuadras).</div>}
+      {ref.type === 'screw' && <div className="small muted" style={{ marginTop: 6 }}>La posición del tornillo la fija la unión: entra por el orificio axial de la pieza a tope. Para moverlo hay que mover la pieza.</div>}
+      {ref.type === 'foot' && (
+        <div style={{ marginTop: 10 }}>
+          <Field label="Pie de las patas" wide>
+            <select className="inp" value={String(project.params.footType ?? (project.params.levelers ? 'nivelador' : 'ninguno'))} onChange={(e) => setParam('footType', e.target.value)}>
+              <option value="nivelador">Nivelador roscado (regulable)</option>
+              <option value="tapon">Tapón plástico encastrado</option>
+              <option value="ninguno">Sin pie</option>
+            </select>
+          </Field>
+          {p.kind === 'cap' && (
+            <Field label="Color">
+              <ColorField value={String(project.params.capColor ?? '#1c1d20')} onChange={(c) => setParam('capColor', c)} />
+            </Field>
+          )}
+          <div className="small muted">Se aplica a todas las patas.</div>
+        </div>
+      )}
+      {ref.type === 'cap' && (
+        <Field label="Color de tapas">
+          <ColorField value={String(project.params.capColor ?? '#1c1d20')} onChange={(c) => setParam('capColor', c)} />
+        </Field>
+      )}
+    </Section>
   );
 }
 
@@ -319,6 +380,7 @@ export default function RightPanel({ model }: { model: Model }) {
         )}
       </div>
       {member && <MemberInspector m={member} model={model} />}
+      {sel?.kind === 'accessory' && <AccessoryInspector id={sel.key} model={model} />}
       {joint && <JointInspector jKey={sel!.key} model={model} />}
       {panel && (
         <Section title={<><span className="pid">{panel.id}</span> {panel.label}</>}>

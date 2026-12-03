@@ -9,7 +9,7 @@ import { setPath } from '../typologies/types';
 
 export type MainView = 'diseno' | 'planos' | 'catalogo' | 'proyectos';
 export type BottomTab = 'piezas' | 'bom' | 'presupuesto' | 'barras' | 'estructura' | 'comparar' | 'advertencias';
-export type Selection = { kind: 'member' | 'joint' | 'panel'; key: string } | null;
+export type Selection = { kind: 'member' | 'joint' | 'panel' | 'accessory'; key: string } | null;
 
 export interface ViewFlags {
   showTop: boolean;
@@ -25,6 +25,7 @@ export interface ViewFlags {
   colorByMark: boolean;
   textures: boolean;
   showHoles: boolean;
+  xray: boolean;
   showHardware: boolean;
 }
 
@@ -40,6 +41,8 @@ interface State {
   catalog: Catalog;
   layout: Layout;
   setLayout: (l: Partial<Layout>) => void;
+  recentColors: string[];
+  pushRecentColor: (c: string) => void;
   projects: Project[];
   currentId: string;
   templates: Template[];
@@ -51,6 +54,9 @@ interface State {
   selection: Selection;
   flags: ViewFlags;
   cameraPreset: { name: string; n: number } | null;
+  /** enfocar la cámara en un punto (coordenadas del mueble) */
+  focus: { center: [number, number, number]; radius: number; n: number } | null;
+  focusOn: (center: [number, number, number], radius: number) => void;
 
   current: () => Project;
   setView: (v: MainView) => void;
@@ -101,6 +107,8 @@ export const useStore = create<State>()(
     (set, get) => ({
       catalog: createDefaultCatalog(),
       layout: { left: 300, right: 300, bottom: 330 },
+      recentColors: [],
+      pushRecentColor: (c) => set((s) => ({ recentColors: [c, ...s.recentColors.filter((x) => x.toLowerCase() !== c.toLowerCase())].slice(0, 10) })),
       setLayout: (l) => set((s) => ({ layout: { ...s.layout, ...l } })),
       projects: [first],
       currentId: first.id,
@@ -110,8 +118,10 @@ export const useStore = create<State>()(
       bottomTab: 'piezas',
       bottomOpen: true,
       selection: null,
-      flags: { showTop: true, showJoints: false, showScrews: false, showDims: true, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true },
+      flags: { showTop: true, showJoints: false, showScrews: false, showDims: true, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true, xray: false },
       cameraPreset: null,
+      focus: null,
+      focusOn: (center, radius) => set((s) => ({ focus: { center, radius, n: (s.focus?.n ?? 0) + 1 } })),
 
       current: () => get().projects.find((p) => p.id === get().currentId) ?? get().projects[0],
       setView: (view) => set({ view }),
@@ -275,7 +285,7 @@ export const useStore = create<State>()(
         }
         return st as State;
       },
-      partialize: (s) => ({ layout: s.layout, catalog: s.catalog, projects: s.projects, currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
+      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects, currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
     },
   ),
 );

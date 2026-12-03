@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
+import { useStore as useAppStore } from '../state/store';
+const useRecent = () => useAppStore((s) => s.recentColors);
+const pushRecent = (c: string) => useAppStore.getState().pushRecentColor(c);
 
 export function NumInput({ value, onChange, unit, min, max, step = 1, width, disabled, allowNull }: { value: number | null; onChange: (v: number | null) => void; unit?: string; min?: number; max?: number; step?: number; width?: number | string; disabled?: boolean; allowNull?: boolean }) {
   const [txt, setTxt] = useState(value == null ? '' : String(value));
@@ -232,6 +235,51 @@ export function PromptDialog() {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- selector de color
+export const BASE_COLORS: { c: string; n: string }[] = [
+  { c: '#1c1d20', n: 'Negro' },
+  { c: '#3a3d42', n: 'Gris grafito' },
+  { c: '#8e9298', n: 'Gris' },
+  { c: '#c9cdd2', n: 'Aluminio' },
+  { c: '#eceae6', n: 'Blanco' },
+  { c: '#b3261e', n: 'Rojo' },
+  { c: '#e8a317', n: 'Amarillo' },
+  { c: '#2f6b3a', n: 'Verde' },
+  { c: '#1f4e8c', n: 'Azul' },
+  { c: '#c49a6c', n: 'Roble' },
+  { c: '#6b4a32', n: 'Nogal' },
+];
+
+/** Cuadraditos de colores base + recientes + selector libre. */
+export function ColorField({ value, onChange }: { value: string; onChange: (c: string) => void }) {
+  const recent = useRecent();
+  const pick = (c: string) => {
+    onChange(c);
+    pushRecent(c);
+  };
+  const sw = (c: string, title: string) => (
+    <button
+      key={title + c}
+      type="button"
+      title={title}
+      onClick={() => pick(c)}
+      style={{ width: 18, height: 18, borderRadius: 4, background: c, border: c.toLowerCase() === (value || '').toLowerCase() ? '2px solid #ffb02e' : '1px solid #4a5366', padding: 0, cursor: 'pointer' }}
+    />
+  );
+  return (
+    <div style={{ display: 'grid', gap: 4, justifyItems: 'end' }}>
+      <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: 170 }}>{BASE_COLORS.map((b) => sw(b.c, b.n))}</div>
+      {recent.length > 0 && (
+        <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', maxWidth: 170 }}>
+          <span className="small muted" style={{ fontSize: 10 }}>recientes</span>
+          {recent.slice(0, 7).map((c) => sw(c, `Reciente ${c}`))}
+        </div>
+      )}
+      <input type="color" className="inp" style={{ width: 60, height: 22, padding: 1 }} value={value || '#000000'} onChange={(e) => onChange(e.target.value)} onBlur={(e) => pushRecent(e.target.value)} title="Elegir cualquier color" />
     </div>
   );
 }

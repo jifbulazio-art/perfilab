@@ -130,7 +130,10 @@ describe('pie de las patas', () => {
 it('3D: el tapón-pie se dibuja en el piso con el color elegido', async () => {
   const { buildAccessories } = await import('../accessories');
   const m = desk((p) => (p.params = setPath(p.params, 'footType', 'tapon')));
-  const prims = buildAccessories(m.assembly, cat, '#eceae6').filter((x) => x.kind === 'box' && x.color === '#eceae6');
-  expect(prims).toHaveLength(8); // 4 patas × (placa + reborde)
-  for (const b of prims) if (b.kind === 'box') expect(b.center[2] - b.size[2] / 2).toBeGreaterThanOrEqual(-0.01);
+  const caps = buildAccessories(m.assembly, cat, '#eceae6').filter((x) => x.kind === 'cap');
+  expect(caps).toHaveLength(4);
+  for (const c of caps) if (c.kind === 'cap') {
+    expect(c.color).toBe('#eceae6');
+    expect(c.origin[2] + c.n[2] * c.th).toBeCloseTo(0, 6); // apoya en el piso
+  }
 });

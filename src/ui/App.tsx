@@ -166,10 +166,11 @@ function ViewportTools() {
         <T k="textures" label="Texturas" title="Materiales con textura (aluminio, vetas, cantos) / colores lisos" />
         <T k="showTop" label="Tabla" />
         <T k="technical" label="Técnica" title="Vista técnica con aristas" />
+        <T k="xray" label="Transparente" title="Perfiles translúcidos para ver tornillos y herrajes por dentro" />
         <T k="showDims" label="Cotas" />
         <T k="showJoints" label="Uniones" title="Mostrar y seleccionar uniones" />
         <T k="showHardware" label="Herrajes" title="Escuadras, patas niveladoras y tapas" />
-        <T k="showScrews" label="Tornillos" title="Muestra los tornillos (los perfiles se vuelven translúcidos)" />
+        <T k="showScrews" label="Tornillos" title="Mostrar u ocultar los tornillos" />
         <T k="showHoles" label="Agujeros" title="Perforaciones, accesos y roscas" />
         <T k="colorByMark" label="Marcas" title="Colorear por marca de corte" />
       </div>
@@ -221,6 +222,25 @@ export default function App() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if ((e.key === 'f' || e.key === 'F') && sel) {
+        const asm = model.assembly;
+        if (sel.kind === 'member') {
+          const m = asm.members.find((x) => x.key === sel.key);
+          if (m) {
+            const c: [number, number, number] = [...m.start];
+            c[m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2] += m.length / 2;
+            useStore.getState().focusOn(c, Math.max(40, m.length / 3));
+          }
+        } else if (sel.kind === 'joint') {
+          const j = asm.joints.find((x) => x.key === sel.key);
+          if (j) useStore.getState().focusOn(j.point, 40);
+        } else if (sel.kind === 'accessory') {
+          import('../engine/accessories').then(({ buildAccessories }) => {
+            const p = buildAccessories(asm, useStore.getState().catalog).find((x) => x.id === sel.key);
+            if (p) import('../viewer/Viewer').then(({ primCenter }) => useStore.getState().focusOn(primCenter(p), 25));
+          });
+        }
+      }
       if (e.key === 'Escape') {
         if (useStore.getState().tool !== 'seleccionar') useStore.getState().setTool('seleccionar');
         else select(null);
@@ -232,7 +252,7 @@ export default function App() {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [sel, select, removeMember]);
+  }, [sel, select, removeMember, model]);
 
   return (
     <div className="app">
@@ -258,7 +278,7 @@ export default function App() {
                   </span>
                   <span className="chip">Config. {String(project.params.assembly ?? '')}</span>
                   <span className="chip">{model.assembly.members.length} piezas · {model.assembly.joints.length} uniones</span>
-                  <span className="chip">Unidades: mm · Clic: seleccionar · Supr: eliminar</span>
+                  <span className="chip">mm · Clic: seleccionar · Doble clic o F: acercar · Supr: eliminar</span>
                 </div>
               </div>
               {bottomOpen ? (

@@ -8,3 +8,6 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+
+// acceso de depuración (sólo en desarrollo)
+if (import.meta.env.DEV) import('./state/store').then(({ useStore }) => ((window as unknown as { __store: unknown }).__store = useStore));

@@ -3,7 +3,7 @@ import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import { getTypology, TYPOLOGIES } from '../typologies/registry';
 import { getPath, type ParamField } from '../typologies/types';
-import { Field, NumInput, Section, Switch, ask } from './widgets';
+import { ColorField, Field, NumInput, Section, Switch, ask } from './widgets';
 import type { Model } from '../engine/model';
 
 function ParamInput({ f, params }: { f: ParamField; params: Record<string, unknown> }) {
@@ -97,7 +97,7 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
     case 'color':
       return (
         <Field label={f.label}>
-          <input type="color" className="inp" style={{ height: 24, padding: 1 }} value={String(v)} onChange={(e) => set(e.target.value)} />
+          <ColorField value={String(v ?? '')} onChange={set} />
         </Field>
       );
   }

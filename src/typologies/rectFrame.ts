@@ -733,16 +733,7 @@ export const RECT_SCHEMA: ParamGroup[] = [
       { path: 'topEdgeSpecies', label: 'Especie del tapacanto', type: 'select', options: SPECIES.map((x) => ({ value: x.value, label: x.label })), visible: (p) => !!p.topEnabled && p.topEdge === 'tapacanto-madera' },
       { path: 'topEdgeColor', label: 'Color del tapacanto', type: 'color', visible: (p) => !!p.topEnabled && p.topEdge === 'tapacanto-melamina' },
       { path: 'endCaps', label: 'Tapas terminales en extremos visibles', type: 'bool' },
-      {
-        path: 'capColor',
-        label: 'Color de tapas y tapones',
-        type: 'select',
-        options: [
-          { value: '#1c1d20', label: 'Negro' },
-          { value: '#8e9298', label: 'Gris' },
-          { value: '#eceae6', label: 'Blanco' },
-        ],
-      },
+      { path: 'capColor', label: 'Color de tapas y tapones', type: 'color' },
       { path: 'slotCovers', label: 'Cubreranuras en caras visibles', type: 'bool' },
       { path: 'tabletopFixings', label: 'Fijaciones de tablero', type: 'bool', visible: (p) => !!p.topEnabled && p.topMount !== 'calada' },
     ],
