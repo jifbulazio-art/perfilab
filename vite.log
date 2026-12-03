@@ -1,6 +1,7 @@
 
-  VITE v8.4.0  ready in 139 ms
+  VITE v8.4.0  ready in 153 ms
 
   ➜  Local:   http://localhost:5173/
   ➜  Network: http://192.0.2.2:5173/  eth0
-1:25:21 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+11:41:40 PM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+11:42:56 PM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.

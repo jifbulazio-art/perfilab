@@ -15,6 +15,7 @@ import { findBridgeCandidate, type BridgeCandidate } from '../engine/extraMember
 import { buildAccessories, type AccPrim } from '../engine/accessories';
 import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
+import CadControls, { clickAllowed } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { JointSpec } from '../domain/types';
 import { markOf } from '../engine/cutlist';
@@ -264,7 +265,7 @@ function Accessories({ prims, groups, selectedId, onClick }: { prims: AccPrim[];
         .filter((p) => groups.has(p.group))
         .map((p) => (
           <group key={p.id} onDoubleClick={(e) => (e.stopPropagation(), focusPrim(p))}>
-            <HardwareMesh p={p} selected={p.id === selectedId} onClick={p.info || p.kind === 'bracket' ? (e) => (e.stopPropagation(), onClick(p)) : undefined} />
+            <HardwareMesh p={p} selected={p.id === selectedId} onClick={p.info || p.kind === 'bracket' ? (e) => (e.stopPropagation(), clickAllowed() && onClick(p)) : undefined} />
           </group>
         ))}
     </group>
@@ -396,9 +397,10 @@ export default function Viewer({ model }: { model: Model }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => (tool === 'agregar' ? setCand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
+    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => clickAllowed() && (tool === 'agregar' ? setCand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
-      <OrbitControls makeDefault enableDamping dampingFactor={0.12} zoomToCursor />
+      <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} />
+      <CadControls />
       <CameraRig center={center} size={size} />
       <ClipSetup on={flags.clip} />
       {!flags.technical && <EnvLight />}
@@ -438,6 +440,7 @@ export default function Viewer({ model }: { model: Model }) {
               clip={clipPlanes}
               onSelect={(e) => {
                 e.stopPropagation();
+                if (!clickAllowed()) return;
                 if (tool === 'tornillo') return placeScrew(m.key);
                 if (tool === 'agregar') {
                   if (cand && !('error' in cand) && cand.fromKey === m.key) {
@@ -495,6 +498,7 @@ export default function Viewer({ model }: { model: Model }) {
                 selected={selection?.kind === 'panel' && selection.key === pn.key}
                 onSelect={(e) => {
                   e.stopPropagation();
+                  if (!clickAllowed()) return;
                   select({ kind: 'panel', key: pn.key });
                 }}
               />
@@ -510,6 +514,7 @@ export default function Viewer({ model }: { model: Model }) {
                 position={j.point}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (!clickAllowed()) return;
                   select({ kind: 'joint', key: j.key });
                 }}
               >

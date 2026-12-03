@@ -13,7 +13,7 @@ import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
 import { cutListCsv } from './tabs/PartsTab';
 import { getTypology } from '../typologies/registry';
-import { setAllBrackets } from './bracketActions';
+import { setAllBrackets, toggleBracketSide } from './bracketActions';
 import { redo, undo } from '../state/history';
 import { buildModel } from '../engine/model';
 const modelRef = () => { const st = useStore.getState(); return buildModel(st.current(), st.catalog, st.inventory); };
@@ -286,6 +286,10 @@ export default function App() {
           const p = buildAccessories(model.assembly, useStore.getState().catalog).find((x) => x.id === sel.key);
           const ref = p?.info?.ref;
           if (ref?.type === 'free-screw') useStore.getState().removeFreeScrew(ref.id);
+          else if (ref?.type === 'bracket' && p?.kind === 'bracket' && p.pick.used) {
+            toggleBracketSide(model, ref.jointKey, ref.side, true);
+            select(null);
+          }
           else if (ref?.type === 'screw' && ref.jointKey && ref.uv) {
             const cur = model.assembly.screws.filter((x) => x.jointKey === ref.jointKey).map((x) => x.uv);
             const next = cur.filter((q) => Math.abs(q[0] - ref.uv![0]) > 0.5 || Math.abs(q[1] - ref.uv![1]) > 0.5);
