@@ -23,3 +23,22 @@
 12:50:49 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
 12:51:03 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
 12:51:03 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+1:03:36 AM [vite] (client) page reload src/main.tsx
+1:03:36 AM [vite] (client) hmr update /src/ui/App.tsx
+1:03:50 AM [vite] (client) page reload src/typologies/rectFrame.ts
+1:03:50 AM [vite] (client) page reload src/state/store.ts
+1:04:13 AM [vite] (client) page reload src/typologies/types.ts
+1:04:13 AM [vite] (client) page reload src/typologies/rectFrame.ts
+1:04:13 AM [vite] (client) page reload src/engine/assembly.ts
+1:04:17 AM [vite] (client) page reload src/typologies/rectFrame.ts
+1:04:39 AM [vite] (client) page reload src/engine/joints.ts
+1:05:32 AM [vite] (client) page reload src/engine/assembly.ts
+1:05:32 AM [vite] (client) page reload src/state/store.ts
+1:05:32 AM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/RightPanel.tsx, /src/viewer/Viewer.tsx
+1:05:56 AM [vite] (client) hmr update /src/viewer/Viewer.tsx
+1:06:12 AM [vite] (client) hmr update /src/ui/App.tsx
+1:06:12 AM [vite] (client) hmr update /src/ui/RightPanel.tsx
+1:06:40 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+1:07:50 AM [vite] (client) page reload src/engine/freeScrews.ts
+1:07:53 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+1:09:12 AM [vite] (client) hmr update /src/ui/App.tsx

@@ -58,10 +58,17 @@ export interface Typology {
   schema: ParamGroup[];
   /** interruptores que generan piezas: ruta del parámetro → prefijos de clave de esas piezas */
   toggleMembers?: Record<string, string[]>;
-  generate?: (params: Record<string, unknown>, catalog: Catalog) => GeneratedStructure;
+  generate?: (params: Record<string, unknown>, catalog: Catalog, ctx?: GenerateContext) => GeneratedStructure;
 }
 
 export type { JointSpec };
+
+/** Información del proyecto que afecta la generación (piezas borradas, perfiles agregados). */
+export interface GenerateContext {
+  removed?: Set<string>;
+  /** posiciones X de perfiles agregados que dividen la tabla calada (entre largueros superiores) */
+  dividers?: number[];
+}
 
 export function getPath(obj: Record<string, unknown>, path: string): unknown {
   return path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), obj);

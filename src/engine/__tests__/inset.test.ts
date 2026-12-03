@@ -37,3 +37,21 @@ describe('tabla calada en ranuras', () => {
     expect(c.warnings.some((w) => w.code === 'calado-incompatible')).toBe(false);
   });
 });
+
+describe('tabla calada según los travesaños reales', () => {
+  it('al borrar el travesaño intermedio la tabla se une en una sola pieza', () => {
+    const p = newProjectFromTypology('escritorio');
+    p.params = setPath(p.params, 'topMount', 'calada');
+    p.removed = ['travesano-sup-2'];
+    const m = buildModel(p, cat);
+    expect(m.assembly.panels).toHaveLength(1);
+    expect(m.assembly.panels[0].size[0]).toBeCloseTo(1500 - 80 - 1, 6);
+  });
+  it('un perfil agregado entre largueros divide la tabla', () => {
+    const p = newProjectFromTypology('escritorio');
+    p.params = setPath(setPath(p.params, 'topMount', 'calada'), 'crossIntermediate', 0);
+    p.extraMembers = [{ id: 'd1', a: 'larguero-sup-F', b: 'larguero-sup-T', dir: 'y', pos: 500, offset: 0, profileId: null, orientation: 'canto' }];
+    const m = buildModel(p, cat);
+    expect(m.assembly.panels).toHaveLength(2);
+  });
+});

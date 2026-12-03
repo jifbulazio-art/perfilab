@@ -14,6 +14,7 @@ import { bomCsv } from './tabs/BomTab';
 import { cutListCsv } from './tabs/PartsTab';
 import { getTypology } from '../typologies/registry';
 import { setAllBrackets } from './bracketActions';
+import { redo, undo } from '../state/history';
 import { buildModel } from '../engine/model';
 const modelRef = () => { const st = useStore.getState(); return buildModel(st.current(), st.catalog, st.inventory); };
 import type { Model } from '../engine/model';
@@ -101,9 +102,15 @@ function TopBar({ model }: { model: Model }) {
         </span>
       )}
       <span className="grow" />
-      <span className="small muted" title="Guardado automático en el navegador">
-        ● guardado {new Date(project.updatedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
+      <span className="small muted" title={`Guardado automático en el navegador · ${new Date(project.updatedAt).toLocaleTimeString('es-AR')}`} style={{ color: '#2ecc71' }}>
+        ●
       </span>
+      <button className="btn icon-btn" title="Deshacer (Ctrl+Z)" onClick={() => undo() || toast('Nada para deshacer')}>
+        ↶
+      </button>
+      <button className="btn icon-btn" title="Rehacer (Ctrl+Y / Ctrl+Shift+Z)" onClick={() => redo() || toast('Nada para rehacer')}>
+        ↷
+      </button>
       <button
         className="btn"
         title="Guarda este diseño (medidas, perfiles, agregados) para usarlo como punto de partida de otros proyectos"
@@ -146,6 +153,9 @@ function ViewportTools() {
       <div className="grp">
         <button className={`btn ${tool === 'agregar' ? 'on' : ''}`} title="Agregar un perfil entre dos perfiles paralelos (Esc para salir)" onClick={() => setTool(tool === 'agregar' ? 'seleccionar' : 'agregar')}>
           ＋ Perfil
+        </button>
+        <button className={`btn ${tool === 'tornillo' ? 'on' : ''}`} title="Colocar un tornillo: se imanta a los orificios de la pieza de atrás (Esc para salir)" onClick={() => (useStore.getState().setMoving(null), setTool(tool === 'tornillo' ? 'seleccionar' : 'tornillo'))}>
+          ＋ Tornillo
         </button>
         <button className={`btn ${tool === 'escuadras' ? 'on' : ''}`} title="Ubicar o quitar escuadras a mano (Esc para salir)" onClick={() => setTool(tool === 'escuadras' ? 'seleccionar' : 'escuadras')}>
           Escuadras
@@ -195,6 +205,11 @@ function ViewportTools() {
         </div>
       </div>
     )}
+    {tool === 'tornillo' && (
+      <div className="add-hint">
+        <b>Tornillo</b> · {hint} <span className="muted">· Esc para salir</span>
+      </div>
+    )}
     {tool === 'agregar' && (
       <div className="add-hint">
         <b>Agregar perfil</b> · {hint} <span className="muted">· Esc para salir</span>
@@ -229,6 +244,17 @@ export default function App() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        if (e.shiftKey) redo() || toast('Nada para rehacer');
+        else undo() || toast('Nada para deshacer');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) {
+        e.preventDefault();
+        redo() || toast('Nada para rehacer');
+        return;
+      }
       if ((e.key === 'f' || e.key === 'F') && sel) {
         const asm = model.assembly;
         if (sel.kind === 'member') {
@@ -249,8 +275,25 @@ export default function App() {
         }
       }
       if (e.key === 'Escape') {
-        if (useStore.getState().tool !== 'seleccionar') useStore.getState().setTool('seleccionar');
+        if (useStore.getState().tool !== 'seleccionar') {
+          useStore.getState().setTool('seleccionar');
+          useStore.getState().setMoving(null);
+        }
         else select(null);
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'accessory') {
+        import('../engine/accessories').then(({ buildAccessories }) => {
+          const p = buildAccessories(model.assembly, useStore.getState().catalog).find((x) => x.id === sel.key);
+          const ref = p?.info?.ref;
+          if (ref?.type === 'free-screw') useStore.getState().removeFreeScrew(ref.id);
+          else if (ref?.type === 'screw' && ref.jointKey && ref.uv) {
+            const cur = model.assembly.screws.filter((x) => x.jointKey === ref.jointKey).map((x) => x.uv);
+            const next = cur.filter((q) => Math.abs(q[0] - ref.uv![0]) > 0.5 || Math.abs(q[1] - ref.uv![1]) > 0.5);
+            useStore.getState().setJointOverride(ref.jointKey, next.length ? { screwPoints: next } : { method: 'solo-escuadras', screwPoints: undefined });
+            select(null);
+          }
+        });
+        return;
       }
       if (e.key === 'Delete' && sel?.kind === 'member') {
         const k = sel.key;

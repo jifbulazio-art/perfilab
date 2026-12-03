@@ -350,7 +350,16 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
     }
   }
 
-  // ------------------------------------------------------ interferencias
+  return { hardware, screws, brackets, warnings, notes };
+}
+
+/**
+ * Firma de mecanizado invariante a la orientación física de la pieza: una
+ * pieza puede darse vuelta de punta (A↔B) o girarse sobre su eje, por lo que
+ * piezas espejadas (p.ej. larguero delantero y trasero) son la misma marca.
+ */
+/** Choques entre perforaciones dentro de una misma pieza (tornillos que se cruzan). */
+export function checkInterference(members: Member[], warnings: Warning[]) {
   for (const m of members) {
     const holes = m.machining.filter((h) => h.kind === 'perforacion-pasante');
     for (let i = 0; i < holes.length; i++) {
@@ -379,14 +388,8 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
     }
   }
 
-  return { hardware, screws, brackets, warnings, notes };
 }
 
-/**
- * Firma de mecanizado invariante a la orientación física de la pieza: una
- * pieza puede darse vuelta de punta (A↔B) o girarse sobre su eje, por lo que
- * piezas espejadas (p.ej. larguero delantero y trasero) son la misma marca.
- */
 export const CORNER_THREAD = 'M5';
 
 /** Puntos de fijación axial de la sección (centro de cada celda y, si existen, esquinas). */

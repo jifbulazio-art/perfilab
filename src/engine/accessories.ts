@@ -16,7 +16,7 @@ export interface AccPick {
 export interface AccInfo {
   title: string;
   lines: [string, string][];
-  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' };
+  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'free-screw'; id: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' };
 }
 
 interface Base {
@@ -87,7 +87,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
           ['Cabeza', s.hidden ? `escondida en la ranura opuesta (acceso Ø${Math.ceil(s.headDiameter + 1)})` : 'a la vista'],
           ['Ubicación', 'fija: entra en el orificio axial de la pieza a tope'],
         ],
-        ref: { type: 'screw', jointId: s.jointId, jointKey: s.jointKey, uv: s.uv },
+        ref: s.jointKey.startsWith('libre:') ? { type: 'free-screw', id: s.jointKey.slice(6) } : { type: 'screw', jointId: s.jointId, jointKey: s.jointKey, uv: s.uv },
       },
     });
   });

@@ -351,6 +351,8 @@ export interface Project {
   extraMembers?: ExtraMember[];
   /** color individual por pieza (clave → color); tiene prioridad sobre el acabado general */
   memberColors?: Record<string, string>;
+  /** tornillos ubicados a mano */
+  freeScrews?: FreeScrew[];
   purchase: PurchaseSettings;
   loads: LoadSettings;
   variantGroup: string;
@@ -421,4 +423,14 @@ export interface ExtraMember {
   offset: number; // corrimiento sobre el tercer eje respecto del centro de A (mm)
   profileId: string | null; // null = mismo perfil que A
   orientation: 'canto' | 'plano';
+}
+
+/** Tornillo ubicado a mano: atraviesa la pieza A entrando por la cara (dir, sign). */
+export interface FreeScrew {
+  id: string;
+  a: string; // clave de la pieza que atraviesa
+  dir: Axis; // eje del tornillo
+  sign: number; // +1 / −1: cara de entrada (lado de la cabeza)
+  pos: number; // a lo largo de A desde su extremo A (mm)
+  offset: number; // sobre el tercer eje, respecto del centro de A (mm)
 }

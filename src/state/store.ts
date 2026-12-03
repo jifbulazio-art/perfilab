@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Catalog, ExtraMember, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
+import type { Catalog, ExtraMember, FreeScrew, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
 import { buildAssembly } from '../engine/assembly';
-import { setPath } from '../typologies/types';
+import { getPath, setPath } from '../typologies/types';
 
 export type MainView = 'diseno' | 'planos' | 'catalogo' | 'proyectos';
 export type BottomTab = 'piezas' | 'bom' | 'presupuesto' | 'barras' | 'estructura' | 'comparar' | 'advertencias';
@@ -73,10 +73,16 @@ interface State {
   addExtraMember: (def: Omit<ExtraMember, 'id'>) => string;
   updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
   setMemberColor: (key: string, color: string | null) => void;
-  tool: 'seleccionar' | 'agregar' | 'escuadras';
+  addFreeScrew: (def: Omit<FreeScrew, 'id'>) => string;
+  updateFreeScrew: (id: string, def: Partial<FreeScrew>) => void;
+  removeFreeScrew: (id: string) => void;
+  /** tornillo que se está moviendo con la herramienta (de una unión o libre) */
+  moving: { jointKey: string; uv: [number, number] } | { freeId: string } | null;
+  setMoving: (m: State['moving']) => void;
+  tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo';
   addHint: string | null;
   setAddHint: (h: string | null) => void;
-  setTool: (t: 'seleccionar' | 'agregar' | 'escuadras') => void;
+  setTool: (t: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo') => void;
   restoreMembers: () => void;
 
   newProject: (typologyId: string) => void;
@@ -176,6 +182,7 @@ export const useStore = create<State>()(
             const toggles = getTypology(p.typologyId).toggleMembers ?? {};
             for (const [path, prefixes] of Object.entries(toggles)) {
               if (!prefixes.some((pre) => key.startsWith(pre))) continue;
+              if (typeof getPath(p.params, path) !== 'boolean') continue; // sólo interruptores sí/no
               const generated = buildAssembly({ ...p, removed: [] }, get().catalog).members.filter((m) => prefixes.some((pre) => m.key.startsWith(pre)));
               if (generated.every((m) => removed.includes(m.key))) {
                 return stamp({ ...p, params: setPath(p.params, path, false), removed: removed.filter((k) => !prefixes.some((pre) => k.startsWith(pre))) });
@@ -202,6 +209,15 @@ export const useStore = create<State>()(
             return stamp({ ...p, memberColors: mc });
           }),
         })),
+      addFreeScrew: (def) => {
+        const id = Math.random().toString(36).slice(2, 8);
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, freeScrews: [...(p.freeScrews ?? []), { ...def, id }] }) : p)) }));
+        return id;
+      },
+      updateFreeScrew: (id, d) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, freeScrews: (p.freeScrews ?? []).map((f) => (f.id === id ? { ...f, ...d } : f)) }) : p)) })),
+      removeFreeScrew: (id) => set((s) => ({ selection: null, projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, freeScrews: (p.freeScrews ?? []).filter((f) => f.id !== id) }) : p)) })),
+      moving: null,
+      setMoving: (moving) => set({ moving }),
       tool: 'seleccionar',
       addHint: null,
       setAddHint: (addHint) => set({ addHint }),

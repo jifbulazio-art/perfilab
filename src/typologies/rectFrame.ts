@@ -1,6 +1,6 @@
 import type { Axis, Catalog, JointSpec, Member, MemberEnd, MemberRole, Panel, PanelLook, ProfileModel, Vec3, Warning } from '../domain/types';
 import { sectionExtents } from '../domain/geometry';
-import type { GeneratedStructure, ParamGroup, Typology } from './types';
+import type { GenerateContext, GeneratedStructure, ParamGroup, Typology } from './types';
 
 // ============================================================================
 // Generador de bastidor rectangular: escritorios, mesas, bancos, mesadas.
@@ -128,7 +128,7 @@ function hWidthAxis(axis: Axis, o: Orientation): Axis {
 
 const end = (kind: MemberEnd['kind'], caps: boolean): MemberEnd => ({ kind, cap: caps && kind === 'libre', covered: kind === 'oculto' });
 
-export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog): GeneratedStructure {
+export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog, ctx: GenerateContext = {}): GeneratedStructure {
   const p = rectDefaults(raw as Partial<RectParams>);
   const warnings: Warning[] = [];
   const notes: string[] = [];
@@ -309,6 +309,15 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
     crossXs.sort((a, b) => a.x - b.x);
   }
 
+  {
+    const xsSorted = crossXs.map((c) => c.x).sort((u, v) => u - v);
+    let maxBay = 0;
+    for (let i = 0; i < xsSorted.length - 1; i++) maxBay = Math.max(maxBay, xsSorted[i + 1] - xsSorted[i]);
+    if (p.topEnabled && maxBay > 800) {
+      const need = Math.ceil((xsSorted[xsSorted.length - 1] - xsSorted[0]) / 750) - 1;
+      warnings.push({ severity: 'info', code: 'vano-largo', message: `Hay un vano de ${Math.round(maxBay)} mm entre travesaños superiores: se recomienda${need > p.crossIntermediate ? ` usar ${need} travesaño(s) intermedio(s)` : ' agregar un travesaño intermedio'} para que la tabla no flexe (Refuerzos).`, refs: [] });
+    }
+  }
   crossXs.forEach((c, i) => {
     const key = `travesano-sup-${i + 1}`;
     const legIdx = !A ? legXs.findIndex((lx) => Math.abs(lx - c.x) < 0.5) : -1;
@@ -470,7 +479,8 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
       if (p.topEdge !== 'visible') notes.push('Tabla calada: el tapacanto sólo queda a la vista en el borde superior del rebaje; se aplica antes de calar.');
 
       // vanos entre travesaños superiores
-      const xs = crossXs.map((c) => c.x).sort((u, v) => u - v);
+      // divisiones reales: travesaños que siguen existiendo + perfiles agregados entre largueros
+      const xs = [...crossXs.filter((_c, i) => !ctx.removed?.has(`travesano-sup-${i + 1}`)).map((c) => c.x), ...(ctx.dividers ?? [])].sort((u, v) => u - v).filter((x, i, arr) => i === 0 || x - arr[i - 1] > bC);
       const ya = y0 + bR;
       const yb = y0 + Df - bR;
       const bays: [number, number][] = [];
@@ -669,7 +679,6 @@ export const RECT_SCHEMA: ParamGroup[] = [
         ],
       },
       { path: 'legInset', label: 'Retranqueo de patas (desde el extremo)', type: 'number', unit: 'mm', min: 0, max: 600, step: 5 },
-      { path: 'crossIntermediate', label: 'Travesaños superiores intermedios', type: 'number', unit: 'u', min: 0, max: 8, step: 1 },
       { path: 'crossEndInset', label: 'Retranqueo travesaños extremos', type: 'number', unit: 'mm', min: 0, max: 600, step: 5, visible: (p) => p.assembly !== 'B', help: 'Desplaza los travesaños extremos hacia el centro (evita interferencias con la unión pata-larguero).' },
     ],
   },
@@ -677,6 +686,7 @@ export const RECT_SCHEMA: ParamGroup[] = [
     id: 'lower',
     title: 'Refuerzos',
     fields: [
+      { path: 'crossIntermediate', label: 'Travesaños superiores intermedios', type: 'number', unit: 'u', min: 0, max: 8, step: 1, help: 'Soporte de la tabla. Recomendado: que ningún vano supere ~750 mm. Si borraste uno a mano, cambiá este valor y vuelve.' },
       { path: 'lower.rear', label: 'Larguero inferior trasero', type: 'bool' },
       { path: 'lower.rearHeight', label: 'Altura (cara inferior)', type: 'number', unit: 'mm', min: 0, max: 1200, step: 5, visible: (p) => !!(p as unknown as RectParams).lower.rear },
       { path: 'lower.sides', label: 'Travesaños inferiores laterales', type: 'bool' },
@@ -803,6 +813,7 @@ const PRESETS: Preset[] = [
 ];
 
 export const RECT_TOGGLE_MEMBERS: Record<string, string[]> = {
+  crossIntermediate: ['travesano-sup-'],
   'lower.rear': ['larguero-inf-T'],
   'lower.front': ['larguero-inf-F'],
   'lower.sides': ['travesano-inf-'],

@@ -2,7 +2,8 @@ import type { Assembly, Catalog, Joint, Member, Project, Vec3 } from '../domain/
 import { axisIndex, memberBox } from '../domain/geometry';
 import { getTypology } from '../typologies/registry';
 import { ROLE_ORDER } from '../typologies/rectFrame';
-import { resolveJoints } from './joints';
+import { checkInterference, resolveJoints } from './joints';
+import { resolveFreeScrews } from './freeScrews';
 import { applyExtraMembers } from './extraMembers';
 import type { JointSpec } from '../domain/types';
 
@@ -16,8 +17,19 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   if (!typ.generate) {
     return { typologyId: typ.id, members: [], joints: [], panels: [], hardware: [], screws: [], brackets: [], warnings: [{ severity: 'info', code: 'tipologia-pendiente', message: `La tipología "${typ.name}" está pendiente de implementación.`, refs: [] }], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, notes: [] };
   }
-  const gen = typ.generate(project.params, catalog);
   const removed = new Set(project.removed);
+  let gen = typ.generate(project.params, catalog, { removed });
+  // perfiles agregados que van de larguero a larguero a la altura del bastidor: dividen la tabla calada
+  if (gen.panels.some((pn) => pn.inset) && project.extraMembers?.length) {
+    const probe = gen.members.filter((m) => !removed.has(m.key));
+    const probeJoints = [...gen.joints];
+    applyExtraMembers(project.extraMembers, probe, probeJoints, catalog, { method: 'tornillo-axial', bracketType: 'ninguna', bracketCount: 0 }, []);
+    const zTop = gen.panels[0].min[2] + gen.panels[0].size[2];
+    const dividers = probe
+      .filter((m) => m.key.startsWith('extra-') && m.axis === 'y' && m.start[2] > gen.panels[0].min[2] - 25 && m.start[2] < zTop + 25)
+      .map((m) => m.start[0]);
+    if (dividers.length) gen = typ.generate(project.params, catalog, { removed, dividers });
+  }
 
   // ---------------------------------------------- piezas (orden estable → IDs)
   const raw = gen.members.filter((m) => !removed.has(m.key));
@@ -54,6 +66,11 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   joints.forEach((j, i) => (j.id = `U${String(i + 1).padStart(2, '0')}`));
 
   const res = resolveJoints(members, joints, gen.panels, catalog, gen.finishing);
+  const free = resolveFreeScrews(project.freeScrews ?? [], members, catalog);
+  res.screws.push(...free.screws);
+  res.hardware.push(...free.hardware);
+  res.warnings.push(...free.warnings);
+  checkInterference(members, res.warnings);
 
   // --------------------------------------------------------------- envolvente
   const min: Vec3 = [Infinity, Infinity, Infinity];

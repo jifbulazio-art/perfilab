@@ -13,6 +13,7 @@ import { setExportRoot } from '../export/exportRoot';
 import { brushedTexture, panelFaceMaterial, roundedBoardGeometry } from './textures';
 import { findBridgeCandidate, type BridgeCandidate } from '../engine/extraMembers';
 import { buildAccessories, type AccPrim } from '../engine/accessories';
+import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { JointSpec } from '../domain/types';
@@ -285,7 +286,39 @@ export default function Viewer({ model }: { model: Model }) {
   useEffect(() => {
     if (tool !== 'agregar') setCand(null);
   }, [tool]);
+  const [scand, setScand] = useState<(ScrewCandidate & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
+  const moving = useStore((s) => s.moving);
   useEffect(() => {
+    if (tool !== 'tornillo') return setScand(null);
+  }, [tool]);
+  useEffect(() => {
+    if (tool !== 'tornillo') return;
+    const what = moving ? 'Mover tornillo' : 'Nuevo tornillo';
+    if (!scand) return setAddHint(`${what}: pasá el mouse sobre la cara de un perfil (se imanta a los orificios de la pieza de atrás).`);
+    if ('error' in scand) return setAddHint(`No se puede: ${scand.error}.`);
+    const mm = Math.round(scand.def.pos);
+    setAddHint(`${what} en ${model.assembly.members.find((m) => m.key === scand.def.a)?.id} a ${mm} mm · ${scand.snapped === 'orificio' ? `enrosca en ${scand.label}` : scand.snapped === 'ranura' ? 'sobre el eje de la ranura (cabeza escondida)' : 'posición libre'} · clic para colocar`);
+  }, [tool, scand, moving, model.assembly.members, setAddHint]);
+  const placeScrew = (key: string) => {
+    if (!scand || 'error' in scand || scand.fromKey !== key) return;
+    const st = useStore.getState();
+    if (moving && 'freeId' in moving) st.updateFreeScrew(moving.freeId, scand.def);
+    else {
+      if (moving && 'jointKey' in moving) {
+        const cur = model.assembly.screws.filter((s) => s.jointKey === moving.jointKey).map((s) => s.uv);
+        const next = cur.filter((p) => Math.abs(p[0] - moving.uv[0]) > 0.5 || Math.abs(p[1] - moving.uv[1]) > 0.5);
+        st.setJointOverride(moving.jointKey, next.length ? { screwPoints: next } : { method: 'solo-escuadras', screwPoints: undefined });
+      }
+      st.addFreeScrew(scand.def);
+    }
+    if (moving) {
+      st.setMoving(null);
+      st.setTool('seleccionar');
+    }
+    setScand(null);
+  };
+  useEffect(() => {
+    if (tool === 'tornillo') return;
     if (tool !== 'agregar') return setAddHint(null);
     if (!cand) return setAddHint('Pasá el mouse sobre una cara lateral de un perfil.');
     if ('error' in cand) return setAddHint(`No se puede: ${cand.error}.`);
@@ -293,12 +326,17 @@ export default function Viewer({ model }: { model: Model }) {
     setAddHint(`Nuevo perfil de ${Math.round(g.length * 10) / 10} mm entre ${model.assembly.members.find((m) => m.key === cand.def.a)?.id} y ${model.assembly.members.find((m) => m.key === cand.targetKey)?.id} · posición ${Math.round(cand.def.pos)} mm · clic para agregar`);
   }, [tool, cand, model.assembly.members, setAddHint]);
   const onMemberMove = (key: string) => (e: ThreeEvent<PointerEvent>) => {
-    if (tool !== 'agregar' || flags.explode > 0 || !e.face) return;
+    if ((tool !== 'agregar' && tool !== 'tornillo') || flags.explode > 0 || !e.face) return;
     e.stopPropagation();
     const P = e.point;
     const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
     const hit: Vec3 = [P.x, -P.z, P.y];
     const nrm: Vec3 = [nW.x, -nW.z, nW.y];
+    if (tool === 'tornillo') {
+      const c = findScrewCandidate(key, hit, nrm, model.assembly.members, catalog);
+      setScand({ ...c, fromKey: key } as typeof scand);
+      return;
+    }
     const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec);
     setCand({ ...c, fromKey: key } as typeof cand);
   };
@@ -358,7 +396,7 @@ export default function Viewer({ model }: { model: Model }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => (tool === 'agregar' ? setCand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
+    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => (tool === 'agregar' ? setCand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
       <OrbitControls makeDefault enableDamping dampingFactor={0.12} zoomToCursor />
       <CameraRig center={center} size={size} />
@@ -400,6 +438,7 @@ export default function Viewer({ model }: { model: Model }) {
               clip={clipPlanes}
               onSelect={(e) => {
                 e.stopPropagation();
+                if (tool === 'tornillo') return placeScrew(m.key);
                 if (tool === 'agregar') {
                   if (cand && !('error' in cand) && cand.fromKey === m.key) {
                     const id = addExtra(cand.def);
@@ -417,6 +456,12 @@ export default function Viewer({ model }: { model: Model }) {
               }}
             />
           ))}
+        {tool === 'tornillo' && scand && !('error' in scand) && (
+          <HardwareMesh
+            selected={false}
+            p={{ id: 'ghost-screw', kind: 'screw', group: 'escuadras-libres', origin: scand.from, u: [(scand.from[0] - scand.to[0]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[1] - scand.to[1]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[2] - scand.to[2]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number]))], length: Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), d: 8, dk: 13, k: 8, head: 'allen' }}
+          />
+        )}
         {tool === 'agregar' && cand && !('error' in cand) && (
           <MemberMesh
             key={`ghost-${cand.geometry.member.start.join(',')}-${cand.geometry.member.length}`}

@@ -179,6 +179,9 @@ function ScrewControls({ jointKey, uv, model }: { jointKey: string; uv: [number,
         >
           Quitar este tornillo
         </button>
+        <button className="btn sm primary" title="Mover este tornillo a mano (se imanta a los orificios)" onClick={() => (useStore.getState().setMoving({ jointKey, uv }), useStore.getState().setTool('tornillo'))}>
+          Mover libremente
+        </button>
         <button
           className="btn sm"
           onClick={() => {
@@ -225,6 +228,16 @@ function AccessoryInspector({ id, model }: { id: string; model: Model }) {
       )}
       {ref.type === 'bracket' && <div className="small muted" style={{ marginTop: 6 }}>La escuadra va en el rincón de la unión; sólo puede estar en los lugares donde sus dos alas apoyan en los perfiles (herramienta Escuadras).</div>}
       {ref.type === 'screw' && ref.jointKey && ref.uv && <ScrewControls jointKey={ref.jointKey} uv={ref.uv} model={model} />}
+      {ref.type === 'free-screw' && (
+        <div className="row" style={{ marginTop: 10 }}>
+          <button className="btn sm primary" onClick={() => (useStore.getState().setMoving({ freeId: ref.id }), useStore.getState().setTool('tornillo'))}>
+            Mover
+          </button>
+          <button className="btn sm danger" onClick={() => useStore.getState().removeFreeScrew(ref.id)}>
+            Quitar tornillo (y su agujero)
+          </button>
+        </div>
+      )}
       {ref.type === 'foot' && (
         <div style={{ marginTop: 10 }}>
           <Field label="Pie de las patas" wide>
