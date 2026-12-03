@@ -65,7 +65,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   });
   joints.forEach((j, i) => (j.id = `U${String(i + 1).padStart(2, '0')}`));
 
-  const res = resolveJoints(members, joints, gen.panels, catalog, gen.finishing);
+  const res = resolveJoints(members, joints, gen.panels, catalog, gen.finishing, project.jointOverrides);
   const free = resolveFreeScrews(project.freeScrews ?? [], members, catalog);
   res.screws.push(...free.screws);
   res.hardware.push(...free.hardware);

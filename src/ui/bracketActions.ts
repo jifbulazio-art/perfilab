@@ -18,8 +18,9 @@ export function setAllBrackets(model: Model, on: boolean) {
   const st = useStore.getState();
   const byJoint = new Map<string, number[]>();
   for (const b of model.assembly.brackets) byJoint.set(b.jointKey, [...(byJoint.get(b.jointKey) ?? []), b.side]);
-  for (const j of model.assembly.joints) {
-    const sides = on ? byJoint.get(j.key) ?? [] : [];
-    st.setJointOverride(j.key, { bracketSides: sides, bracketCount: sides.length, bracketType: j.spec.bracketType !== 'ninguna' ? j.spec.bracketType : 'interna' });
+  for (const [key, all] of byJoint) {
+    const j = model.assembly.joints.find((x) => x.key === key);
+    const sides = on ? all : [];
+    st.setJointOverride(key, { bracketSides: sides, bracketCount: sides.length, bracketType: j && j.spec.bracketType !== 'ninguna' ? j.spec.bracketType : 'interna' });
   }
 }

@@ -128,12 +128,10 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
   }
 
   // ------------------------------------------------------------- escuadras
-  const jByKey = new Map(asm.joints.map((j) => [j.key, j]));
   for (const bp of asm.brackets) {
-    const j = jByKey.get(bp.jointKey);
-    if (!j) continue;
-    const a = byKey.get(j.a);
-    const b = byKey.get(j.b);
+    const j = { point: bp.point, direction: bp.direction, label: bp.label };
+    const a = byKey.get(bp.a);
+    const b = byKey.get(bp.b);
     if (!a || !b) continue;
     const pa = prof(a.profileId);
     const pb = prof(b.profileId);

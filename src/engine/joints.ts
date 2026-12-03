@@ -1,4 +1,4 @@
-import type { Axis, BracketPlacement, Catalog, ComponentItem, HardwareUse, Joint, Member, Panel, ProfileModel, Screw, Vec3, Warning } from '../domain/types';
+import type { Axis, BracketPlacement, Catalog, JointSpec, ComponentItem, HardwareUse, Joint, Member, Panel, ProfileModel, Screw, Vec3, Warning } from '../domain/types';
 import { add, axisIndex, otherAxis, scale, sectionExtents, unit } from '../domain/geometry';
 import { CLEARANCE, DEFAULT_AXIAL_THREAD, NOMINAL_D, TAP_DRILL } from '../catalog/defaults';
 import type { GeneratedStructure } from '../typologies/types';
@@ -57,7 +57,7 @@ export function findBySeries(cat: Catalog, category: ComponentItem['category'], 
   return list.find((c) => c.id.includes(p.nominal)) ?? list.find((c) => !c.slotSystem || c.slotSystem === p.slotSystem) ?? list[0] ?? null;
 }
 
-export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[], cat: Catalog, finishing: GeneratedStructure['finishing']): JointResolution {
+export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[], cat: Catalog, finishing: GeneratedStructure['finishing'], overrides: Record<string, Partial<JointSpec>> = {}): JointResolution {
   const hardware: HardwareUse[] = [];
   const screws: Screw[] = [];
   const brackets: BracketPlacement[] = [];
@@ -257,7 +257,7 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
     });
     candidates.sort((p, q) => Math.sign(centroid[ai] - j.point[ai]) * (q - p));
     const wanted = j.spec.bracketType === 'ninguna' ? [] : j.spec.bracketSides ? j.spec.bracketSides.filter((sd) => candidates.includes(sd)) : candidates.slice(0, Math.max(0, j.spec.bracketCount));
-    if (brItem) for (const sd of candidates) brackets.push({ jointId: j.id, jointKey: j.key, side: sd, type: brType, itemId: brItem.id, used: wanted.includes(sd) });
+    if (brItem) for (const sd of candidates) brackets.push({ jointId: j.id, jointKey: j.key, side: sd, type: brType, itemId: brItem.id, used: wanted.includes(sd), a: a.key, b: b.key, point: j.point, direction: j.direction, label: j.label });
     if (wanted.length) {
       if (!brItem) {
         warnings.push({ severity: 'advertencia', code: 'sin-escuadra', message: `${j.id}: no hay escuadra ${brType} compatible con la serie ${pb.series} en el catálogo.`, refs: [j.id] });
@@ -347,6 +347,55 @@ export function resolveJoints(members: Member[], joints: Joint[], panels: Panel[
       const n = m.role === 'larguero-superior' ? Math.max(2, Math.round(m.length / 400)) : 1;
       const item = findBySeries(cat, 'fijacion-tablero', p);
       if (item) hardware.push({ itemId: item.id, qty: n, jointId: null, reason: `Fijación de tabla sobre ${m.id}` });
+    }
+  }
+
+  // ------------------------------------------ rincones en L sin unión directa
+  // Dos piezas perpendiculares que se tocan formando un rincón (p.ej. la pata y
+  // el travesaño lateral que pasa por encima): admiten escuadra aunque no estén
+  // unidas entre sí. Vienen vacíos; se colocan con la herramienta Escuadras.
+  const joined = new Set(joints.flatMap((j) => [`${j.a}|${j.b}`, `${j.b}|${j.a}`]));
+  const seenCorners = new Set<string>();
+  for (const P of members) {
+    const pP = prof(P.profileId);
+    const extP = sectionExtents(P, pP);
+    const pi = axisIndex(P.axis);
+    for (const endIdx of [0, 1] as const) {
+      const endPos = P.start[pi] + (endIdx ? P.length : 0);
+      const endDir = endIdx ? 1 : -1;
+      for (const Q of members) {
+        if (Q.key === P.key || Q.axis === P.axis || joined.has(`${P.key}|${Q.key}`)) continue;
+        const pQ = prof(Q.profileId);
+        const extQ = sectionExtents(Q, pQ);
+        // Q queda más allá del extremo de P, con su cara apoyada en ese plano
+        if (Math.abs(Q.start[pi] - endDir * (extQ[P.axis] / 2) - endPos) > 0.6) continue;
+        const qi = axisIndex(Q.axis);
+        const s = Math.sign(Q.start[qi] + Q.length / 2 - P.start[qi]) || 1;
+        const face = P.start[qi] + (s * extP[Q.axis]) / 2;
+        const nearEnd = s > 0 ? Q.start[qi] : Q.start[qi] + Q.length;
+        if (Math.abs(nearEnd - face) > 0.6) continue;
+        const t = otherAxis(P.axis, Q.axis);
+        const ti = axisIndex(t);
+        const ov = Math.min(P.start[ti] + extP[t] / 2, Q.start[ti] + extQ[t] / 2) - Math.max(P.start[ti] - extP[t] / 2, Q.start[ti] - extQ[t] / 2);
+        if (ov < 10) continue;
+        const brType: 'interna' | 'exterior' = 'interna';
+        const item = findBracket(cat, pP, brType);
+        if (!item) continue;
+        const L = 31.5 * (Math.min(pP.module, pQ.module) / 40);
+        if (P.length < L || Q.length < L) continue;
+        const pair = [P.key, Q.key].sort().join('|');
+        if (seenCorners.has(pair)) continue;
+        seenCorners.add(pair);
+        const key = `esq:${P.key}|${Q.key}|${endIdx}`;
+        const spec = overrides[key];
+        const used = !!spec?.bracketSides?.includes(s);
+        const point: Vec3 = [...P.start];
+        point[pi] = endPos;
+        const direction: Vec3 = [0, 0, 0];
+        direction[pi] = endDir;
+        brackets.push({ jointId: `${P.id}-${Q.id}`, jointKey: key, side: s, type: (spec?.bracketType as 'interna' | 'exterior') ?? brType, itemId: item.id, used, a: Q.key, b: P.key, point, direction, label: `Rincón ${P.id} – ${Q.id}` });
+        if (used) hardware.push({ itemId: item.id, qty: 1, jointId: null, reason: `Escuadra en rincón ${P.id}–${Q.id}` });
+      }
     }
   }
 

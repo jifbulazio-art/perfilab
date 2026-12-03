@@ -240,6 +240,12 @@ export interface BracketPlacement {
   type: 'interna' | 'exterior';
   itemId: string;
   used: boolean; // false = posición posible pero sin escuadra (para la herramienta de ubicación)
+  /** geometría del rincón: a = pieza a lo largo de la cual va un ala; b = pieza cuyo extremo forma el rincón */
+  a: string;
+  b: string;
+  point: Vec3;
+  direction: Vec3;
+  label: string;
 }
 
 export interface Joint {

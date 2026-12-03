@@ -161,3 +161,19 @@ describe('tornillos a elección', () => {
     expect(m.assembly.screws.filter((s) => s.jointKey === j.key)).toHaveLength(0);
   });
 });
+
+describe('rincones en L sin unión directa', () => {
+  it('pata con travesaño lateral: 4 lugares nuevos, vacíos por defecto, y se pueden poner', () => {
+    const p = newProjectFromTypology('escritorio');
+    const m = buildModel(p, cat);
+    const sites = m.assembly.brackets.filter((b) => b.jointKey.startsWith('esq:'));
+    expect(sites).toHaveLength(4);
+    expect(sites.every((b) => !b.used)).toBe(true);
+    expect(sites.every((b) => [b.a, b.b].some((k) => k.startsWith('pata-')) && [b.a, b.b].some((k) => k.startsWith('travesano-sup-')))).toBe(true);
+    const count = (mm: typeof m) => mm.assembly.hardware.filter((h) => h.itemId === 'escuadra-interna-4040').reduce((s, h) => s + h.qty, 0);
+    p.jointOverrides[sites[0].jointKey] = { bracketSides: [sites[0].side], bracketCount: 1 };
+    const m2 = buildModel(p, cat);
+    expect(m2.assembly.brackets.find((b) => b.jointKey === sites[0].jointKey)!.used).toBe(true);
+    expect(count(m2)).toBe(count(m) + 1);
+  });
+});
