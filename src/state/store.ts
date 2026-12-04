@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Catalog, ExtraMember, FreeScrew, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
+import type { Catalog, ExtraMember, ExtraPanel, FreeScrew, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
@@ -72,6 +72,8 @@ interface State {
   removeMember: (key: string) => void;
   addExtraMember: (def: Omit<ExtraMember, 'id'>) => string;
   updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
+  addExtraPanel: (def: Omit<ExtraPanel, 'id'>) => string;
+  updateExtraPanel: (id: string, patch: Partial<ExtraPanel>) => void;
   setMemberColor: (key: string, color: string | null) => void;
   addFreeScrew: (def: Omit<FreeScrew, 'id'>) => string;
   updateFreeScrew: (id: string, def: Partial<FreeScrew>) => void;
@@ -79,10 +81,13 @@ interface State {
   /** tornillo que se está moviendo con la herramienta (de una unión o libre) */
   moving: { jointKey: string; uv: [number, number] } | { freeId: string } | null;
   setMoving: (m: State['moving']) => void;
-  tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo';
+  tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla';
+  /** largo con el que se crean los perfiles libres (recuerda el último usado) */
+  freeLength: number;
+  setFreeLength: (n: number) => void;
   addHint: string | null;
   setAddHint: (h: string | null) => void;
-  setTool: (t: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo') => void;
+  setTool: (t: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla') => void;
   restoreMembers: () => void;
 
   newProject: (typologyId: string) => void;
@@ -125,7 +130,7 @@ export const useStore = create<State>()(
       bottomTab: 'piezas',
       bottomOpen: true,
       selection: null,
-      flags: { showTop: true, showJoints: false, showScrews: false, showDims: true, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true, xray: false },
+      flags: { showTop: true, showJoints: false, showScrews: true, showDims: false, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true, xray: false },
       cameraPreset: null,
       focus: null,
       focusOn: (center, radius) => set((s) => ({ focus: { center, radius, n: (s.focus?.n ?? 0) + 1 } })),
@@ -164,18 +169,21 @@ export const useStore = create<State>()(
           selection: null,
           projects: s.projects.map((p) => {
             if (p.id !== s.currentId) return p;
-            if (key.startsWith('extra-')) {
-              // quitar el agregado y los que dependen de él
+            if (key.startsWith('extra-') || key.startsWith('tabla-extra-')) {
+              // quitar el agregado y todo lo que depende de él (perfiles y tablas agregadas)
               const gone = new Set([key]);
               let extras = p.extraMembers ?? [];
+              let tabs = p.extraPanels ?? [];
               let changed = true;
               while (changed) {
-                const before = extras.length;
+                const before = extras.length + tabs.length;
                 extras = extras.filter((e) => !gone.has(`extra-${e.id}`) && !gone.has(e.a) && !gone.has(e.b));
+                tabs = tabs.filter((t) => !gone.has(`tabla-extra-${t.id}`) && !gone.has(t.a));
                 (p.extraMembers ?? []).forEach((e) => { if (!extras.includes(e)) gone.add(`extra-${e.id}`); });
-                changed = extras.length !== before;
+                (p.extraPanels ?? []).forEach((t) => { if (!tabs.includes(t)) gone.add(`tabla-extra-${t.id}`); });
+                changed = extras.length + tabs.length !== before;
               }
-              return stamp({ ...p, extraMembers: extras });
+              return stamp({ ...p, extraMembers: extras, extraPanels: tabs });
             }
             const removed = [...new Set([...p.removed, key])];
             // si se borraron todas las piezas de un refuerzo, se apaga su interruptor
@@ -192,6 +200,12 @@ export const useStore = create<State>()(
           }),
         }));
       },
+      addExtraPanel: (def) => {
+        const id = Math.random().toString(36).slice(2, 8);
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: [...(p.extraPanels ?? []), { ...def, id }] }) : p)) }));
+        return id;
+      },
+      updateExtraPanel: (id, patch) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: (p.extraPanels ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
       addExtraMember: (def) => {
         const id = Math.random().toString(36).slice(2, 8);
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: [...(p.extraMembers ?? []), { ...def, id }] }) : p)) }));
@@ -219,6 +233,8 @@ export const useStore = create<State>()(
       moving: null,
       setMoving: (moving) => set({ moving }),
       tool: 'seleccionar',
+      freeLength: 400,
+      setFreeLength: (freeLength) => set({ freeLength }),
       addHint: null,
       setAddHint: (addHint) => set({ addHint }),
       setTool: (tool) => set({ tool }),
@@ -269,7 +285,14 @@ export const useStore = create<State>()(
 
       saveTemplate: (name) => {
         const p = get().current();
-        set((s) => ({ templates: [...s.templates, { id: `tpl-${Date.now()}`, name, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) } }] }));
+        const norm = (x: string) => x.trim().toLowerCase();
+        set((s) => {
+          const prev = s.templates.find((t) => norm(t.name) === norm(name));
+          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) } };
+          // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
+          if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
+          return { templates: [...s.templates, tpl] };
+        });
       },
       newFromTemplate: (id) => {
         const t = get().templates.find((x) => x.id === id);
@@ -277,6 +300,7 @@ export const useStore = create<State>()(
         const p = newProjectFromTypology(t.typologyId, t.name);
         p.params = structuredClone(t.params);
         p.extraMembers = structuredClone(t.extraMembers ?? []);
+        p.extraPanels = structuredClone(t.extraPanels ?? []);
         p.removed = [...(t.removed ?? [])];
         p.jointOverrides = structuredClone(t.jointOverrides ?? {});
         p.memberColors = { ...(t.memberColors ?? {}) };
@@ -300,7 +324,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 3,
+      version: 4,
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {
@@ -310,6 +334,16 @@ export const useStore = create<State>()(
           // v3: superficies con tipo de alma (cantos y texturas); se conservan precios y perfiles editados
           const fresh = createDefaultCatalog();
           st.catalog = { ...st.catalog, version: 3, surfaces: fresh.surfaces };
+        }
+        if (version < 4 && st.templates) {
+          // v4: diseños con el mismo nombre se sobrescriben → quedarse con el más nuevo de cada nombre
+          const byName = new Map<string, Template>();
+          for (const t of st.templates) {
+            const k = t.name.trim().toLowerCase();
+            const prev = byName.get(k);
+            if (!prev || t.createdAt > prev.createdAt) byName.set(k, t);
+          }
+          st.templates = st.templates.filter((t) => byName.get(t.name.trim().toLowerCase()) === t);
         }
         return st as State;
       },

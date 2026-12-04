@@ -270,16 +270,38 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
   const update = useStore((s) => s.updateExtraMember);
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
   if (!def) return null;
-  const idOf = (k: string) => model.assembly.members.find((x) => x.key === k)?.id ?? '?';
+  const idOf = (k: string) => model.assembly.members.find((x) => x.key === k)?.id ?? model.assembly.panels.find((x) => x.key === k)?.id ?? '?';
+  const libre = def.kind === 'libre';
+  const setFree = useStore.getState().setFreeLength;
   return (
     <Section title="Perfil agregado">
       <div className="small muted" style={{ marginBottom: 6 }}>
-        Une <span className="pid">{idOf(def.a)}</span> con <span className="pid">{idOf(def.b)}</span>. La longitud se calcula sola y sigue a la estructura si cambian las medidas.
+        {libre ? (
+          <>
+            Sale de <span className="pid">{idOf(def.a)}</span> con un largo fijo{def.base === 'tabla' ? ' (parado sobre la tabla)' : ''}. Sigue a la estructura si cambian las medidas.
+          </>
+        ) : (
+          <>
+            Une <span className="pid">{idOf(def.a)}</span> con <span className="pid">{idOf(def.b)}</span>. La longitud se calcula sola y sigue a la estructura si cambian las medidas.
+          </>
+        )}
       </div>
-      <Field label={`Posición sobre ${idOf(def.a)}`} help="Distancia desde el extremo A de la pieza de origen (eje del perfil nuevo).">
+      {libre && (
+        <>
+          <Field label="Largo" help="Largo del perfil libre. Los próximos perfiles libres se crean con este largo.">
+            <NumInput value={def.length ?? 400} onChange={(v) => { const L = Math.max(5, v ?? 400); update(def.id, { length: L }); setFree(L); }} unit="mm" step={10} />
+          </Field>
+          <Field label="Sentido" wide>
+            <button className="btn sm" onClick={() => update(def.id, { sign: (def.sign ?? 1) > 0 ? -1 : 1 })}>
+              Invertir (sale hacia el otro lado)
+            </button>
+          </Field>
+        </>
+      )}
+      <Field label={def.base === 'tabla' ? 'Posición X sobre la tabla' : `Posición sobre ${idOf(def.a)}`} help={def.base === 'tabla' ? 'Distancia desde el borde izquierdo de la tabla al eje del perfil.' : 'Distancia desde el extremo A de la pieza de origen (eje del perfil nuevo).'}>
         <NumInput value={Math.round(def.pos * 10) / 10} onChange={(v) => update(def.id, { pos: v ?? 0 })} unit="mm" step={5} />
       </Field>
-      <Field label="Corrimiento lateral">
+      <Field label={def.base === 'tabla' ? 'Posición Y sobre la tabla' : 'Corrimiento lateral'}>
         <NumInput value={def.offset} onChange={(v) => update(def.id, { offset: v ?? 0 })} unit="mm" step={5} />
       </Field>
       <Field label="Perfil" wide>
@@ -491,7 +513,43 @@ export default function RightPanel({ model }: { model: Model }) {
           {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>Las esquinas de la lengüeta van recortadas. La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
         </Section>
       )}
+      {panel && panel.key.startsWith('tabla-extra-') && <ExtraPanelEditor pkey={panel.key} />}
       {!sel && <Overview model={model} />}
     </aside>
+  );
+}
+
+function ExtraPanelEditor({ pkey }: { pkey: string }) {
+  const project = useProject();
+  const catalog = useStore((s) => s.catalog);
+  const update = useStore((s) => s.updateExtraPanel);
+  const remove = useStore((s) => s.removeMember);
+  const def = (project.extraPanels ?? []).find((d) => `tabla-extra-${d.id}` === pkey);
+  if (!def) return null;
+  return (
+    <Section title="Tabla agregada">
+      <div className="small muted" style={{ marginBottom: 6 }}>
+        Apoya sobre el rectángulo de perfiles horizontales conectados a esa altura. Si cambian los perfiles, la tabla los sigue.
+      </div>
+      <Field label="Espesor">
+        <NumInput value={def.thickness} onChange={(v) => update(def.id, { thickness: Math.max(3, v ?? 18) })} unit="mm" step={1} />
+      </Field>
+      <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
+        <NumInput value={def.overhang} onChange={(v) => update(def.id, { overhang: v ?? 0 })} unit="mm" step={5} />
+      </Field>
+      <Field label="Material" wide>
+        <select className="inp" value={def.materialId ?? ''} onChange={(e) => update(def.id, { materialId: e.target.value || null })}>
+          <option value="">Igual a la tabla principal</option>
+          {catalog.surfaces.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <button className="btn sm" style={{ marginTop: 8 }} onClick={() => ask('¿Eliminar la tabla agregada (y los perfiles parados sobre ella)?').then((ok) => ok && remove(pkey))}>
+        Eliminar tabla
+      </button>
+    </Section>
   );
 }

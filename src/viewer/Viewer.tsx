@@ -11,7 +11,7 @@ import { memberMatrix, profileGeometry } from './profileGeometry';
 import { drilledGeometry } from './csg';
 import { setExportRoot } from '../export/exportRoot';
 import { brushedTexture, panelFaceMaterial, roundedBoardGeometry } from './textures';
-import { findBridgeCandidate, type BridgeCandidate } from '../engine/extraMembers';
+import { findBridgeCandidate, findPanelPostCandidate, supportRect, type BridgeCandidate } from '../engine/extraMembers';
 import { buildAccessories, type AccPrim } from '../engine/accessories';
 import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
@@ -151,11 +151,11 @@ function Board({ min, size, look, textured, technical, selected, clip, seed, lif
   );
 }
 
-function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip }: { pn: Panel; explode: number; technical: boolean; textured: boolean; selected: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void; clip: THREE.Plane[] }) {
+function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip, onMove, onOut }: { pn: Panel; explode: number; technical: boolean; textured: boolean; selected: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void; clip: THREE.Plane[]; onMove?: (e: ThreeEvent<PointerEvent>) => void; onOut?: () => void }) {
   const lift = explode * 350;
   const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
   return (
-    <group name={pn.id}>
+    <group name={pn.id} onPointerMove={onMove} onPointerOut={onOut}>
       <Board radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
       {pn.inset?.strips.map((st, i) => (
         <Board key={i} min={st.min} size={st.size} look={{ ...pn.look, edge: { type: 'visible', species: pn.look.coreSpecies, color: pn.look.coreColor } }} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
@@ -282,6 +282,12 @@ export default function Viewer({ model }: { model: Model }) {
   const tool = useStore((s) => s.tool);
   const addExtra = useStore((s) => s.addExtraMember);
   const [cand, setCand] = useState<(BridgeCandidate & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
+  const [tcand, setTcand] = useState<{ min: [number, number]; max: [number, number]; z: number; fromKey: string } | { error: string; fromKey: string } | null>(null);
+  const freeLength = useStore((s) => s.freeLength);
+  const addPanel = useStore((s) => s.addExtraPanel);
+  useEffect(() => {
+    if (tool !== 'tabla') setTcand(null);
+  }, [tool]);
   const setAddHint = useStore((s) => s.setAddHint);
   const extraSpec: JointSpec = ((project.params.joints as Record<string, JointSpec> | undefined)?.lowerLeg) ?? { method: 'tornillo-axial', bracketType: 'interna', bracketCount: 1 };
   useEffect(() => {
@@ -320,14 +326,21 @@ export default function Viewer({ model }: { model: Model }) {
   };
   useEffect(() => {
     if (tool === 'tornillo') return;
+    if (tool === 'tabla') {
+      if (!tcand) return setAddHint('Nueva tabla: pasá el mouse sobre la cara de arriba de un perfil horizontal. La tabla cubre el rectángulo de perfiles conectados a esa altura.');
+      if ('error' in tcand) return setAddHint(`No se puede: ${tcand.error}.`);
+      return setAddHint(`Nueva tabla de ${Math.round(tcand.max[0] - tcand.min[0])} × ${Math.round(tcand.max[1] - tcand.min[1])} mm apoyada a ${Math.round(tcand.z)} mm de altura · clic para agregar`);
+    }
     if (tool !== 'agregar') return setAddHint(null);
-    if (!cand) return setAddHint('Pasá el mouse sobre una cara lateral de un perfil.');
+    if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla). Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Mantené Shift para forzar un perfil libre.');
     if ('error' in cand) return setAddHint(`No se puede: ${cand.error}.`);
     const g = cand.geometry.member;
-    setAddHint(`Nuevo perfil de ${Math.round(g.length * 10) / 10} mm entre ${model.assembly.members.find((m) => m.key === cand.def.a)?.id} y ${model.assembly.members.find((m) => m.key === cand.targetKey)?.id} · posición ${Math.round(cand.def.pos)} mm · clic para agregar`);
-  }, [tool, cand, model.assembly.members, setAddHint]);
+    const from = model.assembly.members.find((m) => m.key === cand.def.a)?.id ?? model.assembly.panels.find((pn) => pn.key === cand.def.a)?.id;
+    if (cand.def.kind === 'libre') setAddHint(`Nuevo perfil libre de ${Math.round(g.length)} mm desde ${from} · posición ${Math.round(cand.def.pos)} mm · clic para agregar (el largo se cambia después en el panel derecho)`);
+    else setAddHint(`Nuevo perfil de ${Math.round(g.length * 10) / 10} mm entre ${from} y ${model.assembly.members.find((m) => m.key === cand.targetKey)?.id} · posición ${Math.round(cand.def.pos)} mm · clic para agregar (Shift: perfil libre)`);
+  }, [tool, cand, tcand, model.assembly.members, model.assembly.panels, setAddHint]);
   const onMemberMove = (key: string) => (e: ThreeEvent<PointerEvent>) => {
-    if ((tool !== 'agregar' && tool !== 'tornillo') || flags.explode > 0 || !e.face) return;
+    if ((tool !== 'agregar' && tool !== 'tornillo' && tool !== 'tabla') || flags.explode > 0 || !e.face) return;
     e.stopPropagation();
     const P = e.point;
     const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
@@ -338,8 +351,23 @@ export default function Viewer({ model }: { model: Model }) {
       setScand({ ...c, fromKey: key } as typeof scand);
       return;
     }
-    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec);
+    if (tool === 'tabla') {
+      const m = model.assembly.members.find((x) => x.key === key);
+      if (!m || m.axis === 'z' || nrm[2] < 0.7) return setTcand({ error: 'apuntá a la cara de arriba de un perfil horizontal', fromKey: key });
+      const r = supportRect(key, model.assembly.members, catalog);
+      setTcand(r ? { ...r, fromKey: key } : { error: 'sin apoyo', fromKey: key });
+      return;
+    }
+    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, e.nativeEvent.shiftKey, freeLength);
     setCand({ ...c, fromKey: key } as typeof cand);
+  };
+  const onPanelMove = (pn: Panel) => (e: ThreeEvent<PointerEvent>) => {
+    if (tool !== 'agregar' || flags.explode > 0 || !e.face) return;
+    e.stopPropagation();
+    const P = e.point;
+    const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
+    const c = findPanelPostCandidate(pn, [P.x, -P.z, P.y], [nW.x, -nW.z, nW.y], model.assembly.members, catalog, model.assembly.members[0]?.profileId ?? catalog.profiles[0].id, freeLength);
+    setCand({ ...c, fromKey: pn.key } as typeof cand);
   };
   const asm = model.assembly;
   const capColor = String(project.params.capColor ?? '#1c1d20');
@@ -397,7 +425,7 @@ export default function Viewer({ model }: { model: Model }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => clickAllowed() && (tool === 'agregar' ? setCand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
+    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => clickAllowed() && (tool === 'agregar' ? setCand(null) : tool === 'tabla' ? setTcand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
       <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} enablePan={false} />
       <CadControls />
@@ -442,6 +470,14 @@ export default function Viewer({ model }: { model: Model }) {
                 e.stopPropagation();
                 if (!clickAllowed()) return;
                 if (tool === 'tornillo') return placeScrew(m.key);
+                if (tool === 'tabla') {
+                  if (tcand && !('error' in tcand) && tcand.fromKey === m.key) {
+                    const id = addPanel({ a: m.key, thickness: Number(project.params.topThickness ?? 18) || 18, overhang: 0 });
+                    setTcand(null);
+                    select({ kind: 'panel', key: `tabla-extra-${id}` });
+                  }
+                  return;
+                }
                 if (tool === 'agregar') {
                   if (cand && !('error' in cand) && cand.fromKey === m.key) {
                     const id = addExtra(cand.def);
@@ -456,6 +492,7 @@ export default function Viewer({ model }: { model: Model }) {
               onHover={(on) => {
                 setHover(on ? m.key : null);
                 if (!on && tool === 'agregar') setCand((c) => (c && c.fromKey === m.key ? null : c));
+                if (!on && tool === 'tabla') setTcand((c) => (c && c.fromKey === m.key ? null : c));
               }}
             />
           ))}
@@ -464,6 +501,12 @@ export default function Viewer({ model }: { model: Model }) {
             selected={false}
             p={{ id: 'ghost-screw', kind: 'screw', group: 'escuadras-libres', origin: scand.from, u: [(scand.from[0] - scand.to[0]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[1] - scand.to[1]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[2] - scand.to[2]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number]))], length: Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), d: 8, dk: 13, k: 8, head: 'allen' }}
           />
+        )}
+        {tool === 'tabla' && tcand && !('error' in tcand) && (
+          <mesh position={[(tcand.min[0] + tcand.max[0]) / 2, (tcand.min[1] + tcand.max[1]) / 2, tcand.z + 9]} raycast={() => null}>
+            <boxGeometry args={[tcand.max[0] - tcand.min[0], tcand.max[1] - tcand.min[1], 18]} />
+            <meshStandardMaterial color="#2ecc71" transparent opacity={0.45} depthWrite={false} />
+          </mesh>
         )}
         {tool === 'agregar' && cand && !('error' in cand) && (
           <MemberMesh
@@ -499,8 +542,18 @@ export default function Viewer({ model }: { model: Model }) {
                 onSelect={(e) => {
                   e.stopPropagation();
                   if (!clickAllowed()) return;
+                  if (tool === 'agregar') {
+                    if (cand && !('error' in cand) && cand.fromKey === pn.key) {
+                      const id = addExtra(cand.def);
+                      setCand(null);
+                      select({ kind: 'member', key: `extra-${id}` });
+                    }
+                    return;
+                  }
                   select({ kind: 'panel', key: pn.key });
                 }}
+                onMove={onPanelMove(pn)}
+                onOut={() => tool === 'agregar' && setCand((c) => (c && c.fromKey === pn.key ? null : c))}
               />
             ))}
         {flags.explode === 0 && <Accessories prims={accPrims} groups={accGroups} selectedId={selection?.kind === 'accessory' ? selection.key : null} onClick={onAccClick} />}

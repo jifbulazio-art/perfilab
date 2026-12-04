@@ -355,6 +355,7 @@ export interface Project {
   removed: string[];
   /** perfiles agregados a mano, definidos entre dos perfiles existentes */
   extraMembers?: ExtraMember[];
+  extraPanels?: ExtraPanel[];
   /** color individual por pieza (clave → color); tiene prioridad sobre el acabado general */
   memberColors?: Record<string, string>;
   /** tornillos ubicados a mano */
@@ -402,6 +403,7 @@ export interface Template {
   params: Record<string, unknown>;
   createdAt: string;
   extraMembers?: ExtraMember[];
+  extraPanels?: ExtraPanel[];
   removed?: string[];
   jointOverrides?: Record<string, Partial<JointSpec>>;
   memberColors?: Record<string, string>;
@@ -429,6 +431,23 @@ export interface ExtraMember {
   offset: number; // corrimiento sobre el tercer eje respecto del centro de A (mm)
   profileId: string | null; // null = mismo perfil que A
   orientation: 'canto' | 'plano';
+  /** 'puente' (por defecto): va hasta la pieza paralela de enfrente. 'libre': sale de la cara con un largo fijo. */
+  kind?: 'puente' | 'libre';
+  /** sentido de salida desde la cara (sólo 'libre') */
+  sign?: 1 | -1;
+  /** largo (sólo 'libre'), mm */
+  length?: number;
+  /** origen: una pieza (a = clave de pieza) o una tabla (a = clave de tabla; pos/offset = x/y desde su esquina) */
+  base?: 'pieza' | 'tabla';
+}
+
+/** Tabla agregada: apoya sobre el grupo de perfiles horizontales conectados a la pieza `a`. */
+export interface ExtraPanel {
+  id: string;
+  a: string;
+  thickness: number;
+  overhang: number;
+  materialId?: string | null;
 }
 
 /** Tornillo ubicado a mano: atraviesa la pieza A entrando por la cara (dir, sign). */

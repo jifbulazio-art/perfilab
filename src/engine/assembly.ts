@@ -4,7 +4,8 @@ import { getTypology } from '../typologies/registry';
 import { ROLE_ORDER } from '../typologies/rectFrame';
 import { checkInterference, resolveJoints } from './joints';
 import { resolveFreeScrews } from './freeScrews';
-import { applyExtraMembers } from './extraMembers';
+import { applyExtraMembers, resolveExtraPanels, type ExtraCtx } from './extraMembers';
+import type { Panel, PanelLook } from '../domain/types';
 import type { JointSpec } from '../domain/types';
 
 /**
@@ -23,7 +24,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   if (gen.panels.some((pn) => pn.inset) && project.extraMembers?.length) {
     const probe = gen.members.filter((m) => !removed.has(m.key));
     const probeJoints = [...gen.joints];
-    applyExtraMembers(project.extraMembers, probe, probeJoints, catalog, { method: 'tornillo-axial', bracketType: 'ninguna', bracketCount: 0 }, []);
+    applyExtraMembers(project.extraMembers, probe, probeJoints, catalog, { method: 'tornillo-axial', bracketType: 'ninguna', bracketCount: 0 }, [], { panels: gen.panels });
     const zTop = gen.panels[0].min[2] + gen.panels[0].size[2];
     const dividers = probe
       .filter((m) => m.key.startsWith('extra-') && m.axis === 'y' && m.start[2] > gen.panels[0].min[2] - 25 && m.start[2] < zTop + 25)
@@ -35,7 +36,21 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   const raw = gen.members.filter((m) => !removed.has(m.key));
   const genJoints = [...gen.joints];
   const extraSpec: JointSpec = ((project.params.joints as Record<string, JointSpec> | undefined)?.lowerLeg) ?? { method: 'tornillo-axial', bracketType: 'interna', bracketCount: 1 };
-  applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings);
+  // tablas agregadas: se apoyan sobre perfiles (pueden ser agregados); los perfiles parados sobre ellas las necesitan
+  const look: PanelLook = gen.panels[0]?.look ?? { core: 'mdf', coreSpecies: null, coreColor: '#c9b79c', plyThickness: 1.5, face: { type: 'natural', species: null, color: '#c9b79c' }, edge: { type: 'visible', species: null, color: '#c9b79c' } };
+  const defMat = String(project.params.topMaterial ?? gen.panels[0]?.materialId ?? catalog.surfaces[0]?.id ?? '');
+  const extraPanelDefs = project.extraPanels ?? [];
+  const ctx: ExtraCtx = {
+    panels: gen.panels,
+    endCaps: gen.finishing.endCaps,
+    lookupPanel: (key, ms) => {
+      const d = extraPanelDefs.find((x) => `tabla-extra-${x.id}` === key);
+      return d ? resolveExtraPanels([d], ms, catalog, look, defMat, [], gen.panels.length)[0] : undefined;
+    },
+  };
+  applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings, ctx);
+  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length);
+  const panels: Panel[] = [...gen.panels, ...extraPanels];
   raw.sort((a, b) => {
     const r = ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role);
     if (r) return r;
@@ -65,12 +80,22 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   });
   joints.forEach((j, i) => (j.id = `U${String(i + 1).padStart(2, '0')}`));
 
-  const res = resolveJoints(members, joints, gen.panels, catalog, gen.finishing, project.jointOverrides);
+  const res = resolveJoints(members, joints, panels, catalog, gen.finishing, project.jointOverrides);
   const free = resolveFreeScrews(project.freeScrews ?? [], members, catalog);
   res.screws.push(...free.screws);
   res.hardware.push(...free.hardware);
   res.warnings.push(...free.warnings);
   checkInterference(members, res.warnings);
+
+  // perfiles parados sobre una tabla: extremo roscado + tornillo desde la otra cara
+  for (const d of project.extraMembers ?? []) {
+    if (d.kind !== 'libre' || d.base !== 'tabla') continue;
+    const m = byKey.get(`extra-${d.id}`);
+    if (!m) continue;
+    const endIdx = (d.sign ?? 1) > 0 ? 0 : 1;
+    m.machining.push({ kind: 'roscado-extremo', position: endIdx === 0 ? 0 : m.length, face: endIdx === 0 ? 'A' : 'B', axis: m.axis, offset: 0, diameter: 8, depth: 20, thread: 'M8', jointId: '', note: 'fijación a la tabla' });
+    res.notes.push(`${m.id}: se fija a la tabla con un tornillo M8 + arandela desde la otra cara (perforar la tabla Ø9) al orificio central roscado del extremo.`);
+  }
 
   // --------------------------------------------------------------- envolvente
   const min: Vec3 = [Infinity, Infinity, Infinity];
@@ -86,7 +111,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     const b = memberBox(m, p);
     grow(b.min, b.max);
   }
-  for (const pn of gen.panels) grow(pn.min, [pn.min[0] + pn.size[0], pn.min[1] + pn.size[1], pn.min[2] + pn.size[2]]);
+  for (const pn of panels) grow(pn.min, [pn.min[0] + pn.size[0], pn.min[1] + pn.size[1], pn.min[2] + pn.size[2]]);
   if (gen.finishing.levelers) min[2] = 0;
   if (!Number.isFinite(min[0])) {
     min.fill(0);
@@ -100,7 +125,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     typologyId: typ.id,
     members,
     joints,
-    panels: gen.panels,
+    panels,
     hardware: res.hardware,
     screws: res.screws,
     brackets: res.brackets,

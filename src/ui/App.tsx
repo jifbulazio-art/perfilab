@@ -115,10 +115,11 @@ function TopBar({ model }: { model: Model }) {
         className="btn"
         title="Guarda este diseño (medidas, perfiles, agregados) para usarlo como punto de partida de otros proyectos"
         onClick={async () => {
-          const name = await askText('Nombre del diseño (aparece en "Tipología → Mis diseños"):', project.name);
-          if (name) {
+          const name = await askText('Nombre del diseño (aparece en "Tipología → Mis diseños"). Con el mismo nombre se actualiza; con otro nombre se guarda aparte:', project.name);
+          if (name?.trim()) {
+            const exists = useStore.getState().templates.some((t) => t.name.trim().toLowerCase() === name.trim().toLowerCase());
             useStore.getState().saveTemplate(name);
-            toast(`Diseño "${name}" guardado`);
+            toast(exists ? `Diseño "${name.trim()}" actualizado` : `Diseño "${name.trim()}" guardado`);
           }
         }}
       >
@@ -151,8 +152,11 @@ function ViewportTools() {
     <>
     <div className="vp-tools">
       <div className="grp">
-        <button className={`btn ${tool === 'agregar' ? 'on' : ''}`} title="Agregar un perfil entre dos perfiles paralelos (Esc para salir)" onClick={() => setTool(tool === 'agregar' ? 'seleccionar' : 'agregar')}>
+        <button className={`btn ${tool === 'agregar' ? 'on' : ''}`} title="Agregar un perfil desde cualquier cara de un perfil o de la tabla: hasta el perfil paralelo de enfrente o libre con el largo que quieras (Shift fuerza libre · Esc para salir)" onClick={() => setTool(tool === 'agregar' ? 'seleccionar' : 'agregar')}>
           ＋ Perfil
+        </button>
+        <button className={`btn ${tool === 'tabla' ? 'on' : ''}`} title="Agregar una tabla (estante, base) apoyada sobre un rectángulo de perfiles (Esc para salir)" onClick={() => setTool(tool === 'tabla' ? 'seleccionar' : 'tabla')}>
+          ＋ Tabla
         </button>
         <button className={`btn ${tool === 'tornillo' ? 'on' : ''}`} title="Colocar un tornillo: se imanta a los orificios de la pieza de atrás (Esc para salir)" onClick={() => (useStore.getState().setMoving(null), setTool(tool === 'tornillo' ? 'seleccionar' : 'tornillo'))}>
           ＋ Tornillo
@@ -299,9 +303,13 @@ export default function App() {
         });
         return;
       }
-      if (e.key === 'Delete' && sel?.kind === 'member') {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'member') {
         const k = sel.key;
         ask('¿Eliminar la pieza seleccionada?').then((ok) => ok && removeMember(k));
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'panel' && sel.key.startsWith('tabla-extra-')) {
+        const k = sel.key;
+        ask('¿Eliminar la tabla agregada (y los perfiles parados sobre ella)?').then((ok) => ok && removeMember(k));
       }
     };
     window.addEventListener('keydown', h);
