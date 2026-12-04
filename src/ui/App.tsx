@@ -198,7 +198,7 @@ function ViewportTools() {
           ['superior', 'Superior'],
           ['posterior', 'Posterior'],
         ].map(([k, l]) => (
-          <button key={k} className="btn" onClick={() => cam(k)}>
+          <button key={k} className="btn" title="Atajo: Alt o Shift + clic derecho y arrastrar hacia un lado (gira la vista 90° y la alinea)" onClick={() => cam(k)}>
             {l}
           </button>
         ))}
@@ -504,7 +504,7 @@ export default function App() {
                   </span>
                   <span className="chip">Config. {String(project.params.assembly ?? '')}</span>
                   <span className="chip">{model.assembly.members.length} piezas · {model.assembly.joints.length} uniones</span>
-                  <span className="chip">mm · Clic: seleccionar · Ctrl+clic: varias · Doble clic o F: acercar · Supr: eliminar</span>
+                  <span className="chip">mm · Clic: seleccionar · Ctrl+clic: varias · Doble clic o F: acercar · Alt o Shift + arrastrar con clic der.: vistas · Supr: eliminar</span>
                 </div>
               </div>
               {bottomOpen ? (

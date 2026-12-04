@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
+import { useStore } from '../state/store';
 
 // ============================================================================
 // Navegación tipo CAD (todo referido al punto que está bajo el mouse):
@@ -12,6 +13,9 @@ import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
 //    El cursor queda fijo mientras se gira (pointer lock).
 //  - Clic derecho o medio y arrastrar: desplazar "agarrando" el punto bajo el
 //    mouse, que acompaña al cursor exactamente.
+//  - Alt (o Shift) + clic derecho y arrastrar: gesto de vistas. Cada tirón gira
+//    la vista 90° hacia ese lado y la deja alineada (frente, laterales, superior,
+//    inferior, posterior). Se pueden encadenar sin soltar.
 // El objetivo de OrbitControls se mantiene siempre sobre el eje de la vista y
 // a una distancia razonable, para que nada dependa de distancias degeneradas.
 // ============================================================================
@@ -159,14 +163,77 @@ export default function CadControls() {
     };
 
     // ----------------------------------------------------- órbita / desplazar
-    type Drag = { mode: 'orbit' | 'pan'; x: number; y: number; pivot: THREE.Vector3; active: boolean; button: number };
+    type Drag = { mode: 'orbit' | 'pan' | 'gesto'; x: number; y: number; pivot: THREE.Vector3; active: boolean; button: number };
+
+    // ------------------------------------------------ gesto de vistas (Alt/Shift + clic derecho)
+    const AX = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)];
+    const snapAxis = (v: THREE.Vector3) => AX.reduce((b, a) => (a.dot(v) > b.dot(v) ? a : b)).clone();
+    // nombres en el mueble (three: +z = frente, +x = derecha, +y = arriba)
+    const viewName = (eye: THREE.Vector3) => (eye.z > 0.5 ? 'Frente' : eye.z < -0.5 ? 'Posterior' : eye.x > 0.5 ? 'Lateral derecho' : eye.x < -0.5 ? 'Lateral izquierdo' : eye.y > 0.5 ? 'Superior' : 'Inferior');
+    let anim = 0;
+    const flyTo = (pivot: THREE.Vector3, eye: THREE.Vector3, upV: THREE.Vector3) => {
+      const dist = Math.max(50, camera.position.distanceTo(pivot));
+      const q0 = camera.quaternion.clone();
+      const q1 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, new THREE.Vector3(), upV));
+      const t0 = performance.now();
+      cancelAnimationFrame(anim);
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / 220);
+        const e = 1 - (1 - k) ** 3;
+        camera.quaternion.slerpQuaternions(q0, q1, e);
+        const back = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
+        camera.position.copy(pivot).addScaledVector(back, dist);
+        camera.up.copy(upV);
+        camera.updateMatrixWorld();
+        if (controls) {
+          controls.target.copy(pivot);
+          // OrbitControls.update() reorienta con camera.up: sólo al final, con la orientación exacta
+          if (k >= 1) {
+            camera.quaternion.copy(q1);
+            controls.update();
+            camera.quaternion.copy(q1);
+          }
+        }
+        if (k < 1) anim = requestAnimationFrame(step);
+      };
+      anim = requestAnimationFrame(step);
+    };
+    /** Tirón hacia (dx, dy) en pantalla → vista girada 90° hacia ese lado. */
+    const gesture = (dx: number, dy: number, pivot: THREE.Vector3) => {
+      const eye = snapAxis(forward().negate());
+      let upS = snapAxis(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion));
+      if (Math.abs(upS.dot(eye)) > 0.5) upS = Math.abs(eye.y) > 0.5 ? new THREE.Vector3(0, 0, -eye.y) : new THREE.Vector3(0, 1, 0);
+      const right = upS.clone().cross(eye);
+      let nEye: THREE.Vector3;
+      let nUp: THREE.Vector3;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        // izquierda → se ve el lado derecho (como si girara el mueble con la mano)
+        nEye = dx < 0 ? right.clone() : right.clone().negate();
+        nUp = upS.clone();
+      } else {
+        // abajo → se ve de arriba; arriba → de abajo
+        nEye = dy > 0 ? upS.clone() : upS.clone().negate();
+        nUp = dy > 0 ? eye.clone().negate() : eye.clone();
+      }
+      // la cámara siempre con Y arriba (como el resto de la navegación); en las
+      // vistas de arriba/abajo, un desvío mínimo fija qué lado queda abajo en pantalla
+      if (Math.abs(nEye.y) > 0.5) nEye.addScaledVector(nUp, nEye.y > 0 ? -0.002 : 0.002).normalize();
+      nUp = new THREE.Vector3(0, 1, 0);
+      flyTo(pivot, nEye, nUp);
+      useStore.getState().setAddHint(`Vista: ${viewName(nEye)}`);
+      setTimeout(() => useStore.getState().addHint === `Vista: ${viewName(nEye)}` && useStore.getState().setAddHint(null), 1200);
+    };
     let drag: Drag | null = null;
     const up = new THREE.Vector3(0, 1, 0);
 
     const onDown = (e: PointerEvent) => {
       if (!controls || cadBlock.active) return;
       if (e.button === 0) drag = { mode: 'orbit', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: 0 };
-      else if (e.button === 1 || e.button === 2) {
+      else if (e.button === 2 && (e.altKey || e.shiftKey)) {
+        e.preventDefault();
+        const h = hitPoint(e.clientX, e.clientY);
+        drag = { mode: 'gesto', x: e.clientX, y: e.clientY, pivot: h ?? sceneInfo().center, active: false, button: 2 };
+      } else if (e.button === 1 || e.button === 2) {
         e.preventDefault();
         drag = { mode: 'pan', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: e.button };
       }
@@ -194,6 +261,17 @@ export default function CadControls() {
             /* sin pointer lock: igual orbita */
           }
         }
+      }
+      if (drag.mode === 'gesto') {
+        // cada tirón de ~50 px cambia de vista; se puede seguir sin soltar
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (Math.hypot(dx, dy) >= 50) {
+          gesture(dx, dy, drag.pivot);
+          drag.x = e.clientX;
+          drag.y = e.clientY;
+        }
+        return;
       }
       if (drag.mode === 'orbit') {
         const mx = e.movementX || 0;
@@ -238,6 +316,7 @@ export default function CadControls() {
     window.addEventListener('blur', onBlur);
     return () => {
       if (raf) cancelAnimationFrame(raf);
+      cancelAnimationFrame(anim);
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('contextmenu', onContext);
