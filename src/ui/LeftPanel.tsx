@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import { getTypology, TYPOLOGIES } from '../typologies/registry';
-import { getPath, type ParamField } from '../typologies/types';
+import { getPath, type ParamField, type ParamGroup } from '../typologies/types';
 import { ColorField, Field, NumInput, Section, Switch, ask, toast } from './widgets';
 import type { Model } from '../engine/model';
 import { confirmLeave } from './leaveGuard';
@@ -125,6 +125,19 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
   }
 }
 
+/** Diseño aceptado: sólo lo general (terminación, pie de las patas, uniones por defecto). */
+const FROZEN_FIELDS = new Set(['footType', 'levelerHeight', 'footCapHeight']);
+function frozenSchema(schema: ParamGroup[]): ParamGroup[] {
+  const out: ParamGroup[] = [];
+  const feet = schema.flatMap((g) => g.fields.filter((f) => FROZEN_FIELDS.has(f.path)));
+  const aest = schema.find((g) => g.id === 'aesthetic');
+  if (aest) out.push(aest);
+  if (feet.length) out.push({ id: 'pies', title: 'Pie de las patas', fields: feet });
+  const j = schema.find((g) => g.id === 'joints');
+  if (j) out.push({ ...j, title: 'Uniones (por defecto)' });
+  return out;
+}
+
 export default function LeftPanel({ model }: { model: Model }) {
   const project = useProject();
   const templates = useStore((s) => s.templates);
@@ -189,7 +202,28 @@ export default function LeftPanel({ model }: { model: Model }) {
         <div className="small muted" style={{ marginTop: 6 }}>
           {typ.description}
         </div>
-        {project.removed.length > 0 && (
+        {project.frozen ? (
+          <div className="small" style={{ marginTop: 8, padding: '6px 8px', background: '#16262a', border: '1px solid #1f5a52', borderRadius: 4, lineHeight: 1.5 }}>
+            <b style={{ color: '#4cd9b0' }}>Edición pieza por pieza.</b> Cada perfil y cada tabla es independiente: seleccionalo y editalo en el panel derecho (largo, posición, perfil, pata, tabla calada o apoyada…). Las uniones se arman solas donde una pieza toca a otra. Acá queda sólo lo general.
+            <div className="muted" style={{ marginTop: 4 }}>Ctrl+Z vuelve al diseño con medidas generales.</div>
+          </div>
+        ) : (
+          <div style={{ marginTop: 8 }}>
+            <button
+              className="btn primary"
+              style={{ width: '100%' }}
+              title="Las piezas dejan de depender de las medidas generales: cada una se mueve, estira y configura por su cuenta"
+              onClick={() => {
+                useStore.getState().freeze();
+                toast('Listo: ahora cada pieza se edita por su cuenta (Ctrl+Z deshace)');
+              }}
+            >
+              Comenzar a editar pieza por pieza
+            </button>
+            <div className="small muted" style={{ marginTop: 4 }}>Primero armá la base con las medidas de abajo; al comenzar, todas las piezas pasan a ser sueltas y editables.</div>
+          </div>
+        )}
+        {!project.frozen && project.removed.length > 0 && (
           <div className="row" style={{ marginTop: 8, justifyContent: 'space-between', padding: '6px 8px', background: '#2a2416', border: '1px solid #5a4a20', borderRadius: 4 }}>
             <span className="small" style={{ color: '#ffb02e' }}>{project.removed.length} pieza(s) base eliminada(s)</span>
             <button className="btn sm" onClick={restore} title="Vuelve a poner todas las patas, largueros y travesaños base borrados. Para recuperar una sola, usá la lista del panel derecho (sin nada seleccionado).">
@@ -198,8 +232,8 @@ export default function LeftPanel({ model }: { model: Model }) {
           </div>
         )}
       </Section>
-      {typ.schema.map((g) => (
-        <Section key={g.id} title={g.title} defaultOpen={g.id !== 'joints' && g.id !== 'aesthetic'}>
+      {(project.frozen ? frozenSchema(typ.schema) : typ.schema).map((g) => (
+        <Section key={`${g.id}${project.frozen ? '-f' : ''}`} title={g.title} defaultOpen={project.frozen ? g.id === 'aesthetic' || g.id === 'pies' : g.id !== 'joints' && g.id !== 'aesthetic'}>
           {g.fields
             .filter((f) => !f.visible || f.visible(project.params))
             .map((f) => (

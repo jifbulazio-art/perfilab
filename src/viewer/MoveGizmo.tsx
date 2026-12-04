@@ -24,8 +24,10 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
   const catalog = useStore((s) => s.catalog);
   if (!def) return null;
   // ejes de movimiento → campo de la definición
-  let axes: { axis: Axis; field: 'pos' | 'offset' }[] = [];
-  if (def.base === 'tabla') axes = [{ axis: 'x', field: 'pos' }, { axis: 'y', field: 'offset' }];
+  type Field = 'pos' | 'offset' | 'abs';
+  let axes: { axis: Axis; field: Field }[] = [];
+  if (def.kind === 'fijo') axes = (['x', 'y', 'z'] as const).filter((a) => !(a === 'z' && def.to === '@piso')).map((axis) => ({ axis, field: 'abs' as const }));
+  else if (def.base === 'tabla') axes = [{ axis: 'x', field: 'pos' }, { axis: 'y', field: 'offset' }];
   else if (def.kind !== 'extremo') {
     const A = model.assembly.members.find((x) => x.key === def.a);
     if (!A) return null;
@@ -39,7 +41,7 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
   const L = 90;
 
   /** Puntos de imán sobre el eje (coordenada del mueble) con su nombre. */
-  const targets = (axis: Axis, field: 'pos' | 'offset'): { v: number; label: string }[] => {
+  const targets = (axis: Axis, field: Field): { v: number; label: string }[] => {
     const k = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
     const box = (o: Member) => {
       const p = catalog.profiles.find((x) => x.id === o.profileId);
@@ -51,6 +53,19 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     };
     const out: { v: number; label: string }[] = [];
     const others = model.assembly.members.filter((o) => o.key !== m.key);
+    if (field === 'abs') {
+      // pieza suelta: apoyarla contra otra, a ras de sus caras o centrada con ella
+      const mine = box(m)[k];
+      const lo = c[k] - mine[0];
+      const hi = mine[1] - c[k];
+      for (const o of others) {
+        const b = box(o)[k];
+        out.push({ v: b[0] - hi, label: `contra ${o.id}` }, { v: b[1] + lo, label: `contra ${o.id}` });
+        out.push({ v: b[0] + lo, label: `a ras de ${o.id}` }, { v: b[1] - hi, label: `a ras de ${o.id}` });
+        out.push({ v: (b[0] + b[1]) / 2 - (hi - lo) / 2, label: `centrado con ${o.id}` });
+      }
+      return out;
+    }
     if (def.base === 'tabla') {
       const P = model.assembly.panels.find((x) => x.key === def.a);
       if (P) out.push({ v: P.min[k] + P.size[k] / 2, label: `centro de ${P.id}` });
@@ -84,7 +99,7 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     return out;
   };
 
-  const onDown = (axis: Axis, field: 'pos' | 'offset') => (e: ThreeEvent<PointerEvent>) => {
+  const onDown = (axis: Axis, field: Field) => (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     cadBlock.active = true;
@@ -94,8 +109,8 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     u[axis === 'x' ? 0 : axis === 'y' ? 1 : 2] = 1;
     const P0 = toW(c);
     const U = toW(u).normalize();
-    const start = def[field];
     const kk = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+    const start = field === 'abs' ? m.start[kk] : def[field];
     const w0 = c[kk]; // coordenada del centro del perfil al empezar
     const tg = targets(axis, field);
     // tolerancia del imán: ~12 px en pantalla, expresada en mm
@@ -137,7 +152,11 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
         raf = requestAnimationFrame(() => {
           raf = 0;
           if (pending === null) return;
-          useStore.getState().updateExtraMember(def.id, { [field]: pending });
+          if (field === 'abs') {
+            const st = [...m.start] as Vec3;
+            st[kk] = pending;
+            useStore.getState().updateExtraMember(def.id, { start: st, length: m.length });
+          } else useStore.getState().updateExtraMember(def.id, { [field]: pending });
           setSnapAt(snapPt);
           useStore.getState().setAddHint(`Moviendo ${m.id} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label}` : ''}`);
         });

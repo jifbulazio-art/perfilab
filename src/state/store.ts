@@ -5,6 +5,7 @@ import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
 import { buildAssembly } from '../engine/assembly';
+import { freezeProject, memberToFixed } from '../engine/freeze';
 import { getPath, setPath } from '../typologies/types';
 
 export type MainView = 'diseno' | 'planos' | 'catalogo' | 'proyectos';
@@ -74,6 +75,12 @@ interface State {
   setJointOverride: (key: string, spec: Partial<JointSpec> | null) => void;
   removeMember: (key: string) => void;
   addExtraMember: (def: Omit<ExtraMember, 'id'>) => string;
+  /** convierte un perfil agregado anclado en pieza suelta (con su posición actual) */
+  detachExtraMember: (id: string) => void;
+  /** largo propio de una pieza base (los perfiles que salen de ella quedan donde están) */
+  setMemberTrim: (key: string, trim: [number, number]) => void;
+  /** "Comenzar": el diseño base pasa a piezas sueltas */
+  freeze: () => void;
   updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
   addExtraPanel: (def: Omit<ExtraPanel, 'id'>) => string;
   updateExtraPanel: (id: string, patch: Partial<ExtraPanel>) => void;
@@ -244,8 +251,43 @@ export const useStore = create<State>()(
       updateExtraPanel: (id, patch) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: (p.extraPanels ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
       addExtraMember: (def) => {
         const id = Math.random().toString(36).slice(2, 8);
-        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: [...(p.extraMembers ?? []), { ...def, id }] }) : p)) }));
+        let full: ExtraMember = { ...def, id };
+        const cur = get().current();
+        // diseño aceptado: lo que se agrega nace suelto (queda donde se puso, sin anclarse a la pieza de origen)
+        if (cur.frozen && def.kind !== 'fijo') {
+          const m = buildAssembly({ ...cur, extraMembers: [...(cur.extraMembers ?? []), full] }, get().catalog).members.find((x) => x.key === `extra-${id}`);
+          if (m) full = memberToFixed({ ...m, role: m.role, ends: m.ends }, id, def.to === '@piso');
+        }
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: [...(p.extraMembers ?? []), full] }) : p)) }));
         return id;
+      },
+      setMemberTrim: (key, t) => {
+        const cur = get().current();
+        const old = cur.memberTrim?.[key] ?? [0, 0];
+        const all = { ...(cur.memberTrim ?? {}) };
+        const n: [number, number] = [Math.round(t[0] * 10) / 10, Math.round(t[1] * 10) / 10];
+        if (!n[0] && !n[1]) delete all[key];
+        else all[key] = n;
+        // la posición de los agregados se mide desde el extremo A: si ese extremo se corre, se compensa
+        const d0 = n[0] - old[0];
+        const extraMembers = d0 ? (cur.extraMembers ?? []).map((e) => (e.a === key && e.kind !== 'fijo' && e.kind !== 'extremo' && e.base !== 'tabla' ? { ...e, pos: Math.round((e.pos + d0) * 10) / 10 } : e)) : cur.extraMembers;
+        get().updateProject({ memberTrim: all, extraMembers });
+      },
+      detachExtraMember: (id) => {
+        const cur = get().current();
+        const def = (cur.extraMembers ?? []).find((e) => e.id === id);
+        if (!def || def.kind === 'fijo') return;
+        const m = buildAssembly(cur, get().catalog).members.find((x) => x.key === `extra-${id}`);
+        if (!m) return;
+        get().updateExtraMember(id, memberToFixed(m, id, def.to === '@piso'));
+      },
+      freeze: () => {
+        const cur = get().current();
+        const { patch, keyMap } = freezeProject(cur, get().catalog);
+        const fl = get().flags;
+        set({ selection: null, multi: [] });
+        get().updateProject(patch);
+        get().setFlags({ hidden: fl.hidden.map((k) => keyMap.get(k) ?? k) });
       },
       updateExtraMember: (id, patch) =>
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
@@ -374,7 +416,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}) };
+          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -396,6 +438,7 @@ export const useStore = create<State>()(
         p.endCaps = { ...(t.endCaps ?? {}) };
         p.panelGrain = { ...(t.panelGrain ?? {}) };
         p.memberTrim = structuredClone(t.memberTrim ?? {});
+        p.frozen = t.frozen;
         p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
@@ -452,7 +495,7 @@ export const useStore = create<State>()(
         return st as State;
       },
       // los cambios sin guardar NO se escriben: al recargar, cada proyecto vuelve a su último "Guardar"
-      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects.map((p) => (p.saved ? { ...p, panelGrain: undefined, memberTrim: undefined, ...p.saved } : p)), currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
+      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects.map((p) => (p.saved ? { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, ...p.saved } : p)), currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
     },
   ),
 );
@@ -471,11 +514,12 @@ export function snapshotOf(p: Project): ProjectSnapshot {
     endCaps: p.endCaps ?? {},
     ...(p.panelGrain && Object.keys(p.panelGrain).length ? { panelGrain: p.panelGrain } : {}),
     ...(p.memberTrim && Object.keys(p.memberTrim).length ? { memberTrim: p.memberTrim } : {}),
+    ...(p.frozen ? { frozen: true } : {}),
   });
 }
 
 export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
-  return { ...p, panelGrain: undefined, memberTrim: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
+  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
 }
 
 /** ¿Hay cambios sin guardar? */

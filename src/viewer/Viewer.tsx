@@ -7,6 +7,7 @@ import type { Member, Panel, ProfileModel, Vec3 } from '../domain/types';
 import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
+import { memberToFixed } from '../engine/freeze';
 import { sectionExtents } from '../domain/geometry';
 import { memberMatrix, profileGeometry } from './profileGeometry';
 import { boardOutlineEdges, drilledGeometry, notchedBoardGeometry, polygonBoardGeometry } from './csg';
@@ -189,8 +190,47 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
   if (def) {
-    if (def.kind !== 'libre' && def.kind !== 'extremo') return null;
-    return <EndHandle m={m} model={model} sign={def.sign ?? 1} apply={(length, to) => useStore.getState().updateExtraMember(def.id, { length, to })} />;
+    const st = useStore.getState();
+    const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
+    /** nueva geometría con un extremo fijo: sign 1 = cambia el final, -1 = cambia el inicio */
+    const geom = (sign: 1 | -1, length: number) => {
+      const start = [...m.start] as Vec3;
+      if (sign < 0) start[i] = m.start[i] + m.length - length;
+      return { start, length };
+    };
+    // pieza suelta (o anclada, que se suelta al tirar del extremo anclado)
+    const fixedApply = (sign: 1 | -1) => (length: number, to?: string) => {
+      const g = geom(sign, length);
+      if (def.kind === 'fijo') {
+        const keepFloor = def.to === '@piso' && sign > 0;
+        st.updateExtraMember(def.id, { ...g, to: to === '@piso' ? '@piso' : keepFloor ? '@piso' : undefined, ...(to === '@piso' ? { role: 'pata' as const } : {}) });
+      } else {
+        st.updateExtraMember(def.id, { ...memberToFixed({ ...m, start: g.start, length: g.length }, def.id), ...(to === '@piso' ? { to: '@piso', role: 'pata' as const } : {}) });
+      }
+    };
+    if (def.kind === 'fijo')
+      return (
+        <>
+          <EndHandle m={m} model={model} sign={1} apply={fixedApply(1)} />
+          <EndHandle m={m} model={model} sign={-1} apply={fixedApply(-1)} />
+        </>
+      );
+    if (def.kind !== 'libre' && def.kind !== 'extremo')
+      // puente: estirar cualquiera de los dos extremos lo suelta
+      return (
+        <>
+          <EndHandle m={m} model={model} sign={1} apply={fixedApply(1)} />
+          <EndHandle m={m} model={model} sign={-1} apply={fixedApply(-1)} />
+        </>
+      );
+    const sg = def.sign ?? 1;
+    return (
+      <>
+        <EndHandle m={m} model={model} sign={sg} apply={(length, to) => useStore.getState().updateExtraMember(def.id, { length, to })} />
+        {/* el extremo de donde sale: al tirarlo, el perfil se suelta y queda independiente */}
+        <EndHandle m={m} model={model} sign={(-sg) as 1 | -1} apply={fixedApply((-sg) as 1 | -1)} detaches />
+      </>
+    );
   }
   if (m.key.startsWith('extra-')) return null;
   // pieza base: una manija en cada extremo; sólo cambia esta pieza
@@ -198,11 +238,8 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
     // valores del momento en que se empezó a arrastrar (m y project son de ese render)
     const cur = project.memberTrim?.[m.key] ?? [0, 0];
     const next: [number, number] = [...cur];
-    next[end] = Math.round((cur[end] + (length - m.length)) * 10) / 10;
-    const all = { ...(useStore.getState().current().memberTrim ?? {}) };
-    if (!next[0] && !next[1]) delete all[m.key];
-    else all[m.key] = next;
-    useStore.getState().updateProject({ memberTrim: all });
+    next[end] = cur[end] + (length - m.length);
+    useStore.getState().setMemberTrim(m.key, next);
   };
   const orig = m.length - (project.memberTrim?.[m.key]?.[0] ?? 0) - (project.memberTrim?.[m.key]?.[1] ?? 0);
   return (
@@ -218,7 +255,7 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
  * de las piezas que cruza (queda "hasta" esa pieza), al largo original y a 5 mm.
  * sign = 1 → extremo final (el inicio queda fijo); -1 → extremo inicial.
  */
-function EndHandle({ m, model, sign, apply, original }: { m: Member; model: Model; sign: 1 | -1; apply: (length: number, to?: string) => void; original?: number }) {
+function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; model: Model; sign: 1 | -1; apply: (length: number, to?: string) => void; original?: number; detaches?: boolean }) {
   const { camera, gl } = useThree();
   const catalog = useStore((s) => s.catalog);
   const [hot, setHot] = useState(false);
@@ -284,7 +321,7 @@ function EndHandle({ m, model, sign, apply, original }: { m: Member; model: Mode
           raf = 0;
           if (!pending) return;
           apply(pending.length, pending.to);
-          useStore.getState().setAddHint(`Largo ${Math.round(pending.length * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''}${original ? ` · original ${Math.round(original)} mm` : ''}`);
+          useStore.getState().setAddHint(`Largo ${Math.round(pending.length * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''}${original ? ` · original ${Math.round(original)} mm` : ''}${detaches ? ' · el perfil se suelta y queda como pieza independiente' : ''}`);
         });
     };
     const up = () => {

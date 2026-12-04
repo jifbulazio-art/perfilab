@@ -13,6 +13,8 @@ import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
 import { borePositions } from '../engine/joints';
 import { buildAssembly } from '../engine/assembly';
+import { isRectOutline } from '../engine/extraMembers';
+import { sectionExtents } from '../domain/geometry';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   const g = buildSection(p);
@@ -47,12 +49,7 @@ function BaseLength({ m }: { m: Member }) {
   const trim = project.memberTrim?.[m.key] ?? [0, 0];
   const orig = m.length - trim[0] - trim[1];
   const ends = END_NAMES[m.axis];
-  const setTrim = (t: [number, number]) => {
-    const all = { ...(project.memberTrim ?? {}) };
-    if (!t[0] && !t[1]) delete all[m.key];
-    else all[m.key] = [Math.round(t[0] * 10) / 10, Math.round(t[1] * 10) / 10];
-    useStore.getState().updateProject({ memberTrim: all });
-  };
+  const setTrim = (t: [number, number]) => useStore.getState().setMemberTrim(m.key, t);
   return (
     <>
       <Field label="Largo" help="Sólo esta pieza: el resto del mueble no se mueve. Si un extremo deja de tocar la pieza a la que iba unido, esa unión se quita y el extremo queda libre (con tapa). También podés tirar de las bolitas naranjas de los extremos.">
@@ -401,6 +398,7 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
   const update = useStore((s) => s.updateExtraMember);
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
   if (!def) return null;
+  if (def.kind === 'fijo') return <FixedEditor m={m} def={def} />;
   const idOf = (k: string) => model.assembly.members.find((x) => x.key === k)?.id ?? model.assembly.panels.find((x) => x.key === k)?.id ?? '?';
   const libre = def.kind === 'libre' || def.kind === 'extremo';
   const setFree = useStore.getState().setFreeLength;
@@ -481,6 +479,107 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
         <select className="inp" value={def.orientation} onChange={(e) => update(def.id, { orientation: e.target.value as 'canto' | 'plano' })}>
           <option value="canto">Ancho sobre el eje de la pieza de origen</option>
           <option value="plano">Ancho sobre el eje transversal</option>
+        </select>
+      </Field>
+      <div className="row" style={{ marginTop: 8, gap: 6, alignItems: 'center' }}>
+        <button className="btn sm" title="Queda donde está, pero ya no depende de la pieza de la que sale: se mueve y estira sola, y se une donde toque" onClick={() => (useStore.getState().detachExtraMember(def.id), toast('Ahora es una pieza suelta'))}>
+          Soltar (pieza independiente)
+        </button>
+      </div>
+      <div className="small muted" style={{ marginTop: 4 }}>Ahora sigue a {idOf(def.a)}: si esa pieza se mueve o se estira, ésta se mueve con ella.</div>
+    </Section>
+  );
+}
+
+const AX_NAMES: Record<'x' | 'y' | 'z', string> = { x: 'izquierda → derecha', y: 'adelante → atrás', z: 'abajo → arriba' };
+const ROLE_NAMES: Record<string, string> = { pata: 'Pata', 'larguero-superior': 'Larguero superior', 'travesano-superior': 'Travesaño superior', 'larguero-inferior': 'Larguero inferior', 'travesano-inferior': 'Travesaño inferior', refuerzo: 'Refuerzo / otro' };
+
+/** Pieza suelta: todo lo suyo se edita acá (no depende de ninguna otra). */
+function FixedEditor({ m, def }: { m: Member; def: import('../domain/types').ExtraMember }) {
+  const catalog = useStore((s) => s.catalog);
+  const update = useStore((s) => s.updateExtraMember);
+  const [side, setSide] = useState<'1' | '0' | 'ambos'>('1');
+  const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
+  const ends = END_NAMES[m.axis];
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const setLength = (v: number) => {
+    const d = v - m.length;
+    const st = [...m.start] as [number, number, number];
+    if (side === '0') st[i] -= d;
+    else if (side === 'ambos') st[i] -= d / 2;
+    update(def.id, { start: st, length: v, ...(side !== '1' && def.to === '@piso' ? { to: undefined } : {}) });
+  };
+  const others = (['x', 'y', 'z'] as const).filter((a) => a !== m.axis);
+  return (
+    <Section title="Pieza suelta">
+      <div className="small muted" style={{ marginBottom: 6 }}>No depende de ninguna otra pieza: se une sola donde toca a otra. Movela con M (flechas) o estirala tirando de las bolitas de los extremos.</div>
+      <Field label="Nombre" wide>
+        <input className="inp" value={def.label ?? m.label} onChange={(e) => update(def.id, { label: e.target.value })} />
+      </Field>
+      <Field label="Tipo" help="Define qué uniones lleva por defecto y cómo se calcula (las patas llevan el pie elegido en el panel izquierdo).">
+        <select className="inp" value={def.role ?? 'refuerzo'} onChange={(e) => update(def.id, { role: e.target.value as Member['role'] })}>
+          {Object.entries(ROLE_NAMES).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {m.axis === 'z' && (
+        <Field label="Llega al piso" help="Como pata: baja hasta el piso, lleva el pie (nivelador o tapón) y sigue si cambiás el pie. El extremo de arriba queda donde está.">
+          <Switch on={def.to === '@piso'} onChange={(on) => update(def.id, { to: on ? '@piso' : undefined, ...(on ? { role: 'pata' as const } : { start: [...m.start] as [number, number, number], length: m.length }) })} />
+        </Field>
+      )}
+      <Field label="Largo">
+        <NumInput value={r1(m.length)} unit="mm" step={10} min={5} onChange={(v) => v != null && v >= 5 && setLength(v)} />
+      </Field>
+      <Field label="Se mueve" help="Qué extremo cambia al escribir el largo.">
+        <select className="inp" value={side} onChange={(e) => setSide(e.target.value as typeof side)}>
+          <option value="1">extremo {ends[1]}</option>
+          <option value="0">extremo {ends[0]}</option>
+          <option value="ambos">los dos (queda centrada)</option>
+        </select>
+      </Field>
+      <div className="row" style={{ gap: 6, margin: '4px 0' }}>
+        <button className="btn sm" title="Hacé clic después en la pieza hasta la que tiene que llegar: el extremo que mira hacia ella se estira hasta su cara" onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'hasta' })}>
+          Estirar hasta…
+        </button>
+      </div>
+      <div className="small muted" style={{ margin: '6px 0 2px' }}>
+        Posición (eje del perfil en el extremo {ends[0]}) · va de {AX_NAMES[m.axis]}
+      </div>
+      {(['x', 'y', 'z'] as const).map((a, k) => (
+        <Field key={a} label={a.toUpperCase()}>
+          <NumInput
+            value={r1(m.start[k])}
+            unit="mm"
+            step={5}
+            onChange={(v) => {
+              if (v == null) return;
+              const st = [...m.start] as [number, number, number];
+              st[k] = v;
+              // mover a mano una pata que llega al piso en altura: deja de seguir al piso
+              update(def.id, { start: st, length: m.length, ...(k === 2 && def.to === '@piso' ? { to: undefined } : {}) });
+            }}
+          />
+        </Field>
+      ))}
+      <Field label="Perfil" wide>
+        <select className="inp" value={def.profileId ?? ''} onChange={(e) => update(def.id, { profileId: e.target.value })}>
+          {catalog.profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nominal} · {p.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Ancho del perfil" wide help="Para perfiles rectangulares (40×80, etc.): en qué dirección queda el lado ancho.">
+        <select className="inp" value={m.widthAxis} onChange={(e) => update(def.id, { widthAxis: e.target.value as 'x' | 'y' | 'z' })}>
+          {others.map((a) => (
+            <option key={a} value={a}>
+              {AX_NAMES[a]}
+            </option>
+          ))}
         </select>
       </Field>
     </Section>
@@ -628,16 +727,17 @@ function Overview({ model }: { model: Model }) {
         </Section>
       ))}
       {model.assembly.panels.length > 0 && (
-        <Section title={`Superficie (${model.assembly.panels.length})`}>
+        <Section title={`Tablas (${model.assembly.panels.length})`}>
           {model.assembly.panels.map((pn) => (
             <div key={pn.key} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
               <a href="#" onClick={(e) => (e.preventDefault(), select({ kind: 'panel', key: pn.key }))} style={{ color: 'inherit', textDecoration: 'none' }}>
-                <span className="pid">{pn.id}</span> {pn.label}
+                <span className="pid">{pn.id}</span> {pn.label} <span className="muted mono">{Math.round(pn.size[0])}×{Math.round(pn.size[1])}</span>
               </a>
+              <Switch on={!hidden.has(pn.key)} onChange={(on) => setFlags({ hidden: on ? flags.hidden.filter((k) => k !== pn.key) : [...flags.hidden, pn.key] })} />
             </div>
           ))}
           <div className="row small" style={{ justifyContent: 'space-between', marginTop: 4 }}>
-            <span className="muted">Mostrar tabla</span>
+            <span className="muted">Mostrar todas las tablas</span>
             <Switch on={flags.showTop} onChange={(on) => setFlags({ showTop: on })} />
           </div>
         </Section>
@@ -757,18 +857,37 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
   return (
     <Section title="Tabla agregada">
       <div className="small muted" style={{ marginBottom: 6 }}>
-        {def.outline
+        {def.outline && isRectOutline(def.outline)
+          ? 'Tabla rectangular apoyada: medidas y posición propias (no sigue a los perfiles).'
+          : def.outline
           ? `Forma libre de ${def.outline.length} esquinas, apoyada sobre los perfiles. Para cambiar la forma, eliminala y marcala de nuevo (herramienta Tabla → Por puntos).`
           : def.bounds?.length
             ? `Limitada por ${def.bounds.map((k) => model.assembly.members.find((m) => m.key === k)?.id ?? '(eliminado)').join(', ')}. Si esos perfiles cambian, la tabla los sigue. Donde no hay perfil queda abierta hasta el final de los perfiles.`
             : 'Apoya sobre el rectángulo de perfiles horizontales conectados a esa altura. Si cambian los perfiles, la tabla los sigue.'}
       </div>
-      {!def.outline && <Field label="Montaje" wide>
-        <select className="inp" value={def.mount ?? 'apoyada'} onChange={(e) => update(def.id, { mount: e.target.value as 'apoyada' | 'calada' })}>
+      {(!def.outline || isRectOutline(def.outline)) && <Field label="Montaje" wide>
+        <select
+          className="inp"
+          value={def.outline ? 'apoyada' : def.mount ?? 'apoyada'}
+          onChange={(e) => {
+            const mount = e.target.value as 'apoyada' | 'calada';
+            if (mount === 'calada' && def.outline) {
+              // rectángulo → calada: los perfiles que corren por sus bordes pasan a ser sus límites
+              const b = boundsAround(def.outline, def.z, model, catalog);
+              if (!b.length) return toast('No hay perfiles a esa altura alrededor de la tabla para calarla.');
+              const xs = def.outline.map((q) => q[0]);
+              const ys = def.outline.map((q) => q[1]);
+              update(def.id, { mount: 'calada', outline: undefined, bounds: b, a: b[0], hint: [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2] });
+              return;
+            }
+            update(def.id, { mount });
+          }}
+        >
           <option value="apoyada">Apoyada sobre los perfiles</option>
           <option value="calada">Calada en las ranuras</option>
         </select>
       </Field>}
+      {def.outline && isRectOutline(def.outline) && <RectFields def={def} />}
       <Field label="Espesor">
         <NumInput value={def.thickness} onChange={(v) => update(def.id, { thickness: Math.max(3, v ?? 18) })} unit="mm" step={1} />
       </Field>
@@ -790,6 +909,63 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       </button>
     </Section>
   );
+}
+
+/** Tabla rectangular suelta: posición y medidas. */
+function RectFields({ def }: { def: import('../domain/types').ExtraPanel }) {
+  const o = def.outline!;
+  const x0 = Math.min(...o.map((q) => q[0]));
+  const x1 = Math.max(...o.map((q) => q[0]));
+  const y0 = Math.min(...o.map((q) => q[1]));
+  const y1 = Math.max(...o.map((q) => q[1]));
+  const set = (a: number, b: number, c: number, d: number) =>
+    useStore.getState().updateExtraPanel(def.id, { outline: [[a, c], [b, c], [b, d], [a, d]] });
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  return (
+    <>
+      <Field label="Ancho (X)">
+        <NumInput value={r1(x1 - x0)} unit="mm" step={10} min={20} onChange={(v) => v && v >= 20 && set(x0, x0 + v, y0, y1)} />
+      </Field>
+      <Field label="Profundidad (Y)">
+        <NumInput value={r1(y1 - y0)} unit="mm" step={10} min={20} onChange={(v) => v && v >= 20 && set(x0, x1, y0, y0 + v)} />
+      </Field>
+      <Field label="Desde X (izq.)">
+        <NumInput value={r1(x0)} unit="mm" step={5} onChange={(v) => v != null && set(v, v + x1 - x0, y0, y1)} />
+      </Field>
+      <Field label="Desde Y (frente)">
+        <NumInput value={r1(y0)} unit="mm" step={5} onChange={(v) => v != null && set(x0, x1, v, v + y1 - y0)} />
+      </Field>
+      {def.z != null && (
+        <Field label="Altura (cara de abajo)">
+          <NumInput value={r1(def.z)} unit="mm" step={5} onChange={(v) => v != null && useStore.getState().updateExtraPanel(def.id, { z: v, a: '' })} />
+        </Field>
+      )}
+    </>
+  );
+}
+
+/** Perfiles horizontales a la altura de la tabla que corren por los bordes del rectángulo. */
+function boundsAround(o: [number, number][], z: number | undefined, model: Model, catalog: ReturnType<typeof useStore.getState>['catalog']): string[] {
+  const x0 = Math.min(...o.map((q) => q[0]));
+  const x1 = Math.max(...o.map((q) => q[0]));
+  const y0 = Math.min(...o.map((q) => q[1]));
+  const y1 = Math.max(...o.map((q) => q[1]));
+  const out: string[] = [];
+  for (const m of model.assembly.members) {
+    if (m.axis === 'z') continue;
+    const p = catalog.profiles.find((x) => x.id === m.profileId);
+    if (!p) continue;
+    const e = sectionExtents(m, p);
+    if (z != null && Math.abs(m.start[2] + e.z / 2 - z) > 45) continue;
+    const i = m.axis === 'x' ? 0 : 1;
+    const o2 = 1 - i;
+    const [lo, hi] = i === 0 ? [x0, x1] : [y0, y1];
+    const edges = o2 === 0 ? [x0, x1] : [y0, y1];
+    const along = Math.min(hi, m.start[i] + m.length) - Math.max(lo, m.start[i]);
+    if (along < (hi - lo) * 0.5) continue;
+    if (edges.some((ed) => Math.abs(m.start[o2] - ed) <= (o2 === 0 ? e.x : e.y))) out.push(m.key);
+  }
+  return out;
 }
 
 /** Tapas terminales a gusto en los extremos visibles. */

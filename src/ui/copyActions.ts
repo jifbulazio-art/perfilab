@@ -32,6 +32,19 @@ function copyOne(model: Model, srcKey: string, dstKey: string, what: 'largo' | '
   const project = st.current();
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === dst.key);
   const done: string[] = [];
+  if (pick.what === 'hasta' && def?.kind === 'fijo') {
+    // pieza suelta: el extremo que mira hacia esa pieza llega hasta su cara (queda fijo, no la sigue)
+    const i = dst.axis === 'x' ? 0 : dst.axis === 'y' ? 1 : 2;
+    const fwd = reachLength(dst.axis, dst.start[i], 1, src.key, members, st.catalog);
+    const back = fwd == null ? reachLength(dst.axis, dst.start[i] + dst.length, -1, src.key, members, st.catalog) : null;
+    st.select({ kind: 'member', key: dst.key });
+    if (fwd == null && back == null) return (toast(`${src.id} no está en la dirección de ${dst.id}.`), false);
+    const start = [...dst.start] as typeof dst.start;
+    if (fwd == null) start[i] = dst.start[i] + dst.length - back!;
+    st.updateExtraMember(def.id, { start, length: fwd ?? back!, to: undefined });
+    toast(`${dst.id} llega hasta ${src.id}: ${Math.round((fwd ?? back!) * 10) / 10} mm`);
+    return true;
+  }
   if (pick.what === 'hasta') {
     if (!def || (def.kind !== 'libre' && def.kind !== 'extremo')) return false;
     const i = dst.axis === 'x' ? 0 : dst.axis === 'y' ? 1 : 2;
@@ -46,13 +59,14 @@ function copyOne(model: Model, srcKey: string, dstKey: string, what: 'largo' | '
   }
   if (def) {
     const patch: Record<string, unknown> = {};
-    const legLike = src.role === 'pata' && dst.axis === 'z' && (def.kind === 'libre' || def.kind === 'extremo') && (def.sign ?? 1) < 0;
+    const legLike = src.role === 'pata' && dst.axis === 'z' && (def.kind === 'fijo' || ((def.kind === 'libre' || def.kind === 'extremo') && (def.sign ?? 1) < 0));
     if (legLike && def.to !== '@piso') {
       // copiar de una pata a un perfil que baja → queda como pata: hasta el piso y sigue a la altura
-      Object.assign(patch, { to: '@piso' });
+      Object.assign(patch, { to: '@piso', ...(def.kind === 'fijo' ? { role: 'pata' } : {}) });
       done.push('pata hasta el piso');
     } else if (!legLike && Math.abs(src.length - dst.length) > 0.05) {
-      if (def.kind === 'libre' || def.kind === 'extremo') Object.assign(patch, { length: src.length, to: undefined });
+      if (def.kind === 'fijo') Object.assign(patch, { start: [...dst.start], length: src.length, to: undefined });
+      else if (def.kind === 'libre' || def.kind === 'extremo') Object.assign(patch, { length: src.length, to: undefined });
       else {
         const A = members.find((x) => x.key === def.a);
         const i = def.dir === 'x' ? 0 : def.dir === 'y' ? 1 : 2;
@@ -68,13 +82,8 @@ function copyOne(model: Model, srcKey: string, dstKey: string, what: 'largo' | '
     if (Object.keys(patch).length) st.updateExtraMember(def.id, patch);
   } else if (Math.abs(src.length - dst.length) > 0.05) {
     // pieza base: sólo cambia ella (se mueve su extremo final)
-    const p2 = st.current();
-    const t = p2.memberTrim?.[dst.key] ?? [0, 0];
-    const all = { ...(p2.memberTrim ?? {}) };
-    const n: [number, number] = [t[0], Math.round((t[1] + src.length - dst.length) * 10) / 10];
-    if (!n[0] && !n[1]) delete all[dst.key];
-    else all[dst.key] = n;
-    st.updateProject({ memberTrim: all });
+    const t = st.current().memberTrim?.[dst.key] ?? [0, 0];
+    st.setMemberTrim(dst.key, [t[0], t[1] + src.length - dst.length]);
     done.push(`largo ${Math.round(src.length * 10) / 10} mm`);
   }
   if (pick.what === 'todo') {

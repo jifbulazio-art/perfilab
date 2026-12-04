@@ -108,6 +108,43 @@ export interface ExtraCtx {
   endCaps?: boolean;
   /** resuelve tablas agregadas a pedido (para perfiles parados sobre ellas) */
   lookupPanel?: (key: string, members: RawMember[]) => Panel | undefined;
+  /** nivel del piso (abajo de las patas) y el pie que llevan, para las patas sueltas */
+  floor?: { z: number; end: RawMember['ends'][0] };
+}
+
+/** Contorno rectangular alineado a los ejes (tabla común guardada como contorno). */
+export function isRectOutline(pts: [number, number][]) {
+  if (pts.length !== 4) return false;
+  const xs = new Set(pts.map((p) => Math.round(p[0] * 10)));
+  const ys = new Set(pts.map((p) => Math.round(p[1] * 10)));
+  return xs.size === 2 && ys.size === 2;
+}
+
+/** Pieza suelta: posición propia, no depende de otra pieza. */
+export function resolveFixed(def: ExtraMember, members: RawMember[], cat: Catalog, label: string, ctx: ExtraCtx = {}): BridgeGeometry | { error: string } {
+  const p = cat.profiles.find((x) => x.id === def.profileId) ?? cat.profiles[0];
+  if (!p || !def.start) return { error: 'pieza sin posición' };
+  const axis = def.dir;
+  const start = [...def.start] as Vec3;
+  let length = Math.max(5, def.length ?? DEFAULT_FREE_LENGTH);
+  // los extremos que estaban "a tope" quedan libres hasta que vuelvan a tocar algo
+  const loose = { kind: 'libre' as const, cap: !!ctx.endCaps, covered: false };
+  const ends = (def.ends ?? [loose, loose]).map((e) => (e.kind === 'tope' || e.kind === 'oculto' ? { ...loose } : { ...e })) as RawMember['ends'];
+  let role = def.role ?? 'refuerzo';
+  if (def.to === FLOOR && axis === 'z') {
+    // pata: baja hasta el piso (y lleva el pie de las patas); el extremo de arriba queda donde está
+    const fz = ctx.floor?.z ?? floorZ(members);
+    const top = start[2] + length;
+    if (top - fz > 5) {
+      start[2] = fz;
+      length = top - fz;
+      if (ctx.floor) ends[0] = { ...ctx.floor.end };
+      role = 'pata';
+    }
+  }
+  const widthAxis = def.widthAxis && def.widthAxis !== axis ? def.widthAxis : axis === 'x' ? 'y' : 'x';
+  const member: RawMember = { key: `extra-${def.id}`, role, label: def.label ?? label, profileId: p.id, axis, start, length, widthAxis, optional: true, group: def.group ?? 'Agregados', ends };
+  return { member, joints: [], posMin: 0, posMax: 0, length };
 }
 
 export const DEFAULT_FREE_LENGTH = 400;
@@ -218,7 +255,7 @@ export const FLOOR = '@piso';
 
 /** Nivel de apoyo de las patas del mueble (abajo de su perfil). */
 export function floorZ(members: RawMember[]): number {
-  const legs = members.filter((m) => m.role === 'pata' && m.axis === 'z' && !m.key.startsWith('extra-'));
+  const legs = members.filter((m) => m.role === 'pata' && m.axis === 'z');
   return legs.length ? Math.min(...legs.map((m) => m.start[2])) : 0;
 }
 
@@ -266,6 +303,7 @@ function applyReach(def: ExtraMember, g: BridgeGeometry, members: RawMember[], c
 }
 
 export function resolveExtra(def: ExtraMember, members: RawMember[], cat: Catalog, spec: JointSpec, label: string, ctx: ExtraCtx = {}) {
+  if (def.kind === 'fijo') return resolveFixed(def, members, cat, label, ctx);
   if (def.kind === 'extremo') {
     const g = resolveEndCap(def, members, cat, spec, label, ctx);
     return 'error' in g ? g : applyReach(def, g, members, cat, spec, def.sign ?? 1);
@@ -556,7 +594,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     out.push({
       id: `T${String(firstIndex + out.length + 1).padStart(2, '0')}`,
       key: `tabla-extra-${d.id}`,
-      label: `Tabla agregada ${i + 1} ${mat?.name ?? ''} ${T} mm, forma libre de ${pts.length} lados${notches.length ? ` (${notches.length} recortes para perfiles)` : ''}`.replace(/\s+/g, ' ').trim(),
+      label: `${d.name ?? `Tabla agregada ${i + 1}`} ${mat?.name ?? ''} ${T} mm${isRectOutline(pts) ? '' : `, forma libre de ${pts.length} lados`}${notches.length ? ` (${notches.length} recortes para perfiles)` : ''}`.replace(/\s+/g, ' ').trim(),
       materialId,
       min: [bx[0], by[0], z0],
       size: [bx[1] - bx[0], by[1] - by[0], T],
@@ -633,7 +671,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       out.push({
         id,
         key,
-        label: `Tabla agregada ${i + 1} calada ${mat?.name ?? ''} ${T} mm${open.length ? ` (abierta: ${open.join(', ')})` : ''}`.replace(/\s+/g, ' ').trim(),
+        label: `${d.name ?? `Tabla agregada ${i + 1}`} calada ${mat?.name ?? ''} ${T} mm${open.length ? ` (abierta: ${open.join(', ')})` : ''}`.replace(/\s+/g, ' ').trim(),
         materialId,
         min: body.min,
         size: body.size,
@@ -672,7 +710,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       notches: notches.length ? notches : undefined,
       id,
       key,
-      label: `Tabla agregada ${i + 1} ${mat?.name ?? ''} ${T} mm${notches.length ? ` (${notches.length} recortes para perfiles)` : ''}`.replace(/\s+/g, ' ').trim(),
+      label: `${d.name ?? `Tabla agregada ${i + 1}`} ${mat?.name ?? ''} ${T} mm${notches.length ? ` (${notches.length} recortes para perfiles)` : ''}`.replace(/\s+/g, ' ').trim(),
       materialId,
       min: [bx[0], by[0], z0],
       size: [bx[1] - bx[0], by[1] - by[0], T],

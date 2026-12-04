@@ -387,6 +387,8 @@ export interface Project {
   panelGrain?: Record<string, 'x' | 'y'>;
   /** piezas base estiradas/acortadas una por una: key → [mm en el extremo 0, mm en el extremo 1] (+ alarga) */
   memberTrim?: Record<string, [number, number]>;
+  /** diseño base aceptado: todas las piezas son sueltas y el panel izquierdo ya no las genera */
+  frozen?: boolean;
   /** última versión guardada a mano (Guardar); lo demás es el borrador en curso */
   saved?: ProjectSnapshot;
   /** diseño base de una tipología (se abre siempre limpio; Guardar crea un diseño propio) */
@@ -439,6 +441,8 @@ export interface Template {
   panelGrain?: Record<string, 'x' | 'y'>;
   /** piezas base estiradas/acortadas una por una: key → [mm en el extremo 0, mm en el extremo 1] (+ alarga) */
   memberTrim?: Record<string, [number, number]>;
+  /** diseño base aceptado: todas las piezas son sueltas y el panel izquierdo ya no las genera */
+  frozen?: boolean;
   removed?: string[];
   jointOverrides?: Record<string, Partial<JointSpec>>;
   memberColors?: Record<string, string>;
@@ -466,8 +470,18 @@ export interface ExtraMember {
   offset: number; // corrimiento sobre el tercer eje respecto del centro de A (mm)
   profileId: string | null; // null = mismo perfil que A
   orientation: 'canto' | 'plano';
-  /** 'puente' (por defecto): va hasta la pieza paralela de enfrente. 'libre': sale de la cara con un largo fijo. */
-  kind?: 'puente' | 'libre' | 'extremo';
+  /** 'puente' (por defecto): va hasta la pieza paralela de enfrente. 'libre': sale de la cara con un largo fijo.
+   *  'fijo': pieza suelta con posición propia (start, dir, length): no depende de ninguna otra; sus uniones salen de lo que toca. */
+  kind?: 'puente' | 'libre' | 'extremo' | 'fijo';
+  /** 'fijo': centro de la sección en el extremo A */
+  start?: Vec3;
+  /** 'fijo': eje sobre el que va el ancho del perfil */
+  widthAxis?: Axis;
+  role?: MemberRole;
+  label?: string;
+  group?: string;
+  /** 'fijo': extremos guardados (pie de pata, tapas); los que tocan otra pieza pasan a "a tope" solos */
+  ends?: [MemberEnd, MemberEnd];
   /** 'extremo': extremo de la pieza A contra el que se apoya el perfil nuevo (0 = A, 1 = B) */
   end?: 0 | 1;
   /** sentido de salida desde la cara (sólo 'libre') */
@@ -495,11 +509,15 @@ export interface ProjectSnapshot {
   panelGrain?: Record<string, 'x' | 'y'>;
   /** piezas base estiradas/acortadas una por una: key → [mm en el extremo 0, mm en el extremo 1] (+ alarga) */
   memberTrim?: Record<string, [number, number]>;
+  /** diseño base aceptado: todas las piezas son sueltas y el panel izquierdo ya no las genera */
+  frozen?: boolean;
 }
 
 /** Tabla agregada: apoya sobre el grupo de perfiles horizontales conectados a la pieza `a`. */
 export interface ExtraPanel {
   id: string;
+  /** nombre en listas y planos (si no, "Tabla agregada N") */
+  name?: string;
   a: string;
   thickness: number;
   overhang: number;

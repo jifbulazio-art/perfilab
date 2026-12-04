@@ -420,12 +420,13 @@ export default function App() {
         if (st.moveMode) return st.setMoveMode(false);
         if (sel?.kind === 'member' && sel.key.startsWith('extra-')) {
           const def = st.current().extraMembers?.find((x) => `extra-${x.id}` === sel.key);
-          if (def?.kind === 'extremo') return toast('Este perfil cierra el extremo de otro: se mueve con esa pieza.');
+          // cierra el extremo de otro: para moverlo se suelta y queda independiente
+          if (def?.kind === 'extremo') st.detachExtraMember(def.id);
           st.setTool('seleccionar');
           st.setMoveMode(true);
           toast('Arrastrá las flechas para mover · M o Esc para terminar');
-        } else if (sel?.kind === 'member') toast('Es una pieza del diseño base: se mueve cambiando las medidas a la izquierda.');
-        else toast('Seleccioná un perfil agregado para moverlo.');
+        } else if (sel?.kind === 'member') toast('Es una pieza del diseño base: se mueve con las medidas de la izquierda. Con "Comenzar a editar pieza por pieza" (panel izquierdo) todas pasan a moverse solas.');
+        else toast('Seleccioná un perfil para moverlo.');
         return;
       }
       if (e.key === 'Escape' && useStore.getState().moveMode) {

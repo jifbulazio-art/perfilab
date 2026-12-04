@@ -1,4 +1,4 @@
-import type { Assembly, Catalog, Joint, Member, Project, Vec3 } from '../domain/types';
+import type { Assembly, Catalog, Joint, Member, Project, Vec3, Warning } from '../domain/types';
 import { axisIndex, memberBox } from '../domain/geometry';
 import { getTypology } from '../typologies/registry';
 import { ROLE_ORDER } from '../typologies/rectFrame';
@@ -7,6 +7,7 @@ import { resolveFreeScrews } from './freeScrews';
 import { glassSupports } from './glass';
 import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
+import { contactJoints } from './contacts';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx } from './extraMembers';
 import type { Panel, PanelLook } from '../domain/types';
 import type { JointSpec } from '../domain/types';
@@ -23,8 +24,15 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   }
   const removed = new Set(project.removed);
   let gen = typ.generate(project.params, catalog, { removed });
+  // piso y pie de las patas (para patas sueltas que llegan al piso)
+  const leg0 = gen.members.filter((m) => m.role === 'pata' && m.axis === 'z').sort((a, b) => a.start[2] - b.start[2])[0];
+  const floor = leg0 ? { z: leg0.start[2], end: { ...leg0.ends[0] } } : undefined;
+  const genLook = gen.panels[0]?.look;
+  const genMat = gen.panels[0]?.materialId;
+  // diseño aceptado: la tipología ya no genera piezas; sólo aporta la terminación general
+  if (project.frozen) gen = { ...gen, members: [], joints: [], panels: [], warnings: [], notes: [] };
   // perfiles agregados que van de larguero a larguero a la altura del bastidor: dividen la tabla calada
-  if (gen.panels.some((pn) => pn.inset) && project.extraMembers?.length) {
+  if (!project.frozen && gen.panels.some((pn) => pn.inset) && project.extraMembers?.length) {
     const probe = gen.members.filter((m) => !removed.has(m.key));
     const probeJoints = [...gen.joints];
     applyExtraMembers(project.extraMembers, probe, probeJoints, catalog, { method: 'tornillo-axial', bracketType: 'ninguna', bracketCount: 0 }, [], { panels: gen.panels });
@@ -56,18 +64,32 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   const genJoints = [...gen.joints];
   const extraSpec: JointSpec = ((project.params.joints as Record<string, JointSpec> | undefined)?.lowerLeg) ?? { method: 'tornillo-axial', bracketType: 'interna', bracketCount: 1 };
   // tablas agregadas: se apoyan sobre perfiles (pueden ser agregados); los perfiles parados sobre ellas las necesitan
-  const look: PanelLook = gen.panels[0]?.look ?? { core: 'mdf', coreSpecies: null, coreColor: '#c9b79c', plyThickness: 1.5, face: { type: 'natural', species: null, color: '#c9b79c' }, edge: { type: 'visible', species: null, color: '#c9b79c' } };
-  const defMat = String(project.params.topMaterial ?? gen.panels[0]?.materialId ?? catalog.surfaces[0]?.id ?? '');
+  const look: PanelLook = genLook ?? { core: 'mdf', coreSpecies: null, coreColor: '#c9b79c', plyThickness: 1.5, face: { type: 'natural', species: null, color: '#c9b79c' }, edge: { type: 'visible', species: null, color: '#c9b79c' } };
+  const defMat = String(project.params.topMaterial ?? genMat ?? catalog.surfaces[0]?.id ?? '');
   const extraPanelDefs = project.extraPanels ?? [];
   const ctx: ExtraCtx = {
     panels: gen.panels,
     endCaps: gen.finishing.endCaps,
+    floor,
     lookupPanel: (key, ms) => {
       const d = extraPanelDefs.find((x) => `tabla-extra-${x.id}` === key);
       return d ? resolveExtraPanels(extraPanelDefs.slice(0, extraPanelDefs.indexOf(d) + 1), ms, catalog, look, defMat, [], gen.panels.length, undefined, gen.panels).find((x) => x.key === key) : undefined;
     },
   };
   applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings, ctx);
+  // piezas sueltas: se unen donde tocan (y lo que llega a ellas también)
+  const fixed = new Set((project.extraMembers ?? []).filter((d) => d.kind === 'fijo').map((d) => `extra-${d.id}`));
+  if (fixed.size) {
+    const js = (project.params.joints ?? {}) as Record<string, JointSpec | undefined>;
+    const top = (r: string) => r === 'larguero-superior' || r === 'travesano-superior';
+    const classify = (a: { role: string }, b: { role: string }): { spec: JointSpec; group: string } => {
+      if ((a.role === 'pata' && top(b.role)) || (b.role === 'pata' && top(a.role))) return { spec: js.legRail ?? extraSpec, group: 'pata-larguero' };
+      if (b.role === 'travesano-superior' && a.role === 'larguero-superior') return { spec: js.crossRail ?? extraSpec, group: 'travesano-larguero' };
+      if (a.role === 'pata' || b.role === 'pata') return { spec: js.lowerLeg ?? extraSpec, group: 'refuerzo-pata' };
+      return { spec: extraSpec, group: 'agregado' };
+    };
+    contactJoints(raw, genJoints, catalog, classify, (m, o) => fixed.has(m.key) || fixed.has(o.key));
+  }
   const extraHw: { itemId: string; qty: number; jointId: null; reason: string }[] = [];
   const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels);
   // cualquier perfil que entre en una tabla la recorta (o la divide si la atraviesa)
@@ -124,7 +146,9 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     if (m && (idx === 0 || idx === 1) && m.ends[idx].kind === 'libre') m.ends[idx] = { ...m.ends[idx], cap: on };
   }
 
+  const blocked = blockedAccess(members, joints, catalog, project.jointOverrides);
   const res = resolveJoints(members, joints, panels, catalog, gen.finishing, project.jointOverrides);
+  res.warnings.push(...blocked);
   const free = resolveFreeScrews(project.freeScrews ?? [], members, catalog);
   res.screws.push(...free.screws);
   res.hardware.push(...extraHw);
@@ -226,4 +250,45 @@ export function applyMemberTrim(gen: Gen, trim: Project['memberTrim'], catalog: 
     return false;
   });
   return { ...gen, members, joints, warnings };
+}
+
+/**
+ * Dos piezas que llegan a caras opuestas de la misma pieza, en el mismo lugar:
+ * el tornillo axial de cada una tendría que entrar por donde está la otra, así
+ * que no se puede poner. Esas uniones pasan a sólo escuadras (salvo que se haya
+ * elegido el método a mano) y se avisa.
+ */
+export function blockedAccess(members: Member[], joints: Joint[], catalog: Catalog, overrides: Project['jointOverrides']): Warning[] {
+  const warnings: Warning[] = [];
+  const byKey = new Map(members.map((m) => [m.key, m]));
+  const foot = (j: Joint) => {
+    const b = byKey.get(j.b)!;
+    const p = catalog.profiles.find((x) => x.id === b.profileId);
+    const e = p ? sectionExtents(b, p) : { x: 40, y: 40, z: 40 };
+    const d = j.direction.findIndex((v) => Math.abs(v) > 0.5);
+    return { d, s: Math.sign(j.direction[d]), r: [0, 1, 2].map((k) => (k === d ? [0, 0] : [j.point[k] - e[(['x', 'y', 'z'] as const)[k]] / 2, j.point[k] + e[(['x', 'y', 'z'] as const)[k]] / 2])) };
+  };
+  const hit = new Set<Joint>();
+  for (let i = 0; i < joints.length; i++)
+    for (let k = i + 1; k < joints.length; k++) {
+      const p = joints[i];
+      const q = joints[k];
+      if (p.a !== q.a || !byKey.get(p.b) || !byKey.get(q.b)) continue;
+      const fp = foot(p);
+      const fq = foot(q);
+      if (fp.d !== fq.d || fp.s !== -fq.s) continue;
+      const overlap = [0, 1, 2].every((c) => c === fp.d || Math.min(fp.r[c][1], fq.r[c][1]) - Math.max(fp.r[c][0], fq.r[c][0]) > 1);
+      if (!overlap) continue;
+      hit.add(p);
+      hit.add(q);
+    }
+  const changed: string[] = [];
+  for (const j of hit) {
+    if (overrides[j.key]?.method || j.spec.method !== 'tornillo-axial') continue;
+    j.spec = { ...j.spec, method: 'solo-escuadras', bracketType: j.spec.bracketType === 'ninguna' ? 'interna' : j.spec.bracketType, bracketCount: Math.max(1, j.spec.bracketCount) };
+    changed.push(j.id);
+  }
+  if (changed.length)
+    warnings.push({ severity: 'info', code: 'acceso-bloqueado', message: `${changed.join(', ')}: llegan piezas a las dos caras opuestas de la misma pieza, así que no hay por dónde meter el tornillo axial. Se unen sólo con escuadras.`, refs: changed });
+  return warnings;
 }
