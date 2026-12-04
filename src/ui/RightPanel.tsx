@@ -31,6 +31,32 @@ function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
 const endKind: Record<string, string> = { libre: 'Visible', tope: 'A tope', nivelador: 'Nivelador', tapon: 'Tapón-pie', oculto: 'Oculto' };
 const faceTxt = (f: string) => f.replace('+', '+').toUpperCase();
 
+/**
+ * Largo de una pieza del diseño base: cambiarlo cambia la medida general que la
+ * define (ancho, profundidad o altura), y todo el mueble se acomoda.
+ */
+function BaseLength({ m }: { m: Member }) {
+  const project = useProject();
+  const param = m.axis === 'x' ? 'width' : m.axis === 'y' ? 'depth' : 'height';
+  const name = { width: 'Ancho', depth: 'Profundidad', height: 'Altura total' }[param];
+  const cur = Number(project.params[param]);
+  if (!Number.isFinite(cur)) return null;
+  return (
+    <Field label="Largo" help={`Cambia el ${name} del mueble en la misma cantidad: todas las piezas en esa dirección se ajustan juntas.`}>
+      <NumInput
+        value={Math.round(m.length * 10) / 10}
+        unit="mm"
+        step={10}
+        min={Math.max(1, m.length - (cur - { width: 200, depth: 150, height: 150 }[param]))}
+        onChange={(v) => {
+          if (v == null || !(v > 0)) return;
+          useStore.getState().setParam(param, Math.round((cur + (v - m.length)) * 10) / 10);
+        }}
+      />
+    </Field>
+  );
+}
+
 function MemberInspector({ m, model }: { m: Member; model: Model }) {
   const catalog = useStore((s) => s.catalog);
   const removeMember = useStore((s) => s.removeMember);
@@ -115,6 +141,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
             Eliminar pieza
           </button>
         </div>
+        {!m.key.startsWith('extra-') && <BaseLength m={m} />}
         {!m.key.startsWith('extra-') && (
           <div className="small muted" style={{ marginTop: 6 }}>
             Pieza base: su perfil y posición salen de los parámetros del panel izquierdo. Si la eliminás, se recupera desde la lista (panel derecho sin selección) o con "Recuperar todas".

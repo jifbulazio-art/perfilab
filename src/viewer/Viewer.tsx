@@ -536,7 +536,7 @@ export default function Viewer({ model }: { model: Model }) {
       if ('error' in tcand) return setAddHint(`No se puede: ${tcand.error}.`);
       return setAddHint(`Nueva tabla ${tcand.def.mount} de ${Math.round(tcand.panel.size[0])} × ${Math.round(tcand.panel.size[1])} mm · clic para agregar · Shift+clic: elegir los perfiles límite`);
     }
-    if (tool !== 'agregar') return setAddHint(null);
+    if (tool !== 'agregar') return;
     if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla). Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Shift: forzar libre. Sobre la cara cortada (extremo): el nuevo sale perpendicular hacia el lado que apuntes.');
     if ('error' in cand) return setAddHint(`No se puede: ${cand.error}.`);
     const g = cand.geometry.member;
@@ -545,6 +545,10 @@ export default function Viewer({ model }: { model: Model }) {
     else if (cand.def.kind === 'libre') setAddHint(`Nuevo perfil libre de ${Math.round(g.length)} mm desde ${from} · posición ${Math.round(cand.def.pos)} mm · clic para agregar (el largo se cambia después en el panel derecho)`);
     else setAddHint(`Nuevo perfil de ${Math.round(g.length * 10) / 10} mm entre ${from} y ${model.assembly.members.find((m) => m.key === cand.targetKey)?.id} · posición ${Math.round(cand.def.pos)} mm · clic para agregar (Shift: perfil libre)`);
   }, [tool, cand, tcand, tpick, pickPanel, tablaMode, model.assembly.members, model.assembly.panels, setAddHint]);
+  // al cambiar de herramienta se limpia el cartel (los arrastres ponen el suyo)
+  useEffect(() => {
+    if (tool === 'seleccionar') setAddHint(null);
+  }, [tool, setAddHint]);
   const onMemberMove = (key: string) => (e: ThreeEvent<PointerEvent>) => {
     if ((tool !== 'agregar' && tool !== 'tornillo' && tool !== 'tabla') || flags.explode > 0 || !e.face) return;
     e.stopPropagation();
