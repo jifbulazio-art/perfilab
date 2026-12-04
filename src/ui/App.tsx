@@ -7,6 +7,7 @@ import BottomPanel from './BottomPanel';
 import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
 import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
+import ErrorBoundary from './ErrorBoundary';
 import { AskDialog, PromptDialog, Splitter, Toast, ask, askText, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
@@ -253,9 +254,21 @@ function ViewportTools() {
         <b>Agregar tabla</b> · {hint} <span className="muted">· Esc para salir</span>
       </div>
     )}
+    {tool === 'seleccionar' && !copyPick && hint && (
+      <div className="add-hint">{hint}</div>
+    )}
     {copyPick && (
       <div className="add-hint">
-        <b>Copiar {copyPick.what === 'largo' ? 'largo' : 'diseño'}</b> · hacé clic en la pieza de la que querés copiar <span className="muted">· Esc cancela</span>
+        {copyPick.what === 'hasta' ? (
+          <>
+            <b>Estirar hasta</b> · hacé clic en la pieza contra la que tiene que llegar
+          </>
+        ) : (
+          <>
+            <b>Copiar {copyPick.what === 'largo' ? 'largo' : 'diseño'}</b> · hacé clic en la pieza de la que querés copiar
+          </>
+        )}{' '}
+        <span className="muted">· Esc cancela</span>
       </div>
     )}
     </>
@@ -374,7 +387,9 @@ export default function App() {
               <div className="viewport">
                 {typ.generate ? (
                   <Suspense fallback={<div className="empty">Cargando visor 3D…</div>}>
-                    <Viewer model={model} />
+                    <ErrorBoundary area="la vista 3D">
+                      <Viewer model={model} />
+                    </ErrorBoundary>
                   </Suspense>
                 ) : (
                   <div className="empty">La tipología "{typ.name}" está pendiente de implementación.</div>

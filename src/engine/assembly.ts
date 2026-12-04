@@ -28,7 +28,16 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     applyExtraMembers(project.extraMembers, probe, probeJoints, catalog, { method: 'tornillo-axial', bracketType: 'ninguna', bracketCount: 0 }, [], { panels: gen.panels });
     const zTop = gen.panels[0].min[2] + gen.panels[0].size[2];
     const dividers = probe
-      .filter((m) => m.key.startsWith('extra-') && m.axis === 'y' && m.start[2] > gen.panels[0].min[2] - 25 && m.start[2] < zTop + 25)
+      // sólo los que de verdad cruzan la tabla: dentro del ancho y de larguero a larguero
+      .filter((m) => {
+        if (!m.key.startsWith('extra-') || m.axis !== 'y' || m.start[2] < gen.panels[0].min[2] - 25 || m.start[2] > zTop + 25) return false;
+        const xs = gen.panels.map((pn) => [pn.min[0] - 30, pn.min[0] + pn.size[0] + 30]);
+        const ys = gen.panels.map((pn) => [pn.min[1], pn.min[1] + pn.size[1]]);
+        const inX = Math.min(...xs.map((r) => r[0])) < m.start[0] && m.start[0] < Math.max(...xs.map((r) => r[1]));
+        const y0 = Math.min(...ys.map((r) => r[0]));
+        const y1 = Math.max(...ys.map((r) => r[1]));
+        return inX && m.start[1] <= y0 + 1 && m.start[1] + m.length >= y1 - 1;
+      })
       .map((m) => m.start[0]);
     if (dividers.length) gen = typ.generate(project.params, catalog, { removed, dividers });
   }

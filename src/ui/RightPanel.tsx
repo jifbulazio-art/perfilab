@@ -306,7 +306,7 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
           onChange={(v) => {
             const L = Math.max(5, v ?? 400);
             if (libre) {
-              update(def.id, { length: L });
+              update(def.id, { length: L, to: undefined });
               setFree(L);
               return;
             }
@@ -320,8 +320,16 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
         />
       </Field>
       {libre && (
-        <div className="row" style={{ gap: 6, marginBottom: 6 }}>
-          <button className="btn sm" onClick={() => update(def.id, { sign: (def.sign ?? 1) > 0 ? -1 : 1 })}>
+        <div className="row" style={{ gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+          <button className="btn sm" title="Hacé clic después en la pieza contra la que tiene que llegar: el largo se ajusta solo y la sigue si cambian las medidas. También podés arrastrar la bolita naranja del extremo en el 3D." onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'hasta' })}>
+            Estirar hasta…
+          </button>
+          {def.to && (
+            <button className="btn sm" title="Deja de seguir a esa pieza y queda con el largo actual" onClick={() => update(def.id, { to: undefined, length: m.length })}>
+              Soltar de {idOf(def.to)}
+            </button>
+          )}
+          <button className="btn sm" onClick={() => update(def.id, { sign: (def.sign ?? 1) > 0 ? -1 : 1, to: undefined })}>
             Invertir sentido
           </button>
           {def.b && (

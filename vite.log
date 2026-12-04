@@ -1,7 +1,77 @@
 
-  VITE v8.4.0  ready in 183 ms
+  VITE v8.4.0  ready in 226 ms
 
   ➜  Local:   http://localhost:5173/
   ➜  Network: http://192.0.2.2:5173/  eth0
-1:52:08 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
-1:52:32 AM [vite] (client) hmr update /src/ui/App.tsx
+11:52:26 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+11:52:49 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+11:53:30 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+11:54:14 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+11:54:46 AM [vite] (client) page reload src/main.tsx
+11:54:46 AM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/LeftPanel.tsx, /src/ui/RightPanel.tsx, /src/ui/DrawingsView.tsx, /src/ui/tabs/BomTab.tsx, /src/ui/tabs/PartsTab.tsx, /src/ui/tabs/BarsTab.tsx, /src/ui/tabs/BudgetTab.tsx, /src/ui/tabs/CompareTab.tsx, /src/ui/tabs/StructureTab.tsx
+11:54:50 AM [vite] (client) hmr update /src/ui/App.tsx
+11:55:35 AM [vite] (client) page reload src/engine/assembly.ts
+11:55:35 AM [vite] (client) hmr update /src/viewer/Viewer.tsx
+11:55:52 AM [vite] (client) page reload src/engine/extraMembers.ts
+11:56:13 AM [vite] (client) page reload src/engine/extraMembers.ts
+11:56:21 AM [vite] (client) hmr update /src/viewer/Viewer.tsx
+11:56:43 AM [vite] (client) hmr update /src/viewer/Viewer.tsx
+11:56:43 AM [vite] (client) hmr update /src/viewer/Viewer.tsx
+11:57:10 AM [vite] (client) hmr update /src/viewer/CadControls.tsx
+11:57:10 AM [vite] (client) hmr update /src/viewer/Viewer.tsx
+11:57:18 AM [vite] (client) hmr update /src/viewer/Viewer.tsx
+11:57:35 AM [vite] (client) hmr update /src/viewer/Viewer.tsx
+11:57:35 AM [vite] (client) page reload src/state/store.ts
+11:57:35 AM [vite] (client) hmr update /src/ui/RightPanel.tsx
+11:57:35 AM [vite] (client) hmr update /src/ui/App.tsx
+11:57:53 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:00 AM [vite] (client) [console.warn] THREE.WebGLRenderer: Texture marked for update but no image data found.
+11:58:45 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+11:59:21 AM [vite] (client) hmr update /src/viewer/CadControls.tsx
+11:59:22 AM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+12:01:28 PM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+12:02:11 PM [vite] (client) hmr update /src/viewer/Viewer.tsx
+12:02:13 PM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+12:03:08 PM [vite] (client) hmr update /src/viewer/Viewer.tsx
+12:03:14 PM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+12:03:44 PM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.
+12:04:29 PM [vite] (client) [console.warn] THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.

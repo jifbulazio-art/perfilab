@@ -110,3 +110,36 @@ it('perfil que cierra el extremo cortado de otro (esquina)', () => {
   expect(S2.ends[0].kind).toBe('tope');
   expect(m.assembly.screws.some((s) => s.jointKey === 'j-extra-e-a')).toBe(true);
 });
+
+it('estirar hasta una pieza: el largo sigue a la pieza y lleva unión', () => {
+  const p = newProjectFromTypology('escritorio');
+  // desde la pata trasera derecha, hacia adelante, hasta el larguero inferior delantero
+  p.params = { ...p.params, lower: { ...(p.params.lower as object), front: true, rear: true } };
+  p.extraMembers = [{ id: 'r', a: 'larguero-inf-T', b: '', dir: 'y', pos: 300, offset: 0, profileId: null, orientation: 'canto', kind: 'libre', sign: -1, length: 100, to: 'larguero-inf-F' }];
+  const m = buildModel(p, cat);
+  const r = m.assembly.members.find((x) => x.key === 'extra-r')!;
+  expect(r.length).toBeCloseTo(700 - 2 * 40, 6);
+  expect(m.assembly.joints.filter((j) => j.b === 'extra-r')).toHaveLength(2);
+});
+
+it('tabla calada en un vano: se limita a los perfiles que la rodean', () => {
+  const p = newProjectFromTypology('escritorio');
+  p.params = { ...p.params, topEnabled: false, lower: { ...(p.params.lower as object), front: true, rear: true, sides: true } };
+  // travesaño agregado en el medio del marco inferior
+  p.extraMembers = [{ id: 'm', a: 'larguero-inf-F', b: 'larguero-inf-T', dir: 'y', pos: 700, offset: 0, profileId: null, orientation: 'canto' }];
+  p.extraPanels = [{ id: 'k', a: 'larguero-inf-F', thickness: 18, overhang: 0, mount: 'calada', side: 1, at: 300 }];
+  const m = buildModel(p, cat);
+  const k = m.assembly.panels.find((x) => x.key === 'tabla-extra-k')!;
+  expect(k).toBeTruthy();
+  expect(k.min[0]).toBeCloseTo(40 + 0.5, 6);
+  expect(k.min[0] + k.size[0]).toBeCloseTo(m.assembly.members.find((x) => x.key === 'extra-m')!.start[0] - 20 - 0.5, 6);
+});
+
+it('tabla apoyada a media altura: recortes para las patas', () => {
+  const p = newProjectFromTypology('escritorio');
+  p.params = { ...p.params, lower: { ...(p.params.lower as object), front: true, rear: true, sides: true } };
+  p.extraPanels = [{ id: 'b', a: 'larguero-inf-F', thickness: 18, overhang: 0 }];
+  const m = buildModel(p, cat);
+  const b = m.assembly.panels.find((x) => x.key === 'tabla-extra-b')!;
+  expect(b.notches?.length).toBe(4);
+});

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useStore } from './store';
 import { buildModel, type Model } from '../engine/model';
 
@@ -7,7 +7,19 @@ export function useModel(): Model {
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId) ?? s.projects[0]);
   const catalog = useStore((s) => s.catalog);
   const inventory = useStore((s) => s.inventory);
-  return useMemo(() => buildModel(project, catalog, inventory), [project, catalog, inventory]);
+  const last = useRef<Model | null>(null);
+  return useMemo(() => {
+    try {
+      const m = buildModel(project, catalog, inventory);
+      last.current = m;
+      return m;
+    } catch (e) {
+      // un cálculo que falla no debe tumbar la app: se muestra el último modelo válido + aviso
+      console.error('PerfiLab: error al calcular el modelo', e);
+      if (!last.current) throw e;
+      return { ...last.current, warnings: [{ severity: 'error', code: 'calculo-fallido', message: `El último cambio no se pudo calcular (${(e as Error).message}). Se muestra el estado anterior: deshacé el cambio (Ctrl+Z).`, refs: [] }, ...last.current.warnings] };
+    }
+  }, [project, catalog, inventory]);
 }
 
 export function useProject() {

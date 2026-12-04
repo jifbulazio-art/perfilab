@@ -7,16 +7,17 @@ import type { Member, Panel, ProfileModel, Vec3 } from '../domain/types';
 import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
+import { sectionExtents } from '../domain/geometry';
 import { memberMatrix, profileGeometry } from './profileGeometry';
-import { drilledGeometry } from './csg';
+import { drilledGeometry, notchedBoardGeometry } from './csg';
 import { setExportRoot } from '../export/exportRoot';
 import { brushedTexture, panelFaceMaterial, roundedBoardGeometry } from './textures';
 import { applyCopy } from '../ui/copyActions';
-import { findBridgeCandidate, findPanelPostCandidate, supportRect, type BridgeCandidate } from '../engine/extraMembers';
+import { bayRect, findBridgeCandidate, findPanelPostCandidate, supportRect, type BridgeCandidate } from '../engine/extraMembers';
 import { buildAccessories, type AccPrim } from '../engine/accessories';
 import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
-import CadControls, { clickAllowed } from './CadControls';
+import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { JointSpec } from '../domain/types';
 import { markOf } from '../engine/cutlist';
@@ -123,9 +124,15 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   );
 }
 
-function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0 }: { min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number }) {
+function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches }: { min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches'] }) {
   const pos: Vec3 = [min[0] + size[0] / 2, min[1] + size[1] / 2, min[2] + size[2] / 2 + lift];
-  const geo = useMemo(() => roundedBoardGeometry(size[0], size[1], size[2], radius), [size, radius]);
+  const nkey = JSON.stringify(notches ?? []);
+  const geo = useMemo(() => {
+    const g = roundedBoardGeometry(size[0], size[1], size[2], radius);
+    const loc = (notches ?? []).map((n) => ({ c: [(n.min[0] + n.max[0]) / 2 - pos[0], (n.min[1] + n.max[1]) / 2 - pos[1]] as [number, number], s: [n.max[0] - n.min[0], n.max[1] - n.min[1]] as [number, number] }));
+    return notchedBoardGeometry(g, loc, size[2]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size, radius, nkey, min]);
   const edges = useMemo(() => new THREE.EdgesGeometry(geo, 30), [geo]);
   const mats = useMemo(() => {
     if (technical) return null;
@@ -157,11 +164,99 @@ function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip,
   const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
   return (
     <group name={pn.id} onPointerMove={onMove} onPointerOut={onOut}>
-      <Board radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
+      <Board notches={pn.notches} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
       {pn.inset?.strips.map((st, i) => (
         <Board key={i} min={st.min} size={st.size} look={{ ...pn.look, edge: { type: 'visible', species: pn.look.coreSpecies, color: pn.look.coreColor } }} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
       ))}
     </group>
+  );
+}
+
+/**
+ * Manija para estirar un perfil libre con el mouse: se mueve sobre el eje del
+ * perfil, con imán a las caras de las piezas que cruza (queda "hasta" esa pieza)
+ * y a una grilla de 5 mm.
+ */
+function StretchHandle({ m, model }: { m: Member; model: Model }) {
+  const { camera, gl } = useThree();
+  const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
+  const catalog = useStore((s) => s.catalog);
+  const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
+  const [hot, setHot] = useState(false);
+  if (!def || (def.kind !== 'libre' && def.kind !== 'extremo')) return null;
+  const sign = def.sign ?? 1;
+  const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
+  const base = sign > 0 ? m.start[i] : m.start[i] + m.length;
+  const tip: Vec3 = [...m.start];
+  tip[i] = sign > 0 ? m.start[i] + m.length : m.start[i];
+  const dirV: Vec3 = [0, 0, 0];
+  dirV[i] = sign;
+  const toW = (v: Vec3) => new THREE.Vector3(v[0], v[2], -v[1]);
+  const onDown = (e: ThreeEvent<PointerEvent>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    cadBlock.active = true;
+    const el = gl.domElement;
+    const ray = new THREE.Raycaster();
+    const P0 = toW(tip);
+    const U = toW(dirV).normalize();
+    // caras de otras piezas sobre el eje (para el imán)
+    const faces: { at: number; key: string }[] = [];
+    for (const o of model.assembly.members) {
+      if (o.key === m.key) continue;
+      const po = catalog.profiles.find((x) => x.id === o.profileId)!;
+      const ext = sectionExtents(o, po);
+      const lo = (ax: 0 | 1 | 2) => (o.axis === ['x', 'y', 'z'][ax] ? o.start[ax] : o.start[ax] - ext[(['x', 'y', 'z'] as const)[ax]] / 2);
+      const hi = (ax: 0 | 1 | 2) => (o.axis === ['x', 'y', 'z'][ax] ? o.start[ax] + o.length : o.start[ax] + ext[(['x', 'y', 'z'] as const)[ax]] / 2);
+      // la línea del perfil tiene que pasar por la sección de la otra pieza
+      const others = ([0, 1, 2] as const).filter((k) => k !== i);
+      if (!others.every((k) => m.start[k] > lo(k) - 1 && m.start[k] < hi(k) + 1)) continue;
+      const f = sign > 0 ? lo(i as 0 | 1 | 2) : hi(i as 0 | 1 | 2);
+      const L = (f - base) * sign;
+      if (L > 5) faces.push({ at: L, key: o.key });
+    }
+    let raf = 0;
+    let pending: { length: number; to?: string } | null = null;
+    const move = (ev: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
+      // punto del eje más cercano al rayo del mouse
+      const w0 = P0.clone().sub(ray.ray.origin);
+      const b = U.dot(ray.ray.direction);
+      const d = U.dot(w0);
+      const e2 = ray.ray.direction.dot(w0);
+      const den = 1 - b * b;
+      if (den < 1e-6) return;
+      const t = (b * e2 - d) / den;
+      let L = Math.max(10, m.length + t);
+      const near = faces.filter((f) => Math.abs(f.at - L) < 20).sort((a, c) => Math.abs(a.at - L) - Math.abs(c.at - L))[0];
+      if (near) pending = { length: near.at, to: near.key };
+      else pending = { length: (L = Math.round(L / 5) * 5) };
+      if (!raf)
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          if (pending) useStore.getState().updateExtraMember(def.id, { length: pending.length, to: pending.to });
+          useStore.getState().setAddHint(pending?.to ? `Hasta ${model.assembly.members.find((x) => x.key === pending!.to)?.id} (${Math.round(pending.length)} mm)` : `Largo ${Math.round(pending?.length ?? 0)} mm`);
+        });
+    };
+    const up = () => {
+      cadBlock.active = false;
+      dragGuard.until = performance.now() + 150;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      setTimeout(() => useStore.getState().setAddHint(null), 1200);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const pr = catalog.profiles.find((x) => x.id === m.profileId)!;
+  const rr = Math.max(pr.width, pr.height) * 0.32;
+  const c: Vec3 = [tip[0] + dirV[0] * (rr + 2), tip[1] + dirV[1] * (rr + 2), tip[2] + dirV[2] * (rr + 2)];
+  return (
+    <mesh position={c} onPointerDown={onDown} onPointerOver={(e) => (e.stopPropagation(), setHot(true), (gl.domElement.style.cursor = 'grab'))} onPointerOut={() => (setHot(false), (gl.domElement.style.cursor = ''))} renderOrder={5}>
+      <sphereGeometry args={[rr, 20, 14]} />
+      <meshBasicMaterial color={hot ? '#ffd166' : '#ffb02e'} transparent opacity={0.9} depthTest={false} />
+    </mesh>
   );
 }
 
@@ -283,7 +378,7 @@ export default function Viewer({ model }: { model: Model }) {
   const tool = useStore((s) => s.tool);
   const addExtra = useStore((s) => s.addExtraMember);
   const [cand, setCand] = useState<(BridgeCandidate & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
-  const [tcand, setTcand] = useState<{ min: [number, number]; max: [number, number]; z: number; mount: 'apoyada' | 'calada'; fromKey: string } | { error: string; fromKey: string } | null>(null);
+  const [tcand, setTcand] = useState<{ min: [number, number]; max: [number, number]; z: number; mount: 'apoyada' | 'calada'; side?: 1 | -1; at?: number; fromKey: string } | { error: string; fromKey: string } | null>(null);
   const freeLength = useStore((s) => s.freeLength);
   const addPanel = useStore((s) => s.addExtraPanel);
   useEffect(() => {
@@ -359,11 +454,13 @@ export default function Viewer({ model }: { model: Model }) {
       const r = supportRect(key, model.assembly.members, catalog);
       if (!r) return setTcand({ error: 'sin apoyo', fromKey: key });
       if (nrm[2] > 0.7) return setTcand({ ...r, mount: 'apoyada', fromKey: key });
-      const pr = catalog.profiles.find((x) => x.id === m.profileId)!;
-      const w = m.axis === 'x' ? (m.widthAxis === 'y' ? pr.width : pr.height) : m.widthAxis === 'x' ? pr.width : pr.height;
-      if (r.max[0] - r.min[0] - 2 * w < 20 || r.max[1] - r.min[1] - 2 * w < 20) return setTcand({ error: 'para calar hace falta un marco cerrado de perfiles', fromKey: key });
-      setTcand({ min: [r.min[0] + w, r.min[1] + w], max: [r.max[0] - w, r.max[1] - w], z: r.z - pr.module / 2 - 9, mount: 'calada', fromKey: key });
-      return;
+      const pi = m.axis === 'x' ? 1 : 0;
+      const side: 1 | -1 = nrm[pi] >= 0 ? 1 : -1;
+      const at = hit[m.axis === 'x' ? 0 : 1];
+      const bay = bayRect(key, side, at, model.assembly.members, catalog);
+      if (!bay) return setTcand({ error: 'para calar hace falta un vano cerrado por perfiles de ese lado', fromKey: key });
+      return setTcand({ min: bay.min, max: bay.max, z: bay.z - bay.module / 2 - 9, mount: 'calada', side, at, fromKey: key });
+
     }
     const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, e.nativeEvent.shiftKey, freeLength);
     setCand({ ...c, fromKey: key } as typeof cand);
@@ -443,7 +540,7 @@ export default function Viewer({ model }: { model: Model }) {
       <directionalLight position={[1500, 3000, 2000]} intensity={1.4} castShadow shadow-bias={-0.0004} shadow-normalBias={1.5} shadow-mapSize={[2048, 2048]} shadow-camera-left={-2500} shadow-camera-right={2500} shadow-camera-top={2500} shadow-camera-bottom={-2500} shadow-camera-far={10000} />
       <directionalLight position={[-2000, 1200, -1500]} intensity={0.4} />
       {!flags.technical && (
-        <Grid position={[center[0], -0.5, -center[1]]} args={[10000, 10000]} cellSize={100} sectionSize={500} cellColor="#2a2f38" sectionColor="#3a4250" fadeDistance={9000} infiniteGrid />
+        <Grid position={[center[0], -0.5, -center[1]]} args={[40000, 40000, 40, 40]} cellSize={100} sectionSize={500} cellColor="#2a2f38" sectionColor="#3a4250" fadeDistance={9000} followCamera />
       )}
       {!flags.technical && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[center[0], -0.6, -center[1]]} receiveShadow>
@@ -480,7 +577,7 @@ export default function Viewer({ model }: { model: Model }) {
                 if (tool === 'tornillo') return placeScrew(m.key);
                 if (tool === 'tabla') {
                   if (tcand && !('error' in tcand) && tcand.fromKey === m.key) {
-                    const id = addPanel({ a: m.key, thickness: Number(project.params.topThickness ?? 18) || 18, overhang: 0, mount: tcand.mount });
+                    const id = addPanel({ a: m.key, thickness: Number(project.params.topThickness ?? 18) || 18, overhang: 0, mount: tcand.mount, side: tcand.side, at: tcand.at });
                     setTcand(null);
                     select({ kind: 'panel', key: `tabla-extra-${id}` });
                   }
@@ -510,6 +607,10 @@ export default function Viewer({ model }: { model: Model }) {
             p={{ id: 'ghost-screw', kind: 'screw', group: 'escuadras-libres', origin: scand.from, u: [(scand.from[0] - scand.to[0]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[1] - scand.to[1]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[2] - scand.to[2]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number]))], length: Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), d: 8, dk: 13, k: 8, head: 'allen' }}
           />
         )}
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && selection.key.startsWith('extra-') && (() => {
+          const sm = asm.members.find((x) => x.key === selection.key);
+          return sm ? <StretchHandle key={sm.key} m={sm} model={model} /> : null;
+        })()}
         {tool === 'tabla' && tcand && !('error' in tcand) && (
           <mesh position={[(tcand.min[0] + tcand.max[0]) / 2, (tcand.min[1] + tcand.max[1]) / 2, tcand.z + 9]} raycast={() => null}>
             <boxGeometry args={[tcand.max[0] - tcand.min[0], tcand.max[1] - tcand.min[1], 18]} />

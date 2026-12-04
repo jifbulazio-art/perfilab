@@ -83,8 +83,8 @@ interface State {
   setMoving: (m: State['moving']) => void;
   tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla';
   /** copiar de otra pieza: se espera el clic sobre la pieza origen */
-  copyPick: { target: string; what: 'largo' | 'todo' } | null;
-  setCopyPick: (c: { target: string; what: 'largo' | 'todo' } | null) => void;
+  copyPick: { target: string; what: 'largo' | 'todo' | 'hasta' } | null;
+  setCopyPick: (c: { target: string; what: 'largo' | 'todo' | 'hasta' } | null) => void;
   /** largo con el que se crean los perfiles libres (recuerda el último usado) */
   freeLength: number;
   setFreeLength: (n: number) => void;

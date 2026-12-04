@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './ui/App';
+import ErrorBoundary from './ui/ErrorBoundary';
 import './ui/styles.css';
 import { startHistory } from './state/history';
 
@@ -8,7 +9,9 @@ startHistory();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );
 

@@ -299,6 +299,8 @@ export interface Panel {
   inset: PanelInset | null;
   /** radio de redondeo de las aristas visibles (mm) */
   edgeRadius?: number;
+  /** recortes rectangulares (en planta, coordenadas absolutas) para que pasen perfiles verticales */
+  notches?: { min: [number, number]; max: [number, number] }[];
 }
 
 export interface HardwareUse {
@@ -459,6 +461,8 @@ export interface ExtraMember {
   sign?: 1 | -1;
   /** largo (sólo 'libre'), mm */
   length?: number;
+  /** perfiles libres: el extremo libre llega hasta la cara de esta pieza (y la sigue si cambian las medidas) */
+  to?: string;
   /** origen: una pieza (a = clave de pieza) o una tabla (a = clave de tabla; pos/offset = x/y desde su esquina) */
   base?: 'pieza' | 'tabla';
 }
@@ -486,6 +490,9 @@ export interface ExtraPanel {
   materialId?: string | null;
   /** apoyada sobre los perfiles (por defecto) o calada en sus ranuras */
   mount?: 'apoyada' | 'calada';
+  /** calada: lado hacia el que está el vano (respecto de la pieza a) y posición del clic a lo largo de ella */
+  side?: 1 | -1;
+  at?: number;
 }
 
 /** Tornillo ubicado a mano: atraviesa la pieza A entrando por la cara (dir, sign). */

@@ -19,6 +19,8 @@ import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
 /** Evita que un arrastre se interprete como clic de selección. */
 export const dragGuard = { until: 0 };
 export const clickAllowed = () => performance.now() > dragGuard.until;
+/** Mientras se arrastra una manija (estirar perfil) la cámara no se mueve. */
+export const cadBlock = { active: false };
 
 type Ctl = { target: THREE.Vector3; update: () => void };
 
@@ -43,7 +45,7 @@ export default function CadControls() {
     const el = gl.domElement;
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
-    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__cad = { camera, controls };
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__cad = { camera, controls, scene };
     const isOrtho = !!(camera as THREE.OrthographicCamera).isOrthographicCamera;
 
     const setRay = (clientX: number, clientY: number) => {
@@ -162,7 +164,7 @@ export default function CadControls() {
     const up = new THREE.Vector3(0, 1, 0);
 
     const onDown = (e: PointerEvent) => {
-      if (!controls) return;
+      if (!controls || cadBlock.active) return;
       if (e.button === 0) drag = { mode: 'orbit', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: 0 };
       else if (e.button === 1 || e.button === 2) {
         e.preventDefault();
