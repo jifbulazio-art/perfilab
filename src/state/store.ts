@@ -52,6 +52,9 @@ interface State {
   bottomTab: BottomTab;
   bottomOpen: boolean;
   selection: Selection;
+  /** selección múltiple de piezas (Ctrl/Shift+clic); la `selection` es la última tocada */
+  multi: string[];
+  toggleMulti: (key: string) => void;
   flags: ViewFlags;
   cameraPreset: { name: string; n: number } | null;
   /** enfocar la cámara en un punto (coordenadas del mueble) */
@@ -83,8 +86,8 @@ interface State {
   setMoving: (m: State['moving']) => void;
   tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla';
   /** copiar de otra pieza: se espera el clic sobre la pieza origen */
-  copyPick: { target: string; what: 'largo' | 'todo' | 'hasta' } | null;
-  setCopyPick: (c: { target: string; what: 'largo' | 'todo' | 'hasta' } | null) => void;
+  copyPick: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' } | null;
+  setCopyPick: (c: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' } | null) => void;
   /** largo con el que se crean los perfiles libres (recuerda el último usado) */
   freeLength: number;
   /** herramienta tabla: automática (clic en un perfil) o forma libre por puntos */
@@ -152,6 +155,14 @@ export const useStore = create<State>()(
       bottomTab: 'piezas',
       bottomOpen: true,
       selection: null,
+      multi: [],
+      toggleMulti: (key) =>
+        set((s) => {
+          const base = s.multi.length ? s.multi : s.selection?.kind === 'member' ? [s.selection.key] : [];
+          const multi = base.includes(key) ? base.filter((k) => k !== key) : [...base, key];
+          const last = multi.includes(key) ? key : multi[multi.length - 1];
+          return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: 'member', key: last } : null, moveMode: false };
+        }),
       flags: { showTop: true, showJoints: false, showScrews: true, showDims: false, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true, xray: false },
       cameraPreset: null,
       focus: null,
@@ -161,7 +172,7 @@ export const useStore = create<State>()(
       setView: (view) => set({ view }),
       setBottomTab: (bottomTab) => set({ bottomTab, bottomOpen: true }),
       toggleBottom: (open) => set((s) => ({ bottomOpen: open ?? !s.bottomOpen })),
-      select: (selection) => set((s) => ({ selection, moveMode: s.moveMode && !!selection && selection.key === s.selection?.key })),
+      select: (selection) => set((s) => ({ selection, multi: [], moveMode: s.moveMode && !!selection && selection.key === s.selection?.key })),
       setFlags: (f) => set((s) => ({ flags: { ...s.flags, ...f } })),
       setCameraPreset: (name) => set((s) => ({ cameraPreset: { name, n: (s.cameraPreset?.n ?? 0) + 1 } })),
 

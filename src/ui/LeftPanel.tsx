@@ -5,6 +5,7 @@ import { getTypology, TYPOLOGIES } from '../typologies/registry';
 import { getPath, type ParamField } from '../typologies/types';
 import { ColorField, Field, NumInput, Section, Switch, ask, toast } from './widgets';
 import type { Model } from '../engine/model';
+import { confirmLeave } from './leaveGuard';
 
 let askOpen = false;
 
@@ -148,15 +149,20 @@ export default function LeftPanel({ model }: { model: Model }) {
             if (v === 'actual') return;
             if (v.startsWith('tpl:')) {
               const t = templates.find((x) => x.id === v.slice(4));
-              if (t) {
-                newFromTemplate(t.id);
-                toast(`Abriste "${t.name}"`);
-              }
+              if (t)
+                confirmLeave().then((ok) => {
+                  if (!ok) return;
+                  newFromTemplate(t.id);
+                  toast(`Abriste "${t.name}"`);
+                });
               return;
             }
-            const cur = useStore.getState().current();
-            useStore.getState().openBase(v);
-            toast(`${TYPOLOGIES.find((t) => t.id === v)?.name ?? v} base, limpio.${cur.baseOf ? '' : ` "${cur.name}" queda como estaba.`} Para conservar lo que hagas, Guardar le pone nombre.`);
+            confirmLeave().then((ok) => {
+              if (!ok) return;
+              const cur = useStore.getState().current();
+              useStore.getState().openBase(v);
+              toast(`${TYPOLOGIES.find((t) => t.id === v)?.name ?? v} base, limpio.${cur.baseOf ? '' : ` "${cur.name}" queda como estaba.`} Para conservar lo que hagas, Guardar le pone nombre.`);
+            });
           }}
         >
           {!project.baseOf && !templates.some((x) => x.name.trim().toLowerCase() === project.name.trim().toLowerCase()) && (

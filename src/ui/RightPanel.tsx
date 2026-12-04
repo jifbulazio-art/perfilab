@@ -57,6 +57,48 @@ function BaseLength({ m }: { m: Member }) {
   );
 }
 
+/** Varias piezas seleccionadas (Ctrl/Shift+clic): acciones en grupo. */
+function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
+  const ms = keys.map((k) => model.assembly.members.find((m) => m.key === k)).filter((m): m is Member => !!m);
+  const st = useStore.getState();
+  const extras = ms.filter((m) => m.key.startsWith('extra-'));
+  return (
+    <Section title={`${ms.length} piezas seleccionadas`}>
+      <div className="small" style={{ marginBottom: 8, lineHeight: 1.6 }}>
+        {ms.map((m) => (
+          <span key={m.key} className="pid" style={{ marginRight: 6, cursor: 'pointer' }} title={`${m.label} · ${Math.round(m.length)} mm · clic para sacarla de la selección`} onClick={() => st.toggleMulti(m.key)}>
+            {m.id}
+          </span>
+        ))}
+      </div>
+      <div className="small muted" style={{ marginBottom: 8 }}>Ctrl+clic (o Shift+clic) suma o saca piezas. Esc o clic en el vacío limpia la selección.</div>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <button className="btn sm" disabled={!extras.length} title="Hacé clic después en la pieza de la que querés copiar el largo (p. ej. una pata). Se aplica a los perfiles agregados de la selección." onClick={() => st.setCopyPick({ target: extras.map((m) => m.key), what: 'largo' })}>
+          Copiar largo de…
+        </button>
+        <button className="btn sm" title="Hacé clic después en la pieza modelo: todas toman su largo, perfil, color y tapas" onClick={() => st.setCopyPick({ target: ms.map((m) => m.key), what: 'todo' })}>
+          Copiar diseño de…
+        </button>
+        <button className="btn sm" onClick={() => (st.setFlags({ hidden: [...st.flags.hidden, ...keys] }), st.select(null), toast(`${keys.length} piezas ocultas · Shift+O muestra todo`))}>
+          Ocultar (O)
+        </button>
+        <button className="btn sm danger" onClick={() => removeMany(keys)}>
+          Eliminar (Supr)
+        </button>
+      </div>
+      {extras.length < ms.length && <div className="small muted" style={{ marginTop: 6 }}>El largo sólo se copia a perfiles agregados; el de las piezas base sale de las medidas generales.</div>}
+    </Section>
+  );
+}
+
+export function removeMany(keys: string[]) {
+  const st = useStore.getState();
+  // primero los agregados (pueden depender de piezas base)
+  for (const k of [...keys].sort((a, b) => Number(b.startsWith('extra-')) - Number(a.startsWith('extra-')))) st.removeMember(k);
+  st.select(null);
+  toast(`${keys.length} piezas eliminadas · Ctrl+Z para deshacer`);
+}
+
 function MemberInspector({ m, model }: { m: Member; model: Model }) {
   const catalog = useStore((s) => s.catalog);
   const removeMember = useStore((s) => s.removeMember);
@@ -564,6 +606,8 @@ export default function RightPanel({ model }: { model: Model }) {
   const sel = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
   const member = sel?.kind === 'member' ? model.assembly.members.find((m) => m.key === sel.key) : undefined;
+  const multiRaw = useStore((s) => s.multi);
+  const multiSel = sel && multiRaw.includes(sel.key) ? multiRaw : [];
   const joint = sel?.kind === 'joint' && model.assembly.joints.some((j) => j.key === sel.key);
   const panel = sel?.kind === 'panel' ? model.assembly.panels.find((p) => p.key === sel.key) : undefined;
   return (
@@ -576,7 +620,7 @@ export default function RightPanel({ model }: { model: Model }) {
           </button>
         )}
       </div>
-      {member && <MemberInspector m={member} model={model} />}
+      {multiSel.length > 1 ? <MultiInspector keys={multiSel} model={model} /> : member && <MemberInspector m={member} model={model} />}
       {sel?.kind === 'accessory' && <AccessoryInspector id={sel.key} model={model} />}
       {joint && <JointInspector jKey={sel!.key} model={model} />}
       {panel && (

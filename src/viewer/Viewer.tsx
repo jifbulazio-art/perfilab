@@ -581,6 +581,8 @@ export default function Viewer({ model }: { model: Model }) {
   };
   const asm = model.assembly;
   const warnMark = useStore((s) => s.warnMark);
+  const multiRaw = useStore((s) => s.multi);
+  const multiSel = selection && multiRaw.includes(selection.key) ? multiRaw : [];
   useStore((s) => s.moveMode);
   const markAll = useStore((s) => s.markAll);
   const spot = useMemo(() => {
@@ -678,7 +680,7 @@ export default function Viewer({ model }: { model: Model }) {
               map={project.memberColors?.[m.key] ? null : alumMap}
               endColor={(bareEnds || !!project.memberColors?.[m.key]) && !project.params.cutEndsFinished && !flags.colorByMark ? '#c9cdd2' : undefined}
               xray={flags.xray}
-              selected={selection?.kind === 'member' && selection.key === m.key}
+              selected={(selection?.kind === 'member' && selection.key === m.key) || multiSel.includes(m.key)}
               hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key) || (tool === 'tabla' && !!tpick?.keys.includes(m.key))}
               technical={flags.technical}
               explode={flags.explode}
@@ -726,6 +728,7 @@ export default function Viewer({ model }: { model: Model }) {
                   }
                   return;
                 }
+                if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(m.key);
                 select({ kind: 'member', key: m.key });
               }}
               onMove={onMemberMove(m.key)}

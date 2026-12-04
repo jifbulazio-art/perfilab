@@ -1,3 +1,4 @@
+import { confirmLeave } from './leaveGuard';
 import { useState } from 'react';
 import { useStore } from '../state/store';
 import { TYPOLOGIES, getTypology } from '../typologies/registry';
@@ -56,7 +57,7 @@ export default function ProjectsView() {
       <h3>Nuevo proyecto</h3>
       <div className="grid-cards">
         {TYPOLOGIES.map((t) => (
-          <div key={t.id} className="pcard" style={t.status === 'pendiente' ? { opacity: 0.5, cursor: 'not-allowed' } : undefined} onClick={() => t.status === 'disponible' && newProject(t.id)}>
+          <div key={t.id} className="pcard" style={t.status === 'pendiente' ? { opacity: 0.5, cursor: 'not-allowed' } : undefined} onClick={() => t.status === 'disponible' && confirmLeave().then((ok) => ok && newProject(t.id))}>
             <div className="t">
               {t.name} {t.status === 'pendiente' && <span className="pending">pendiente</span>}
             </div>
@@ -83,7 +84,7 @@ export default function ProjectsView() {
               {ps.map((p) => (
                 <tr key={p.id} className={p.id === currentId ? 'sel' : ''}>
                   <td>
-                    <a href="#" style={{ color: 'inherit' }} onClick={(e) => (e.preventDefault(), open(p.id))}>
+                    <a href="#" style={{ color: 'inherit' }} onClick={(e) => (e.preventDefault(), confirmLeave(p.id).then((ok) => ok && open(p.id)))}>
                       <b>{p.name}</b>
                     </a>
                   </td>
@@ -95,7 +96,7 @@ export default function ProjectsView() {
                   <td className="small muted">{new Date(p.updatedAt).toLocaleString('es-AR')}</td>
                   <td>
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
-                      <button className="btn sm" onClick={() => open(p.id)}>
+                      <button className="btn sm" onClick={() => confirmLeave(p.id).then((ok) => ok && open(p.id))}>
                         Abrir
                       </button>
                       <button className="btn sm" onClick={() => dup(p.id, true)}>
@@ -143,7 +144,7 @@ export default function ProjectsView() {
               {getTypology(t.typologyId).name} · {String(t.params.width)}×{String(t.params.depth)}×{String(t.params.height)}
             </div>
             <div className="row" style={{ marginTop: 6 }}>
-              <button className="btn sm primary" onClick={() => newFromTemplate(t.id)}>
+              <button className="btn sm primary" onClick={() => confirmLeave().then((ok) => ok && newFromTemplate(t.id))}>
                 Nuevo desde plantilla
               </button>
               <button className="btn sm danger" onClick={() => deleteTemplate(t.id)}>

@@ -1,31 +1,48 @@
 import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
-import { toast } from './widgets';
+import { toast, toast as toastFn } from './widgets';
 import { reachLength } from '../engine/extraMembers';
 
-/** Copia de la pieza `srcKey` a la pieza objetivo pendiente (largo, o largo + perfil + color). */
+/** Copia de la pieza `srcKey` a la(s) pieza(s) objetivo pendiente(s) (largo, o largo + perfil + color). */
 export function applyCopy(model: Model, srcKey: string) {
   const st = useStore.getState();
   const pick = st.copyPick;
-  if (!pick || srcKey === pick.target) return;
+  if (!pick) return;
+  const targets = (Array.isArray(pick.target) ? pick.target : [pick.target]).filter((k) => k !== srcKey);
+  if (!targets.length) return;
+  if (targets.length === 1) return copyOne(model, srcKey, targets[0], pick.what, false);
+  st.setCopyPick(null);
+  const src = model.assembly.members.find((m) => m.key === srcKey);
+  let ok = 0;
+  for (const t of targets) if (copyOne(model, srcKey, t, pick.what, true)) ok++;
+  st.select(null);
+  useStore.setState({ multi: targets, selection: { kind: 'member', key: targets[0] } });
+  toast(ok ? `Copiado de ${src?.id} a ${ok} pieza(s)${ok < targets.length ? ` (${targets.length - ok} sin cambios o del diseño base)` : ''}` : 'Nada para copiar.');
+}
+
+function copyOne(model: Model, srcKey: string, dstKey: string, what: 'largo' | 'todo' | 'hasta', quiet: boolean): boolean {
+  const st = useStore.getState();
+  const pick = { what, target: dstKey };
   const members = model.assembly.members;
   const src = members.find((m) => m.key === srcKey);
-  const dst = members.find((m) => m.key === pick.target);
+  const dst = members.find((m) => m.key === dstKey);
   st.setCopyPick(null);
-  if (!src || !dst) return;
+  if (!src || !dst) return false;
+  const toast = quiet ? () => {} : toastFn;
   const project = st.current();
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === dst.key);
   const done: string[] = [];
   if (pick.what === 'hasta') {
-    if (!def || (def.kind !== 'libre' && def.kind !== 'extremo')) return;
+    if (!def || (def.kind !== 'libre' && def.kind !== 'extremo')) return false;
     const i = dst.axis === 'x' ? 0 : dst.axis === 'y' ? 1 : 2;
     const sign = def.sign ?? 1;
     const base = sign > 0 ? dst.start[i] : dst.start[i] + dst.length;
     const L = reachLength(dst.axis, base, sign, src.key, members, st.catalog);
     st.select({ kind: 'member', key: dst.key });
-    if (L == null) return toast(`${src.id} no está en la dirección hacia la que crece ${dst.id}. Elegí una pieza que esté adelante de su extremo libre (o invertí el sentido).`);
+    if (L == null) return (toast(`${src.id} no está en la dirección hacia la que crece ${dst.id}. Elegí una pieza que esté adelante de su extremo libre (o invertí el sentido).`), false);
     st.updateExtraMember(def.id, { to: src.key, length: L });
-    return toast(`${dst.id} llega hasta ${src.id}: ${Math.round(L * 10) / 10} mm (y lo sigue si cambian las medidas)`);
+    toast(`${dst.id} llega hasta ${src.id}: ${Math.round(L * 10) / 10} mm (y lo sigue si cambian las medidas)`);
+    return true;
   }
   if (def) {
     const patch: Record<string, unknown> = {};
@@ -64,6 +81,7 @@ export function applyCopy(model: Model, srcKey: string) {
       done.push('tapas');
     }
   }
-  st.select({ kind: 'member', key: dst.key });
+  if (!quiet) st.select({ kind: 'member', key: dst.key });
   toast(done.length ? `Copiado de ${src.id}: ${done.join(', ')}` : `Nada para copiar: ya era igual a ${src.id}`);
+  return done.length > 0;
 }

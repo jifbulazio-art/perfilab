@@ -8,7 +8,7 @@ import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
 import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
 import ErrorBoundary from './ErrorBoundary';
-import { AskDialog, PromptDialog, Splitter, Toast, ask, askText, toast } from './widgets';
+import { AskDialog, ChoiceDialog, PromptDialog, Splitter, Toast, ask, askText, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
@@ -276,7 +276,7 @@ function ViewportTools() {
           </>
         ) : (
           <>
-            <b>Copiar {copyPick.what === 'largo' ? 'largo' : 'diseño'}</b> · hacé clic en la pieza de la que querés copiar
+            <b>Copiar {copyPick.what === 'largo' ? 'largo' : 'diseño'}</b> {Array.isArray(copyPick.target) && copyPick.target.length > 1 ? ` a ${copyPick.target.length} piezas` : ''} · hacé clic en la pieza de la que querés copiar
           </>
         )}{' '}
         <span className="muted">· Esc cancela</span>
@@ -370,7 +370,8 @@ export default function App() {
             toast('Se muestran todas las piezas');
           }
         } else if (sel && (sel.kind === 'member' || sel.kind === 'panel')) {
-          st.setFlags({ hidden: [...st.flags.hidden, sel.key] });
+          const many = st.multi.length > 1 && st.multi.includes(sel.key) ? st.multi : [sel.key];
+          st.setFlags({ hidden: [...st.flags.hidden, ...many] });
           select(null);
           toast('Pieza oculta · Shift+O muestra todo');
         }
@@ -419,6 +420,11 @@ export default function App() {
         });
         return;
       }
+      const multi = useStore.getState().multi;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'member' && multi.length > 1 && multi.includes(sel.key)) {
+        import('./RightPanel').then(({ removeMany }) => removeMany(multi));
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'member') {
         removeMember(sel.key);
         select(null);
@@ -460,7 +466,7 @@ export default function App() {
                   </span>
                   <span className="chip">Config. {String(project.params.assembly ?? '')}</span>
                   <span className="chip">{model.assembly.members.length} piezas · {model.assembly.joints.length} uniones</span>
-                  <span className="chip">mm · Clic: seleccionar · Doble clic o F: acercar · Supr: eliminar</span>
+                  <span className="chip">mm · Clic: seleccionar · Ctrl+clic: varias · Doble clic o F: acercar · Supr: eliminar</span>
                 </div>
               </div>
               {bottomOpen ? (
@@ -492,6 +498,7 @@ export default function App() {
       </div>
       <Toast />
       <AskDialog />
+      <ChoiceDialog />
       <PromptDialog />
     </div>
   );

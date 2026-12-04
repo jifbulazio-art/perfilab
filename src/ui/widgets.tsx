@@ -169,6 +169,39 @@ export function AskDialog() {
   );
 }
 
+// --------------------------------------------------------------- elegir entre varias opciones
+type Choice = { id: string; label: string; primary?: boolean };
+const useChoice = create<{ msg: string | null; choices: Choice[]; resolve: ((id: string | null) => void) | null }>(() => ({ msg: null, choices: [], resolve: null }));
+/** Diálogo con varios botones; devuelve el id elegido (null = cerrado sin elegir). */
+export function askChoice(msg: string, choices: Choice[]): Promise<string | null> {
+  return new Promise((resolve) => {
+    useChoice.getState().resolve?.(null);
+    useChoice.setState({ msg, choices, resolve });
+  });
+}
+export function ChoiceDialog() {
+  const { msg, choices, resolve } = useChoice();
+  if (!msg) return null;
+  const done = (id: string | null) => {
+    useChoice.setState({ msg: null, resolve: null });
+    resolve?.(id);
+  };
+  return (
+    <div className="modal-bg" onClick={() => done(null)} onKeyDown={(e) => e.key === 'Escape' && done(null)}>
+      <div className="modal" style={{ width: 460 }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ marginBottom: 14, lineHeight: 1.5 }}>{msg}</div>
+        <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+          {choices.map((c) => (
+            <button key={c.id} className={`btn ${c.primary ? 'primary' : ''}`} autoFocus={c.primary} onClick={() => done(c.id)}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // --------------------------------------------------------------- divisor arrastrable
 /** Divisor entre paneles. `dir` = 'v' (vertical, mueve en X) o 'h' (horizontal, mueve en Y).
  *  onDrag recibe el desplazamiento acumulado en px desde el inicio del arrastre. */
