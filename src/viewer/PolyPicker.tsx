@@ -8,6 +8,7 @@ import { sectionExtents } from '../domain/geometry';
 import { useStore } from '../state/store';
 import { clickAllowed } from './CadControls';
 import { pointInPolygon } from '../engine/extraMembers';
+import ScreenDots from './ScreenDots';
 
 // ============================================================================
 // Tabla de forma libre: se marcan las esquinas una por una sobre el plano de
@@ -22,9 +23,11 @@ interface Cursor {
   snap: 'esquina' | 'borde' | 'alineado' | 'grilla' | 'cierre';
 }
 
-const VERTEX_PX = 14;
+const VERTEX_PX = 16;
 const EDGE_PX = 10;
 const ALIGN_PX = 8;
+const SNAP_COLOR: Record<Cursor['snap'], string> = { esquina: '#ff5ea8', borde: '#4aa3ff', alineado: '#ffd166', grilla: '#9aa4b2', cierre: '#ffb02e' };
+const SNAP_TXT: Record<Cursor['snap'], string> = { esquina: 'esquina viva (rosa)', borde: 'borde (azul)', alineado: 'alineado (amarillo)', grilla: 'grilla 5 mm (gris)', cierre: 'cerrar en la primera esquina' };
 
 export default function PolyPicker({ model, thickness }: { model: Model; thickness: number }) {
   const { camera, gl, scene } = useThree();
@@ -231,8 +234,8 @@ export default function PolyPicker({ model, thickness }: { model: Model; thickne
   const setAddHint = useStore((s) => s.setAddHint);
   useEffect(() => {
     const n = pts.length;
-    const snap = cursor ? ` · imán: ${cursor.snap}` : '';
-    if (!n) setAddHint(`Forma libre: hacé clic en la cara de arriba de un perfil para marcar la primera esquina (define la altura). Se imanta a esquinas y bordes de perfiles y tablas${snap}.`);
+    const snap = cursor ? ` · imán: ${SNAP_TXT[cursor.snap]}` : '';
+    if (!n) setAddHint(`Forma libre: hacé clic en la cara de arriba de un perfil para marcar la primera esquina (define la altura). Los puntitos blancos son las esquinas vivas de cada perfil (donde se cruzan sus caras, sin el redondeo): al pasar cerca, el cursor se pone rosa y toma ese punto exacto${snap}.`);
     else {
       let len = '';
       if (cursor) {
@@ -243,6 +246,38 @@ export default function PolyPicker({ model, thickness }: { model: Model; thickne
     }
   }, [pts, cursor, setAddHint]);
   useEffect(() => () => setAddHint(null), [setAddHint]);
+
+  // esquinas vivas premarcadas (donde se cruzan las caras del perfil, sin el redondeo):
+  // a la altura elegida, o antes del primer clic en las caras de arriba de los perfiles horizontales y tablas
+  const marks = useMemo((): Vec3[] => {
+    const out = new Map<string, Vec3>();
+    const add = (x: number, y: number, h: number) => out.set(`${Math.round(x * 10)},${Math.round(y * 10)},${Math.round(h)}`, [x, y, h + 1.5]);
+    if (z !== null) for (const v of geom.verts) add(v[0], v[1], z);
+    else {
+      for (const m of model.assembly.members) {
+        if (m.axis === 'z') continue;
+        const p = catalog.profiles.find((x) => x.id === m.profileId);
+        if (!p) continue;
+        const e = sectionExtents(m, p);
+        const top = m.start[2] + e.z / 2;
+        const i = m.axis === 'x' ? 0 : 1;
+        const o = 1 - i;
+        const w = (o === 0 ? e.x : e.y) / 2;
+        for (const a of [m.start[i], m.start[i] + m.length])
+          for (const b of [m.start[o] - w, m.start[o] + w]) {
+            const q: [number, number] = [0, 0];
+            q[i] = a;
+            q[o] = b;
+            add(q[0], q[1], top);
+          }
+      }
+      for (const pn of model.assembly.panels) {
+        const t = pn.min[2] + pn.size[2];
+        for (const v of pn.outline ?? [[pn.min[0], pn.min[1]], [pn.min[0] + pn.size[0], pn.min[1]], [pn.min[0] + pn.size[0], pn.min[1] + pn.size[1]], [pn.min[0], pn.min[1] + pn.size[1]]]) add(v[0], v[1], t);
+      }
+    }
+    return [...out.values()];
+  }, [geom, z, model, catalog]);
 
   const zz = z ?? 0;
   const lift = 1.5;
@@ -263,18 +298,10 @@ export default function PolyPicker({ model, thickness }: { model: Model; thickne
         </mesh>
       )}
       {poly.length >= 2 && <Line points={[...poly.map(at), ...(poly.length >= 3 ? [at(poly[0])] : [])]} color="#2ecc71" lineWidth={2} depthTest={false} renderOrder={6} />}
-      {pts.map((p, i) => (
-        <mesh key={i} position={at(p)} raycast={() => null} userData={{ noPick: true }} renderOrder={7}>
-          <sphereGeometry args={[i === 0 ? 9 : 7, 14, 10]} />
-          <meshBasicMaterial color={i === 0 ? '#ffb02e' : '#2ecc71'} depthTest={false} transparent />
-        </mesh>
-      ))}
-      {cursor && (
-        <mesh position={[cursor.p[0], cursor.p[1], cursor.z + lift]} raycast={() => null} userData={{ noPick: true }} renderOrder={8}>
-          <sphereGeometry args={[cursor.snap === 'grilla' ? 5 : 8, 14, 10]} />
-          <meshBasicMaterial color={cursor.snap === 'grilla' ? '#9aa4b2' : cursor.snap === 'cierre' ? '#ffb02e' : '#ff5ea8'} depthTest={false} transparent />
-        </mesh>
-      )}
+      <ScreenDots points={marks} color="#ffffff" size={6} opacity={0.75} order={7} />
+      <ScreenDots points={pts.slice(1).map(at)} color="#2ecc71" size={10} order={8} />
+      {pts.length > 0 && <ScreenDots points={[at(pts[0])]} color="#ffb02e" size={12} order={8} />}
+      {cursor && <ScreenDots points={[[cursor.p[0], cursor.p[1], cursor.z + lift]]} color={SNAP_COLOR[cursor.snap]} size={cursor.snap === 'grilla' ? 7 : 12} order={9} />}
     </group>
   );
 }

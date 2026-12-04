@@ -7,6 +7,7 @@ import { sectionExtents } from '../domain/geometry';
 import type { Model } from '../engine/model';
 import { useStore } from '../state/store';
 import { clickAllowed } from './CadControls';
+import ScreenDots from './ScreenDots';
 
 // ============================================================================
 // Medir: dos clics → distancia total y por eje. Los puntos se imantan a las
@@ -76,6 +77,7 @@ export default function MeasureTool({ model }: { model: Model }) {
   const measures = useStore((s) => s.measures);
   const [a, setA] = useState<Snap | null>(null);
   const [cur, setCur] = useState<Snap | null>(null);
+  const [marks, setMarks] = useState<Vec3[]>([]);
   const st = useRef({ a });
   st.current = { a };
   const boxes = useMemo(() => boxesOf(model, catalog, new Set(hiddenList)), [model, catalog, hiddenList]);
@@ -88,7 +90,9 @@ export default function MeasureTool({ model }: { model: Model }) {
       const v = toW(p).project(camera);
       return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height] as [number, number];
     };
+    let lastNear: Box[] = [];
     const compute = (cx: number, cy: number): Snap | null => {
+      lastNear = [];
       const r = el.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
       const root = scene.getObjectByName('mueble');
@@ -102,6 +106,7 @@ export default function MeasureTool({ model }: { model: Model }) {
       const d = (p: Vec3) => Math.hypot(...screen(p, r).map((v, i) => v - [cx, cy][i]));
       // piezas bajo el mouse (la caja nominal contiene el punto tocado)
       const near = boxes.filter((b) => [0, 1, 2].every((i) => q[i] >= b.min[i] - 3 && q[i] <= b.max[i] + 3));
+      lastNear = near;
       // esquinas (de las piezas tocadas primero, después de cualquiera cerca en pantalla)
       let best: Snap | null = null;
       let bd = VERTEX_PX;
@@ -148,7 +153,11 @@ export default function MeasureTool({ model }: { model: Model }) {
       p[fi] = fv;
       return { p, kind: 'cara', name: b.name };
     };
-    const onMove = (e: PointerEvent) => setCur(compute(e.clientX, e.clientY));
+    const onMove = (e: PointerEvent) => {
+      setCur(compute(e.clientX, e.clientY));
+      // esquinas vivas de la pieza bajo el mouse, premarcadas
+      setMarks(lastNear.flatMap(corners));
+    };
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0 || !clickAllowed()) return;
       const s = compute(e.clientX, e.clientY);
@@ -191,21 +200,17 @@ export default function MeasureTool({ model }: { model: Model }) {
       {[...measures, ...live].map((m, i) => (
         <MeasureLine key={i} a={m.a} b={m.b} live={i >= measures.length} />
       ))}
+      <ScreenDots points={marks} color="#ffffff" size={6} opacity={0.75} order={7} />
       {a && <Dot p={a.p} color="#ffb02e" />}
-      {cur && <Dot p={cur.p} color={cur.kind === 'esquina' ? '#ff5ea8' : cur.kind === 'arista' ? '#4aa3ff' : '#9aa4b2'} />}
+      {cur && <Dot p={cur.p} size={12} color={cur.kind === 'esquina' ? '#ff5ea8' : cur.kind === 'arista' ? '#4aa3ff' : '#9aa4b2'} />}
     </group>
   );
 }
 
 export const fmt = (v: number) => (Math.round(v * 10) / 10).toLocaleString('es-AR');
 
-function Dot({ p, color }: { p: Vec3; color: string }) {
-  return (
-    <mesh position={p} raycast={() => null} renderOrder={9}>
-      <sphereGeometry args={[5, 12, 8]} />
-      <meshBasicMaterial color={color} depthTest={false} transparent />
-    </mesh>
-  );
+function Dot({ p, color, size = 10 }: { p: Vec3; color: string; size?: number }) {
+  return <ScreenDots points={[p]} color={color} size={size} />;
 }
 
 /** Línea de medición con sus componentes por eje (en guiones). */
