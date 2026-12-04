@@ -119,7 +119,7 @@ function TopBar({ model }: { model: Model }) {
           ● guardado
         </span>
       )}
-      <button className={`btn ${dirty ? 'primary' : ''}`} title="Guardar los cambios en este diseño (Ctrl+S)" onClick={() => (useStore.getState().saveCurrent(), toast(`"${project.name}" guardado`))}>
+      <button className={`btn ${dirty ? 'primary' : ''}`} title={project.baseOf ? 'El diseño base no se pisa: Guardar le pone nombre y crea tu diseño (Ctrl+S)' : 'Guardar los cambios en este diseño (Ctrl+S)'} onClick={() => saveOrName()}>
         Guardar
       </button>
       <button
@@ -286,6 +286,22 @@ function ViewportTools() {
   );
 }
 
+/** Guardar: en un diseño propio confirma los cambios; en una tipología base pide un nombre y crea el diseño. */
+async function saveOrName() {
+  const st = useStore.getState();
+  const p = st.current();
+  if (!p.baseOf) {
+    st.saveCurrent();
+    toast(`"${p.name}" guardado`);
+    return;
+  }
+  const name = await askText('Nombre de tu diseño nuevo (la tipología base queda limpia):', p.name.replace(/ \(base\)$/, ' nuevo'));
+  if (!name?.trim()) return;
+  if (st.projects.some((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase())) return toast('Ya hay un diseño con ese nombre: usá otro.');
+  st.saveCurrentAs(name);
+  toast(`Guardado como "${name.trim()}"`);
+}
+
 export default function App() {
   const view = useStore((s) => s.view);
   const model = useModel();
@@ -312,8 +328,7 @@ export default function App() {
     const h = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
-        useStore.getState().saveCurrent();
-        toast(`"${useStore.getState().current().name}" guardado`);
+        saveOrName();
         return;
       }
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;

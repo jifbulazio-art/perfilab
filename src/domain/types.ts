@@ -387,6 +387,8 @@ export interface Project {
   panelGrain?: Record<string, 'x' | 'y'>;
   /** última versión guardada a mano (Guardar); lo demás es el borrador en curso */
   saved?: ProjectSnapshot;
+  /** diseño base de una tipología (se abre siempre limpio; Guardar crea un diseño propio) */
+  baseOf?: string;
   purchase: PurchaseSettings;
   loads: LoadSettings;
   variantGroup: string;

@@ -110,6 +110,8 @@ interface State {
   deleteProject: (id: string) => void;
   importProject: (p: Project) => void;
   changeTypology: (typologyId: string) => void;
+  /** abre el diseño base (limpio) de una tipología, sin tocar el diseño actual */
+  openBase: (typologyId: string) => void;
 
   saveTemplate: (name: string) => void;
   /** Guardar: el borrador pasa a ser la versión guardada (y actualiza "Mis diseños") */
@@ -313,6 +315,20 @@ export const useStore = create<State>()(
         set({ selection: null });
       },
 
+      openBase: (typologyId) => {
+        const t = getTypology(typologyId);
+        const fresh = newProjectFromTypology(typologyId, `${t.name} (base)`);
+        fresh.baseOf = typologyId;
+        fresh.saved = snapshotOf(fresh);
+        set((s) => {
+          const prev = s.projects.find((p) => p.baseOf === typologyId);
+          if (prev) {
+            const p = { ...fresh, id: prev.id, variantGroup: prev.variantGroup ?? prev.id, createdAt: prev.createdAt };
+            return { projects: s.projects.map((x) => (x.id === prev.id ? p : x)), currentId: prev.id, selection: null, view: 'diseno' };
+          }
+          return { projects: [...s.projects, fresh], currentId: fresh.id, selection: null, view: 'diseno' };
+        });
+      },
       saveCurrent: () => {
         const p = get().current();
         const saved = snapshotOf(p);
@@ -323,7 +339,7 @@ export const useStore = create<State>()(
         const p = get().current();
         const now = new Date().toISOString();
         const nid = `prj-${Math.random().toString(36).slice(2, 10)}`;
-        const copy: Project = { ...structuredClone(p), id: nid, name: name.trim(), variantGroup: nid, variantName: 'Base', createdAt: now, updatedAt: now };
+        const copy: Project = { ...structuredClone(p), id: nid, name: name.trim(), variantGroup: nid, variantName: 'Base', createdAt: now, updatedAt: now, baseOf: undefined };
         copy.saved = snapshotOf(copy);
         set((s) => ({ projects: [...s.projects.map((x) => (x.id === p.id && x.saved ? applySnapshot(x, x.saved) : x)), copy], currentId: nid, selection: null }));
         get().saveTemplate(copy.name);

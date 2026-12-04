@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { isDirty, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import { getTypology, TYPOLOGIES } from '../typologies/registry';
 import { getPath, type ParamField } from '../typologies/types';
@@ -126,7 +126,6 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
 
 export default function LeftPanel({ model }: { model: Model }) {
   const project = useProject();
-  const changeTypology = useStore((s) => s.changeTypology);
   const templates = useStore((s) => s.templates);
   const newFromTemplate = useStore((s) => s.newFromTemplate);
   const restore = useStore((s) => s.restoreMembers);
@@ -140,21 +139,29 @@ export default function LeftPanel({ model }: { model: Model }) {
         </div>
         <select
           className="inp"
-          value={project.typologyId}
+          value={project.baseOf ? project.baseOf : (() => {
+            const t = templates.find((x) => x.name.trim().toLowerCase() === project.name.trim().toLowerCase());
+            return t ? `tpl:${t.id}` : 'actual';
+          })()}
           onChange={(e) => {
             const v = e.target.value;
+            if (v === 'actual') return;
             if (v.startsWith('tpl:')) {
               const t = templates.find((x) => x.id === v.slice(4));
               if (t) {
-                const cur = useStore.getState().current();
-                const msg = isDirty(cur) ? `¿Abrir "${t.name}"? "${cur.name}" tiene cambios sin guardar: quedan como borrador (podés guardarlos o descartarlos después).` : `¿Abrir el diseño "${t.name}"?`;
-                ask(msg).then((ok) => ok && newFromTemplate(t.id));
+                newFromTemplate(t.id);
+                toast(`Abriste "${t.name}"`);
               }
               return;
             }
-            ask('Cambiar la tipología reemplaza los parámetros actuales por los valores por defecto. ¿Continuar?').then((ok) => ok && changeTypology(v));
+            const cur = useStore.getState().current();
+            useStore.getState().openBase(v);
+            toast(`${TYPOLOGIES.find((t) => t.id === v)?.name ?? v} base, limpio.${cur.baseOf ? '' : ` "${cur.name}" queda como estaba.`} Para conservar lo que hagas, Guardar le pone nombre.`);
           }}
         >
+          {!project.baseOf && !templates.some((x) => x.name.trim().toLowerCase() === project.name.trim().toLowerCase()) && (
+            <option value="actual">{project.name} (sin guardar)</option>
+          )}
           {templates.length > 0 && (
             <optgroup label="Mis diseños">
               {templates.map((t) => (
@@ -164,12 +171,14 @@ export default function LeftPanel({ model }: { model: Model }) {
               ))}
             </optgroup>
           )}
+          <optgroup label="Tipologías base (siempre limpias)">
           {TYPOLOGIES.map((t) => (
             <option key={t.id} value={t.id} disabled={t.status === 'pendiente'}>
               {t.name}
               {t.status === 'pendiente' ? ' (pendiente)' : ''}
             </option>
           ))}
+          </optgroup>
         </select>
         <div className="small muted" style={{ marginTop: 6 }}>
           {typ.description}
