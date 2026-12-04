@@ -156,6 +156,7 @@ function ViewportTools() {
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
   const hint = useStore((s) => s.addHint);
+  const measures = useStore((s) => s.measures);
   const tablaMode = useStore((s) => s.tablaMode);
   const setTablaMode = useStore((s) => s.setTablaMode);
   const copyPick = useStore((s) => s.copyPick);
@@ -181,7 +182,10 @@ function ViewportTools() {
         <button className={`btn ${tool === 'tornillo' ? 'on' : ''}`} title="Colocar un tornillo: se imanta a los orificios de la pieza de atrás (Esc para salir)" onClick={() => (useStore.getState().setMoving(null), setTool(tool === 'tornillo' ? 'seleccionar' : 'tornillo'))}>
           ＋ Tornillo
         </button>
-        <button className={`btn ${tool === 'escuadras' ? 'on' : ''}`} title="Ubicar o quitar escuadras a mano (Esc para salir)" onClick={() => setTool(tool === 'escuadras' ? 'seleccionar' : 'escuadras')}>
+        <button className={`btn ${tool === 'medir' ? 'on' : ''}`} title="Medir entre dos puntos: se imanta a esquinas, aristas y caras de las piezas (R)" onClick={() => setTool(tool === 'medir' ? 'seleccionar' : 'medir')}>
+          Medir
+        </button>
+                <button className={`btn ${tool === 'escuadras' ? 'on' : ''}`} title="Ubicar o quitar escuadras a mano (Esc para salir)" onClick={() => setTool(tool === 'escuadras' ? 'seleccionar' : 'escuadras')}>
           Escuadras
         </button>
       </div>
@@ -232,6 +236,25 @@ function ViewportTools() {
         </>
       )}
     </div>
+    {tool === 'medir' && !copyPick && (
+      <div className="add-hint">
+        <b>Medir</b> · {hint}{' '}
+        {measures.length > 0 && (
+          <button className="btn small" onClick={() => useStore.getState().setMeasures([])}>
+            Borrar medidas ({measures.length})
+          </button>
+        )}{' '}
+        <span className="muted">· Esc para salir</span>
+      </div>
+    )}
+    {tool !== 'medir' && measures.length > 0 && (
+      <div className="add-hint" style={{ top: 'auto', bottom: 44 }}>
+        {measures.length} medida(s) a la vista{' '}
+        <button className="btn small" onClick={() => useStore.getState().setMeasures([])}>
+          Borrar
+        </button>
+      </div>
+    )}
     {tool === 'escuadras' && (
       <div className="add-hint">
         <b>Escuadras</b> · En verde, los lugares donde entra una escuadra (sólo rincones interiores). Clic en una verde para ponerla, clic en una puesta para quitarla. <span className="muted">· Esc para salir</span>
@@ -375,6 +398,11 @@ export default function App() {
           select(null);
           toast('Pieza oculta · Shift+O muestra todo');
         }
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'r' || e.key === 'R')) {
+        const st = useStore.getState();
+        st.setTool(st.tool === 'medir' ? 'seleccionar' : 'medir');
         return;
       }
       if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) {

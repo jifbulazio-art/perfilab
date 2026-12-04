@@ -84,7 +84,7 @@ interface State {
   /** tornillo que se está moviendo con la herramienta (de una unión o libre) */
   moving: { jointKey: string; uv: [number, number] } | { freeId: string } | null;
   setMoving: (m: State['moving']) => void;
-  tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla';
+  tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla' | 'medir';
   /** copiar de otra pieza: se espera el clic sobre la pieza origen */
   copyPick: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' } | null;
   setCopyPick: (c: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' } | null) => void;
@@ -98,13 +98,16 @@ interface State {
   markAll: boolean;
   /** flechas para mover la pieza seleccionada (tecla M) */
   moveMode: boolean;
+  /** mediciones hechas con la herramienta Medir (coordenadas del mueble) */
+  measures: { a: [number, number, number]; b: [number, number, number] }[];
+  setMeasures: (m: State['measures']) => void;
   setMoveMode: (on: boolean) => void;
   setMarkAll: (on: boolean) => void;
   setTablaMode: (m: 'auto' | 'puntos') => void;
   setFreeLength: (n: number) => void;
   addHint: string | null;
   setAddHint: (h: string | null) => void;
-  setTool: (t: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla') => void;
+  setTool: (t: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla' | 'medir') => void;
   restoreMembers: () => void;
 
   newProject: (typologyId: string) => void;
@@ -272,6 +275,8 @@ export const useStore = create<State>()(
       setWarnMark: (warnMark) => set({ warnMark }),
       markAll: false,
       moveMode: false,
+      measures: [],
+      setMeasures: (measures) => set({ measures }),
       setMoveMode: (moveMode) => set({ moveMode }),
       setMarkAll: (markAll) => set({ markAll }),
       setTablaMode: (tablaMode) => set({ tablaMode }),

@@ -19,6 +19,7 @@ import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
 import PolyPicker from './PolyPicker';
 import MoveGizmo from './MoveGizmo';
+import MeasureTool, { MeasureLine, fmt as fmtMm } from './MeasureTool';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
@@ -581,6 +582,7 @@ export default function Viewer({ model }: { model: Model }) {
   };
   const asm = model.assembly;
   const warnMark = useStore((s) => s.warnMark);
+  const measures = useStore((s) => s.measures);
   const multiRaw = useStore((s) => s.multi);
   const multiSel = selection && multiRaw.includes(selection.key) ? multiRaw : [];
   useStore((s) => s.moveMode);
@@ -642,6 +644,11 @@ export default function Viewer({ model }: { model: Model }) {
     labels.push({ pos: mid(selMember.start, e), text: `${selMember.id} · ${Math.round(selMember.length * 10) / 10} mm`, color: '#ffb02e' });
   }
   if (selJoint) labels.push({ pos: selJoint.point, text: selJoint.id, color: '#ffb02e' });
+  for (const ms of measures) {
+    const d = [0, 1, 2].map((i) => Math.abs(ms.b[i] - ms.a[i]));
+    const parts = (['X', 'Y', 'Z'] as const).map((n, i) => (d[i] > 0.5 && d.filter((v) => v > 0.5).length > 1 ? `${n} ${fmtMm(d[i])}` : '')).filter(Boolean);
+    labels.push({ pos: mid(ms.a, ms.b), text: `${fmtMm(Math.hypot(d[0], d[1], d[2]))} mm${parts.length ? ` (${parts.join(' · ')})` : ''}`, color: '#ffb02e' });
+  }
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
@@ -690,6 +697,7 @@ export default function Viewer({ model }: { model: Model }) {
                 e.stopPropagation();
                 if (!clickAllowed()) return;
                 if (useStore.getState().copyPick) return applyCopy(model, m.key);
+                if (tool === 'medir') return;
                 if (tool === 'tornillo') return placeScrew(m.key);
                 if (tool === 'tabla') {
                   if (tablaMode === 'puntos') return;
@@ -755,6 +763,7 @@ export default function Viewer({ model }: { model: Model }) {
         {tool === 'tabla' && tablaMode === 'auto' && !tpick && tcand && !('error' in tcand) && <GhostPanel pn={tcand.panel} />}
         {tool === 'tabla' && tablaMode === 'auto' && pickPanel && !('error' in pickPanel) && <GhostPanel pn={pickPanel} />}
         {tool === 'tabla' && tablaMode === 'puntos' && flags.explode === 0 && <PolyPicker model={model} thickness={boardT} />}
+        {tool === 'medir' && flags.explode === 0 ? <MeasureTool model={model} /> : measures.map((ms, i) => <MeasureLine key={i} a={ms.a} b={ms.b} />)}
         {tool === 'agregar' && cand && !('error' in cand) && (
           <MemberMesh
             key={`ghost-${cand.geometry.member.start.join(',')}-${cand.geometry.member.length}`}
@@ -797,7 +806,7 @@ export default function Viewer({ model }: { model: Model }) {
                     }
                     return;
                   }
-                  if (tool === 'tabla') return;
+                  if (tool === 'tabla' || tool === 'medir') return;
                   select({ kind: 'panel', key: pn.key });
                 }}
                 onMove={onPanelMove(pn)}
