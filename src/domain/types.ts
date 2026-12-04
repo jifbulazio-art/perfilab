@@ -385,6 +385,8 @@ export interface Project {
   endCaps?: Record<string, boolean>;
   /** dirección de la veta elegida por tabla (clave de la tabla → eje) */
   panelGrain?: Record<string, 'x' | 'y'>;
+  /** piezas base estiradas/acortadas una por una: key → [mm en el extremo 0, mm en el extremo 1] (+ alarga) */
+  memberTrim?: Record<string, [number, number]>;
   /** última versión guardada a mano (Guardar); lo demás es el borrador en curso */
   saved?: ProjectSnapshot;
   /** diseño base de una tipología (se abre siempre limpio; Guardar crea un diseño propio) */
@@ -435,6 +437,8 @@ export interface Template {
   extraPanels?: ExtraPanel[];
   endCaps?: Record<string, boolean>;
   panelGrain?: Record<string, 'x' | 'y'>;
+  /** piezas base estiradas/acortadas una por una: key → [mm en el extremo 0, mm en el extremo 1] (+ alarga) */
+  memberTrim?: Record<string, [number, number]>;
   removed?: string[];
   jointOverrides?: Record<string, Partial<JointSpec>>;
   memberColors?: Record<string, string>;
@@ -489,6 +493,8 @@ export interface ProjectSnapshot {
   freeScrews: FreeScrew[];
   endCaps: Record<string, boolean>;
   panelGrain?: Record<string, 'x' | 'y'>;
+  /** piezas base estiradas/acortadas una por una: key → [mm en el extremo 0, mm en el extremo 1] (+ alarga) */
+  memberTrim?: Record<string, [number, number]>;
 }
 
 /** Tabla agregada: apoya sobre el grupo de perfiles horizontales conectados a la pieza `a`. */

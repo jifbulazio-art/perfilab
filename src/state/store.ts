@@ -290,6 +290,7 @@ export const useStore = create<State>()(
 
       newProject: (typologyId) => {
         const p = newProjectFromTypology(typologyId);
+        p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, selection: null, view: 'diseno' }));
       },
       openProject: (id) => set({ currentId: id, selection: null, view: 'diseno' }),
@@ -308,6 +309,7 @@ export const useStore = create<State>()(
           createdAt: now,
           updatedAt: now,
         };
+        copy.saved = snapshotOf(copy);
         set((s) => ({ projects: [...s.projects, copy], currentId: nid, selection: null }));
       },
       deleteProject: (id) =>
@@ -315,6 +317,7 @@ export const useStore = create<State>()(
           const rest = s.projects.filter((p) => p.id !== id);
           if (!rest.length) {
             const p = newProjectFromTypology('escritorio');
+            p.saved = snapshotOf(p);
             return { projects: [p], currentId: p.id };
           }
           return { projects: rest, currentId: s.currentId === id ? rest[0].id : s.currentId };
@@ -323,6 +326,7 @@ export const useStore = create<State>()(
         const nid = get().projects.some((x) => x.id === p.id) ? `prj-${Math.random().toString(36).slice(2, 10)}` : p.id;
         const base = newProjectFromTypology(p.typologyId);
         const merged: Project = { ...base, ...p, id: nid, purchase: { ...base.purchase, ...p.purchase }, loads: { ...base.loads, ...p.loads } };
+        merged.saved = snapshotOf(merged);
         set((s) => ({ projects: [...s.projects, merged], currentId: nid, view: 'diseno' }));
       },
       changeTypology: (typologyId) => {
@@ -370,7 +374,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) } };
+          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}) };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -391,6 +395,7 @@ export const useStore = create<State>()(
         p.memberColors = { ...(t.memberColors ?? {}) };
         p.endCaps = { ...(t.endCaps ?? {}) };
         p.panelGrain = { ...(t.panelGrain ?? {}) };
+        p.memberTrim = structuredClone(t.memberTrim ?? {});
         p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
@@ -446,7 +451,8 @@ export const useStore = create<State>()(
         }
         return st as State;
       },
-      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects, currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
+      // los cambios sin guardar NO se escriben: al recargar, cada proyecto vuelve a su último "Guardar"
+      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects.map((p) => (p.saved ? { ...p, panelGrain: undefined, memberTrim: undefined, ...p.saved } : p)), currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
     },
   ),
 );
@@ -464,11 +470,12 @@ export function snapshotOf(p: Project): ProjectSnapshot {
     freeScrews: p.freeScrews ?? [],
     endCaps: p.endCaps ?? {},
     ...(p.panelGrain && Object.keys(p.panelGrain).length ? { panelGrain: p.panelGrain } : {}),
+    ...(p.memberTrim && Object.keys(p.memberTrim).length ? { memberTrim: p.memberTrim } : {}),
   });
 }
 
 export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
-  return { ...p, panelGrain: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
+  return { ...p, panelGrain: undefined, memberTrim: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
 }
 
 /** ¿Hay cambios sin guardar? */

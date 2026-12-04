@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import type { Model } from '../engine/model';
@@ -35,25 +35,75 @@ const faceTxt = (f: string) => f.replace('+', '+').toUpperCase();
  * Largo de una pieza del diseño base: cambiarlo cambia la medida general que la
  * define (ancho, profundidad o altura), y todo el mueble se acomoda.
  */
+const END_NAMES: Record<'x' | 'y' | 'z', [string, string]> = { x: ['izquierdo', 'derecho'], y: ['delantero', 'trasero'], z: ['de abajo', 'de arriba'] };
+
+/** Largo de una pieza base: sólo esa pieza (por defecto) o el mueble entero. */
 function BaseLength({ m }: { m: Member }) {
   const project = useProject();
+  const [side, setSide] = useState<'1' | '0' | 'ambos'>('1');
   const param = m.axis === 'x' ? 'width' : m.axis === 'y' ? 'depth' : 'height';
-  const name = { width: 'Ancho', depth: 'Profundidad', height: 'Altura total' }[param];
+  const name = { width: 'ancho', depth: 'profundidad', height: 'altura total' }[param];
   const cur = Number(project.params[param]);
-  if (!Number.isFinite(cur)) return null;
+  const trim = project.memberTrim?.[m.key] ?? [0, 0];
+  const orig = m.length - trim[0] - trim[1];
+  const ends = END_NAMES[m.axis];
+  const setTrim = (t: [number, number]) => {
+    const all = { ...(project.memberTrim ?? {}) };
+    if (!t[0] && !t[1]) delete all[m.key];
+    else all[m.key] = [Math.round(t[0] * 10) / 10, Math.round(t[1] * 10) / 10];
+    useStore.getState().updateProject({ memberTrim: all });
+  };
   return (
-    <Field label="Largo" help={`Cambia el ${name} del mueble en la misma cantidad: todas las piezas en esa dirección se ajustan juntas.`}>
-      <NumInput
-        value={Math.round(m.length * 10) / 10}
-        unit="mm"
-        step={10}
-        min={Math.max(1, m.length - (cur - { width: 200, depth: 150, height: 150 }[param]))}
-        onChange={(v) => {
-          if (v == null || !(v > 0)) return;
-          useStore.getState().setParam(param, Math.round((cur + (v - m.length)) * 10) / 10);
-        }}
-      />
-    </Field>
+    <>
+      <Field label="Largo" help="Sólo esta pieza: el resto del mueble no se mueve. Si un extremo deja de tocar la pieza a la que iba unido, esa unión se quita y el extremo queda libre (con tapa). También podés tirar de las bolitas naranjas de los extremos.">
+        <NumInput
+          value={Math.round(m.length * 10) / 10}
+          unit="mm"
+          step={10}
+          min={10}
+          onChange={(v) => {
+            if (v == null || !(v >= 10)) return;
+            const d = v - m.length;
+            if (side === 'ambos') setTrim([trim[0] + d / 2, trim[1] + d / 2]);
+            else if (side === '0') setTrim([trim[0] + d, trim[1]]);
+            else setTrim([trim[0], trim[1] + d]);
+          }}
+        />
+      </Field>
+      <Field label="Se mueve" help="Qué extremo cambia al escribir el largo.">
+        <select className="inp" value={side} onChange={(e) => setSide(e.target.value as typeof side)}>
+          <option value="1">extremo {ends[1]}</option>
+          <option value="0">extremo {ends[0]}</option>
+          <option value="ambos">los dos (queda centrada)</option>
+        </select>
+      </Field>
+      {(trim[0] !== 0 || trim[1] !== 0) && (
+        <div className="row small" style={{ gap: 6, alignItems: 'center', margin: '2px 0 6px' }}>
+          <span className="muted">
+            Original {Math.round(orig * 10) / 10} mm ({trim[0] ? `${trim[0] > 0 ? '+' : ''}${trim[0]} ${ends[0]}` : ''}
+            {trim[0] && trim[1] ? ', ' : ''}
+            {trim[1] ? `${trim[1] > 0 ? '+' : ''}${trim[1]} ${ends[1]}` : ''})
+          </span>
+          <button className="btn sm" onClick={() => setTrim([0, 0])}>
+            Volver al original
+          </button>
+        </div>
+      )}
+      {Number.isFinite(cur) && (
+        <Field label={`Mueble: ${name}`} help={`Cambia el ${name} de todo el mueble: todas las piezas en esa dirección se ajustan juntas (es lo que hacía antes el campo Largo).`}>
+          <NumInput
+            value={Math.round(cur * 10) / 10}
+            unit="mm"
+            step={10}
+            min={{ width: 200, depth: 150, height: 150 }[param]}
+            onChange={(v) => {
+              if (v == null || !(v > 0)) return;
+              useStore.getState().setParam(param, v);
+            }}
+          />
+        </Field>
+      )}
+    </>
   );
 }
 
@@ -61,7 +111,6 @@ function BaseLength({ m }: { m: Member }) {
 function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
   const ms = keys.map((k) => model.assembly.members.find((m) => m.key === k)).filter((m): m is Member => !!m);
   const st = useStore.getState();
-  const extras = ms.filter((m) => m.key.startsWith('extra-'));
   return (
     <Section title={`${ms.length} piezas seleccionadas`}>
       <div className="small" style={{ marginBottom: 8, lineHeight: 1.6 }}>
@@ -73,7 +122,7 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
       </div>
       <div className="small muted" style={{ marginBottom: 8 }}>Ctrl+clic (o Shift+clic) suma o saca piezas. Esc o clic en el vacío limpia la selección.</div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-        <button className="btn sm" disabled={!extras.length} title="Hacé clic después en la pieza de la que querés copiar el largo (p. ej. una pata). Se aplica a los perfiles agregados de la selección." onClick={() => st.setCopyPick({ target: extras.map((m) => m.key), what: 'largo' })}>
+        <button className="btn sm" title="Hacé clic después en la pieza de la que querés copiar el largo (p. ej. una pata). En las piezas base sólo cambia esa pieza." onClick={() => st.setCopyPick({ target: ms.map((m) => m.key), what: 'largo' })}>
           Copiar largo de…
         </button>
         <button className="btn sm" title="Hacé clic después en la pieza modelo: todas toman su largo, perfil, color y tapas" onClick={() => st.setCopyPick({ target: ms.map((m) => m.key), what: 'todo' })}>
@@ -86,7 +135,6 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
           Eliminar (Supr)
         </button>
       </div>
-      {extras.length < ms.length && <div className="small muted" style={{ marginTop: 6 }}>El largo sólo se copia a perfiles agregados; el de las piezas base sale de las medidas generales.</div>}
     </Section>
   );
 }
@@ -158,11 +206,9 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
         </Field>
         <div className="small muted">Sólo esta pieza. El color general se cambia en Terminación (panel izquierdo).</div>
         <div className="row" style={{ marginTop: 10, gap: 6, flexWrap: 'wrap' }}>
-          {m.key.startsWith('extra-') && (
-            <button className="btn sm" title="Hacé clic después en otra pieza (p. ej. una pata) y esta toma su mismo largo" onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'largo' })}>
-              Copiar largo de…
-            </button>
-          )}
+          <button className="btn sm" title="Hacé clic después en otra pieza (p. ej. una pata) y esta toma su mismo largo" onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'largo' })}>
+            Copiar largo de…
+          </button>
           <button className="btn sm" title="Hacé clic después en otra pieza: esta toma su largo, perfil, color y tapas" onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'todo' })}>
             Copiar diseño de…
           </button>
@@ -186,7 +232,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
         {!m.key.startsWith('extra-') && <BaseLength m={m} />}
         {!m.key.startsWith('extra-') && (
           <div className="small muted" style={{ marginTop: 6 }}>
-            Pieza base: su perfil y posición salen de los parámetros del panel izquierdo. Si la eliminás, se recupera desde la lista (panel derecho sin selección) o con "Recuperar todas".
+            Pieza base: su perfil y posición salen de los parámetros del panel izquierdo; el largo se puede cambiar sólo para esta pieza. Si la eliminás, se recupera desde la lista (panel derecho sin selección) o con "Recuperar todas".
           </div>
         )}
       </Section>
@@ -395,9 +441,14 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
           <button className="btn sm" title="Hacé clic después en la pieza contra la que tiene que llegar: el largo se ajusta solo y la sigue si cambian las medidas. También podés arrastrar la bolita naranja del extremo en el 3D." onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'hasta' })}>
             Estirar hasta…
           </button>
+          {def.dir === 'z' && (def.sign ?? 1) < 0 && def.to !== '@piso' && (
+            <button className="btn sm" title="Baja hasta el piso como las patas del mueble, lleva su mismo pie, y sigue a la altura si la cambiás" onClick={() => update(def.id, { to: '@piso' })}>
+              Es pata (hasta el piso)
+            </button>
+          )}
           {def.to && (
             <button className="btn sm" title="Deja de seguir a esa pieza y queda con el largo actual" onClick={() => update(def.id, { to: undefined, length: m.length })}>
-              Soltar de {idOf(def.to)}
+              {def.to === '@piso' ? 'Dejar de ser pata (largo fijo)' : `Soltar de ${idOf(def.to)}`}
             </button>
           )}
           <button className="btn sm" onClick={() => update(def.id, { sign: (def.sign ?? 1) > 0 ? -1 : 1, to: undefined })}>

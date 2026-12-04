@@ -182,18 +182,46 @@ function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip,
 }
 
 /**
- * Manija para estirar un perfil libre con el mouse: se mueve sobre el eje del
- * perfil, con imán a las caras de las piezas que cruza (queda "hasta" esa pieza)
- * y a una grilla de 5 mm.
+ * Manijas para estirar: perfiles agregados libres (en la punta) y piezas base
+ * (en los dos extremos; sólo cambia esa pieza, el resto del mueble queda igual).
  */
 function StretchHandle({ m, model }: { m: Member; model: Model }) {
-  const { camera, gl } = useThree();
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
-  const catalog = useStore((s) => s.catalog);
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
+  if (def) {
+    if (def.kind !== 'libre' && def.kind !== 'extremo') return null;
+    return <EndHandle m={m} model={model} sign={def.sign ?? 1} apply={(length, to) => useStore.getState().updateExtraMember(def.id, { length, to })} />;
+  }
+  if (m.key.startsWith('extra-')) return null;
+  // pieza base: una manija en cada extremo; sólo cambia esta pieza
+  const setEnd = (end: 0 | 1) => (length: number) => {
+    // valores del momento en que se empezó a arrastrar (m y project son de ese render)
+    const cur = project.memberTrim?.[m.key] ?? [0, 0];
+    const next: [number, number] = [...cur];
+    next[end] = Math.round((cur[end] + (length - m.length)) * 10) / 10;
+    const all = { ...(useStore.getState().current().memberTrim ?? {}) };
+    if (!next[0] && !next[1]) delete all[m.key];
+    else all[m.key] = next;
+    useStore.getState().updateProject({ memberTrim: all });
+  };
+  const orig = m.length - (project.memberTrim?.[m.key]?.[0] ?? 0) - (project.memberTrim?.[m.key]?.[1] ?? 0);
+  return (
+    <>
+      <EndHandle m={m} model={model} sign={1} apply={setEnd(1)} original={orig + (project.memberTrim?.[m.key]?.[0] ?? 0)} />
+      <EndHandle m={m} model={model} sign={-1} apply={setEnd(0)} original={orig + (project.memberTrim?.[m.key]?.[1] ?? 0)} />
+    </>
+  );
+}
+
+/**
+ * Manija en un extremo de un perfil: se mueve sobre su eje con imán a las caras
+ * de las piezas que cruza (queda "hasta" esa pieza), al largo original y a 5 mm.
+ * sign = 1 → extremo final (el inicio queda fijo); -1 → extremo inicial.
+ */
+function EndHandle({ m, model, sign, apply, original }: { m: Member; model: Model; sign: 1 | -1; apply: (length: number, to?: string) => void; original?: number }) {
+  const { camera, gl } = useThree();
+  const catalog = useStore((s) => s.catalog);
   const [hot, setHot] = useState(false);
-  if (!def || (def.kind !== 'libre' && def.kind !== 'extremo')) return null;
-  const sign = def.sign ?? 1;
   const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
   const base = sign > 0 ? m.start[i] : m.start[i] + m.length;
   const tip: Vec3 = [...m.start];
@@ -210,7 +238,16 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
     const P0 = toW(tip);
     const U = toW(dirV).normalize();
     // caras de otras piezas sobre el eje (para el imán)
-    const faces: { at: number; key: string }[] = [];
+    const faces: { at: number; key?: string; label: string }[] = [];
+    if (original && Math.abs(original - m.length) > 0.5) faces.push({ at: original, label: 'largo original' });
+    if (m.axis === 'z' && sign < 0) {
+      // piso: el mismo nivel que las patas (un perfil agregado queda como pata y sigue a la altura)
+      const legs = model.assembly.members.filter((o) => o.role === 'pata' && o.axis === 'z' && !o.key.startsWith('extra-'));
+      if (legs.length) {
+        const fz = Math.min(...legs.map((o) => o.start[2]));
+        if (base - fz > 5) faces.push({ at: base - fz, key: m.key.startsWith('extra-') ? '@piso' : undefined, label: m.key.startsWith('extra-') ? 'piso (queda como pata)' : 'piso' });
+      }
+    }
     for (const o of model.assembly.members) {
       if (o.key === m.key) continue;
       const po = catalog.profiles.find((x) => x.id === o.profileId)!;
@@ -220,12 +257,13 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
       // la línea del perfil tiene que pasar por la sección de la otra pieza
       const others = ([0, 1, 2] as const).filter((k) => k !== i);
       if (!others.every((k) => m.start[k] > lo(k) - 1 && m.start[k] < hi(k) + 1)) continue;
-      const f = sign > 0 ? lo(i as 0 | 1 | 2) : hi(i as 0 | 1 | 2);
-      const L = (f - base) * sign;
-      if (L > 5) faces.push({ at: L, key: o.key });
+      for (const [f, what] of [[sign > 0 ? lo(i as 0 | 1 | 2) : hi(i as 0 | 1 | 2), 'hasta'], [sign > 0 ? hi(i as 0 | 1 | 2) : lo(i as 0 | 1 | 2), 'pasando']] as const) {
+        const L = (f - base) * sign;
+        if (L > 5) faces.push({ at: L, key: what === 'hasta' ? o.key : undefined, label: `${what} ${o.id}` });
+      }
     }
     let raf = 0;
-    let pending: { length: number; to?: string } | null = null;
+    let pending: { length: number; to?: string; label?: string } | null = null;
     const move = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
@@ -237,15 +275,16 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
       const den = 1 - b * b;
       if (den < 1e-6) return;
       const t = (b * e2 - d) / den;
-      let L = Math.max(10, m.length + t);
-      const near = faces.filter((f) => Math.abs(f.at - L) < 20).sort((a, c) => Math.abs(a.at - L) - Math.abs(c.at - L))[0];
-      if (near) pending = { length: near.at, to: near.key };
-      else pending = { length: (L = Math.round(L / 5) * 5) };
+      const L = Math.max(10, m.length + t);
+      const tol = Math.max(6, Math.min(30, camera.position.distanceTo(P0) * 0.01));
+      const near = faces.filter((f) => Math.abs(f.at - L) < tol).sort((a, c) => Math.abs(a.at - L) - Math.abs(c.at - L))[0];
+      pending = near ? { length: near.at, to: near.key, label: near.label } : { length: Math.round(L / 5) * 5 };
       if (!raf)
         raf = requestAnimationFrame(() => {
           raf = 0;
-          if (pending) useStore.getState().updateExtraMember(def.id, { length: pending.length, to: pending.to });
-          useStore.getState().setAddHint(pending?.to ? `Hasta ${model.assembly.members.find((x) => x.key === pending!.to)?.id} (${Math.round(pending.length)} mm)` : `Largo ${Math.round(pending?.length ?? 0)} mm`);
+          if (!pending) return;
+          apply(pending.length, pending.to);
+          useStore.getState().setAddHint(`Largo ${Math.round(pending.length * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''}${original ? ` · original ${Math.round(original)} mm` : ''}`);
         });
     };
     const up = () => {
@@ -253,7 +292,7 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
       dragGuard.until = performance.now() + 150;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      setTimeout(() => useStore.getState().setAddHint(null), 1200);
+      setTimeout(() => useStore.getState().setAddHint(null), 1500);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -753,7 +792,7 @@ export default function Viewer({ model }: { model: Model }) {
             p={{ id: 'ghost-screw', kind: 'screw', group: 'escuadras-libres', origin: scand.from, u: [(scand.from[0] - scand.to[0]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[1] - scand.to[1]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[2] - scand.to[2]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number]))], length: Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), d: 8, dk: 13, k: 8, head: 'allen' }}
           />
         )}
-        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && selection.key.startsWith('extra-') && (() => {
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && (() => {
           const sm = asm.members.find((x) => x.key === selection.key);
           return sm ? (useStore.getState().moveMode ? <MoveGizmo key={sm.key} m={sm} model={model} /> : <StretchHandle key={sm.key} m={sm} model={model} />) : null;
         })()}

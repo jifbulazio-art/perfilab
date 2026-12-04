@@ -17,7 +17,7 @@ export function applyCopy(model: Model, srcKey: string) {
   for (const t of targets) if (copyOne(model, srcKey, t, pick.what, true)) ok++;
   st.select(null);
   useStore.setState({ multi: targets, selection: { kind: 'member', key: targets[0] } });
-  toast(ok ? `Copiado de ${src?.id} a ${ok} pieza(s)${ok < targets.length ? ` (${targets.length - ok} sin cambios o del diseño base)` : ''}` : 'Nada para copiar.');
+  toast(ok ? `Copiado de ${src?.id} a ${ok} pieza(s)${ok < targets.length ? ` (${targets.length - ok} sin cambios)` : ''}` : 'Nada para copiar.');
 }
 
 function copyOne(model: Model, srcKey: string, dstKey: string, what: 'largo' | 'todo' | 'hasta', quiet: boolean): boolean {
@@ -46,7 +46,12 @@ function copyOne(model: Model, srcKey: string, dstKey: string, what: 'largo' | '
   }
   if (def) {
     const patch: Record<string, unknown> = {};
-    if (Math.abs(src.length - dst.length) > 0.05) {
+    const legLike = src.role === 'pata' && dst.axis === 'z' && (def.kind === 'libre' || def.kind === 'extremo') && (def.sign ?? 1) < 0;
+    if (legLike && def.to !== '@piso') {
+      // copiar de una pata a un perfil que baja → queda como pata: hasta el piso y sigue a la altura
+      Object.assign(patch, { to: '@piso' });
+      done.push('pata hasta el piso');
+    } else if (!legLike && Math.abs(src.length - dst.length) > 0.05) {
       if (def.kind === 'libre' || def.kind === 'extremo') Object.assign(patch, { length: src.length, to: undefined });
       else {
         const A = members.find((x) => x.key === def.a);
@@ -61,8 +66,16 @@ function copyOne(model: Model, srcKey: string, dstKey: string, what: 'largo' | '
       done.push('perfil');
     }
     if (Object.keys(patch).length) st.updateExtraMember(def.id, patch);
-  } else if (pick.what === 'largo') {
-    toast('El largo de las piezas base lo definen las medidas del panel izquierdo; sólo se puede copiar a perfiles agregados.');
+  } else if (Math.abs(src.length - dst.length) > 0.05) {
+    // pieza base: sólo cambia ella (se mueve su extremo final)
+    const p2 = st.current();
+    const t = p2.memberTrim?.[dst.key] ?? [0, 0];
+    const all = { ...(p2.memberTrim ?? {}) };
+    const n: [number, number] = [t[0], Math.round((t[1] + src.length - dst.length) * 10) / 10];
+    if (!n[0] && !n[1]) delete all[dst.key];
+    else all[dst.key] = n;
+    st.updateProject({ memberTrim: all });
+    done.push(`largo ${Math.round(src.length * 10) / 10} mm`);
   }
   if (pick.what === 'todo') {
     const c = project.memberColors?.[src.key] ?? null;

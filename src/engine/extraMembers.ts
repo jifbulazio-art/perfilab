@@ -213,6 +213,15 @@ export function resolveEndCap(def: ExtraMember, members: RawMember[], cat: Catal
   return { member, joints, posMin: 0, posMax: 0, length: L };
 }
 
+/** `to` especial: el perfil vertical llega al piso, como las patas. */
+export const FLOOR = '@piso';
+
+/** Nivel de apoyo de las patas del mueble (abajo de su perfil). */
+export function floorZ(members: RawMember[]): number {
+  const legs = members.filter((m) => m.role === 'pata' && m.axis === 'z' && !m.key.startsWith('extra-'));
+  return legs.length ? Math.min(...legs.map((m) => m.start[2])) : 0;
+}
+
 /**
  * "Estirar hasta": el extremo libre llega a la cara de la pieza `def.to`.
  * Devuelve el largo, o null si esa pieza no está en la dirección del perfil.
@@ -232,6 +241,14 @@ function applyReach(def: ExtraMember, g: BridgeGeometry, members: RawMember[], c
   const m = g.member;
   const i = axisIndex(m.axis);
   const base = sign > 0 ? m.start[i] : m.start[i] + m.length;
+  if (def.to === FLOOR) {
+    // pata: baja hasta el mismo nivel que las patas del mueble (y lleva su mismo pie)
+    const fz = floorZ(members);
+    if (m.axis !== 'z' || sign > 0 || base - fz < 5) return g;
+    const start: Vec3 = [...m.start];
+    start[2] = fz;
+    return { ...g, member: { ...m, role: 'pata', start, length: base - fz }, length: base - fz };
+  }
   const L = reachLength(m.axis, base, sign, def.to, members, cat);
   if (L == null) return g;
   const start: Vec3 = [...m.start];

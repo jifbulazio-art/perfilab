@@ -338,6 +338,16 @@ export default function App() {
   const bottomOpen = useStore((s) => s.bottomOpen);
   const toggleBottom = useStore((s) => s.toggleBottom);
   const dragBase = useRef(layout);
+  // cerrar o recargar la pestaña con cambios sin guardar → el navegador pregunta
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (!useStore.getState().projects.some((p) => isDirty(p))) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, []);
   const lastSize = useRef({ left: 300, right: 300 });
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
   const collapse = (side: 'left' | 'right') => {

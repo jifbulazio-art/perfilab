@@ -47,6 +47,10 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     if (dividers.length) gen = typ.generate(project.params, catalog, { removed, dividers });
   }
 
+  // piezas base estiradas/acortadas una por una (sin tocar el resto del mueble)
+  const trimmed = applyMemberTrim(gen, project.memberTrim, catalog);
+  gen = trimmed;
+
   // ---------------------------------------------- piezas (orden estable → IDs)
   const raw = gen.members.filter((m) => !removed.has(m.key));
   const genJoints = [...gen.joints];
@@ -182,4 +186,44 @@ export function memberCenter(m: Member): Vec3 {
   const c: Vec3 = [...m.start];
   c[axisIndex(m.axis)] += m.length / 2;
   return c;
+}
+
+type Gen = ReturnType<NonNullable<ReturnType<typeof getTypology>['generate']>>;
+
+/**
+ * Aplica los largos individuales de piezas base. Las uniones que dejan de
+ * tocarse se quitan (el extremo queda libre, con su tapa) y se avisa.
+ */
+export function applyMemberTrim(gen: Gen, trim: Project['memberTrim'], catalog: Catalog): Gen {
+  const entries = Object.entries(trim ?? {}).filter(([, d]) => d && (d[0] || d[1]));
+  if (!entries.length) return gen;
+  const members = gen.members.map((m) => {
+    const d = trim![m.key];
+    if (!d || (!d[0] && !d[1])) return m;
+    const i = axisIndex(m.axis);
+    const start = [...m.start] as Vec3;
+    start[i] -= d[0];
+    return { ...m, start, length: Math.max(10, m.length + d[0] + d[1]), ends: [{ ...m.ends[0] }, { ...m.ends[1] }] as typeof m.ends };
+  });
+  const byKey = new Map(members.map((m) => [m.key, m]));
+  const changed = new Set(entries.map(([k]) => k));
+  const box = (m: (typeof members)[number]) => {
+    const p = catalog.profiles.find((x) => x.id === m.profileId);
+    return p ? memberBox(m as Member, p) : null;
+  };
+  const touch = (a: (typeof members)[number], b: (typeof members)[number]) => {
+    const A = box(a), B = box(b);
+    if (!A || !B) return true;
+    return [0, 1, 2].every((i) => Math.min(A.max[i], B.max[i]) - Math.max(A.min[i], B.min[i]) > -0.6);
+  };
+  const warnings = [...gen.warnings];
+  const joints = gen.joints.filter((j) => {
+    if (!changed.has(j.a) && !changed.has(j.b)) return true;
+    const a = byKey.get(j.a), b = byKey.get(j.b);
+    if (!a || !b || touch(a, b)) return true;
+    b.ends[j.bEnd] = { kind: 'libre', cap: gen.finishing.endCaps, covered: false };
+    warnings.push({ severity: 'info', code: 'union-quitada-largo', message: `Al cambiar el largo de una pieza, "${j.label}" dejó de tocarse: se quitó esa unión y el extremo quedó libre.`, refs: [j.a, j.b] });
+    return false;
+  });
+  return { ...gen, members, joints, warnings };
 }
