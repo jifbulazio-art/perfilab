@@ -71,3 +71,42 @@ it('postes sobre la tabla + estante agregado + postes sobre el estante', () => {
   expect(q1.start[2]).toBeCloseTo(shelf.min[2] + 18, 6);
   expect(m.warnings.filter((w) => w.code.includes('invalid'))).toHaveLength(0);
 });
+
+it('una pata agregada bajo el larguero toma el nivelador; tapas a gusto', () => {
+  const p = newProjectFromTypology('escritorio');
+  const asm = buildAssembly(p, cat);
+  const leg = asm.members.find((m) => m.key === 'pata-F1')!;
+  const rail = asm.members.find((m) => m.key === 'larguero-sup-F')!;
+  p.extraMembers = [{ id: 'k', a: rail.key, b: '', dir: 'z', pos: 750, offset: 0, profileId: null, orientation: 'canto', kind: 'libre', sign: -1, length: leg.length }];
+  p.endCaps = { 'extra-k:1': true };
+  const m = buildModel(p, cat);
+  const k = m.assembly.members.find((x) => x.key === 'extra-k')!;
+  expect(k.start[2]).toBeCloseTo(leg.start[2], 6);
+  expect(k.ends[0].kind).toBe(leg.ends[0].kind);
+  expect(m.assembly.hardware.filter((h) => /nivel/i.test(h.itemId)).reduce((a, h) => a + h.qty, 0)).toBe(5);
+});
+
+it('perfil que cierra el extremo cortado de otro (esquina)', () => {
+  const p = newProjectFromTypology('escritorio');
+  let asm = buildAssembly(p, cat);
+  const leg = asm.members.find((m) => m.key === 'pata-F2')!;
+  // corto que sale hacia adelante desde la pata
+  p.extraMembers = [{ id: 's', a: 'pata-F2', b: '', dir: 'y', pos: 300, offset: 0, profileId: null, orientation: 'canto', kind: 'libre', sign: -1, length: 500 }];
+  asm = buildAssembly(p, cat);
+  const S = asm.members.find((m) => m.key === 'extra-s')!;
+  // apuntando a la parte derecha (+x) de la cara cortada delantera (-y)
+  const c = findBridgeCandidate('extra-s', [S.start[0] + 15, S.start[1], S.start[2]], [0, -1, 0], asm.members, cat, spec, false, 800);
+  expect('error' in c).toBe(false);
+  if ('error' in c) return;
+  expect(c.def.kind).toBe('extremo');
+  expect(c.def.dir).toBe('x');
+  expect(c.def.sign).toBe(1);
+  p.extraMembers.push({ ...c.def, id: 'e' });
+  const m = buildModel(p, cat);
+  const E = m.assembly.members.find((x) => x.key === 'extra-e')!;
+  const S2 = m.assembly.members.find((x) => x.key === 'extra-s')!;
+  expect(E.start[0]).toBeCloseTo(leg.start[0] - 20, 6); // a ras del borde exterior
+  expect(E.start[1]).toBeCloseTo(S2.start[1] - 20, 6); // pegado a la cara cortada
+  expect(S2.ends[0].kind).toBe('tope');
+  expect(m.assembly.screws.some((s) => s.jointKey === 'j-extra-e-a')).toBe(true);
+});

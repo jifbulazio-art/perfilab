@@ -71,6 +71,8 @@ export type ComponentCategory =
   | 'tapa'
   | 'cubreranura'
   | 'fijacion-tablero'
+  | 'apoyo-vidrio'
+  | 'burlete'
   | 'otro';
 
 export interface ComponentItem {
@@ -93,7 +95,7 @@ export interface ComponentItem {
   notes: string;
 }
 
-export type PanelCore = 'mdf' | 'multilaminado' | 'macizo' | 'aglomerado';
+export type PanelCore = 'mdf' | 'multilaminado' | 'macizo' | 'aglomerado' | 'vidrio' | 'acrilico';
 
 export interface SurfaceMaterial {
   id: string;
@@ -340,6 +342,19 @@ export interface Assembly {
   warnings: Warning[];
   bbox: { min: Vec3; max: Vec3 };
   notes: string[];
+  /** apoyos de goma de una tabla de vidrio/acrílico */
+  pads?: GlassPad[];
+}
+
+export interface GlassPad {
+  id: string;
+  kind: 'acceso' | 'ranura' | 'adhesivo';
+  itemId: string;
+  /** centro de la base inferior del tope (dentro del agujero para 'acceso') */
+  base: Vec3;
+  /** altura total hasta donde apoya el vidrio */
+  top: number;
+  d: number;
 }
 
 // ---------------------------------------------------------------- Proyecto --
@@ -360,6 +375,10 @@ export interface Project {
   memberColors?: Record<string, string>;
   /** tornillos ubicados a mano */
   freeScrews?: FreeScrew[];
+  /** tapas terminales a gusto: "claveDePieza:0|1" → con/sin tapa (sólo extremos visibles) */
+  endCaps?: Record<string, boolean>;
+  /** última versión guardada a mano (Guardar); lo demás es el borrador en curso */
+  saved?: ProjectSnapshot;
   purchase: PurchaseSettings;
   loads: LoadSettings;
   variantGroup: string;
@@ -404,6 +423,7 @@ export interface Template {
   createdAt: string;
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];
+  endCaps?: Record<string, boolean>;
   removed?: string[];
   jointOverrides?: Record<string, Partial<JointSpec>>;
   memberColors?: Record<string, string>;
@@ -432,13 +452,29 @@ export interface ExtraMember {
   profileId: string | null; // null = mismo perfil que A
   orientation: 'canto' | 'plano';
   /** 'puente' (por defecto): va hasta la pieza paralela de enfrente. 'libre': sale de la cara con un largo fijo. */
-  kind?: 'puente' | 'libre';
+  kind?: 'puente' | 'libre' | 'extremo';
+  /** 'extremo': extremo de la pieza A contra el que se apoya el perfil nuevo (0 = A, 1 = B) */
+  end?: 0 | 1;
   /** sentido de salida desde la cara (sólo 'libre') */
   sign?: 1 | -1;
   /** largo (sólo 'libre'), mm */
   length?: number;
   /** origen: una pieza (a = clave de pieza) o una tabla (a = clave de tabla; pos/offset = x/y desde su esquina) */
   base?: 'pieza' | 'tabla';
+}
+
+/** Lo que se guarda con "Guardar" (el diseño, sin datos de compra). */
+export interface ProjectSnapshot {
+  name: string;
+  typologyId: string;
+  params: Project['params'];
+  removed: string[];
+  jointOverrides: Project['jointOverrides'];
+  extraMembers: ExtraMember[];
+  extraPanels: ExtraPanel[];
+  memberColors: Record<string, string>;
+  freeScrews: FreeScrew[];
+  endCaps: Record<string, boolean>;
 }
 
 /** Tabla agregada: apoya sobre el grupo de perfiles horizontales conectados a la pieza `a`. */
@@ -448,6 +484,8 @@ export interface ExtraPanel {
   thickness: number;
   overhang: number;
   materialId?: string | null;
+  /** apoyada sobre los perfiles (por defecto) o calada en sus ranuras */
+  mount?: 'apoyada' | 'calada';
 }
 
 /** Tornillo ubicado a mano: atraviesa la pieza A entrando por la cara (dir, sign). */

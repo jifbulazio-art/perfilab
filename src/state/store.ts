@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Catalog, ExtraMember, ExtraPanel, FreeScrew, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
+import type { Catalog, ExtraMember, ExtraPanel, FreeScrew, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
@@ -82,6 +82,9 @@ interface State {
   moving: { jointKey: string; uv: [number, number] } | { freeId: string } | null;
   setMoving: (m: State['moving']) => void;
   tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla';
+  /** copiar de otra pieza: se espera el clic sobre la pieza origen */
+  copyPick: { target: string; what: 'largo' | 'todo' } | null;
+  setCopyPick: (c: { target: string; what: 'largo' | 'todo' } | null) => void;
   /** largo con el que se crean los perfiles libres (recuerda el último usado) */
   freeLength: number;
   setFreeLength: (n: number) => void;
@@ -98,6 +101,11 @@ interface State {
   changeTypology: (typologyId: string) => void;
 
   saveTemplate: (name: string) => void;
+  /** Guardar: el borrador pasa a ser la versión guardada (y actualiza "Mis diseños") */
+  saveCurrent: () => void;
+  /** Guardar como: copia con otro nombre; el original vuelve a su última versión guardada */
+  saveCurrentAs: (name: string) => void;
+  discardChanges: () => void;
   newFromTemplate: (id: string) => void;
   deleteTemplate: (id: string) => void;
 
@@ -111,6 +119,7 @@ interface State {
 }
 
 const first = newProjectFromTypology('escritorio', 'Escritorio de referencia 1500×700');
+first.saved = snapshotOf(first);
 
 const stamp = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString() });
 
@@ -234,6 +243,8 @@ export const useStore = create<State>()(
       setMoving: (moving) => set({ moving }),
       tool: 'seleccionar',
       freeLength: 400,
+      copyPick: null,
+      setCopyPick: (copyPick) => set({ copyPick }),
       setFreeLength: (freeLength) => set({ freeLength }),
       addHint: null,
       setAddHint: (addHint) => set({ addHint }),
@@ -283,6 +294,26 @@ export const useStore = create<State>()(
         set({ selection: null });
       },
 
+      saveCurrent: () => {
+        const p = get().current();
+        const saved = snapshotOf(p);
+        set((s) => ({ projects: s.projects.map((x) => (x.id === p.id ? { ...x, saved } : x)) }));
+        get().saveTemplate(p.name);
+      },
+      saveCurrentAs: (name) => {
+        const p = get().current();
+        const now = new Date().toISOString();
+        const nid = `prj-${Math.random().toString(36).slice(2, 10)}`;
+        const copy: Project = { ...structuredClone(p), id: nid, name: name.trim(), variantGroup: nid, variantName: 'Base', createdAt: now, updatedAt: now };
+        copy.saved = snapshotOf(copy);
+        set((s) => ({ projects: [...s.projects.map((x) => (x.id === p.id && x.saved ? applySnapshot(x, x.saved) : x)), copy], currentId: nid, selection: null }));
+        get().saveTemplate(copy.name);
+      },
+      discardChanges: () => {
+        const p = get().current();
+        if (!p.saved) return;
+        set((s) => ({ selection: null, projects: s.projects.map((x) => (x.id === p.id ? applySnapshot(x, x.saved!) : x)) }));
+      },
       saveTemplate: (name) => {
         const p = get().current();
         const norm = (x: string) => x.trim().toLowerCase();
@@ -297,6 +328,9 @@ export const useStore = create<State>()(
       newFromTemplate: (id) => {
         const t = get().templates.find((x) => x.id === id);
         if (!t) return;
+        // si ya hay un proyecto con ese nombre, se abre ése (no se crea otra copia)
+        const same = get().projects.find((x) => x.name.trim().toLowerCase() === t.name.trim().toLowerCase());
+        if (same) return set({ currentId: same.id, selection: null, view: 'diseno' });
         const p = newProjectFromTypology(t.typologyId, t.name);
         p.params = structuredClone(t.params);
         p.extraMembers = structuredClone(t.extraMembers ?? []);
@@ -304,6 +338,7 @@ export const useStore = create<State>()(
         p.removed = [...(t.removed ?? [])];
         p.jointOverrides = structuredClone(t.jointOverrides ?? {});
         p.memberColors = { ...(t.memberColors ?? {}) };
+        p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
       deleteTemplate: (id) => set((s) => ({ templates: s.templates.filter((t) => t.id !== id) })),
@@ -324,7 +359,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 4,
+      version: 6,
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {
@@ -334,6 +369,17 @@ export const useStore = create<State>()(
           // v3: superficies con tipo de alma (cantos y texturas); se conservan precios y perfiles editados
           const fresh = createDefaultCatalog();
           st.catalog = { ...st.catalog, version: 3, surfaces: fresh.surfaces };
+        }
+        if (version < 6 && st.projects) {
+          // v6: guardado manual → lo existente arranca como "guardado"
+          st.projects = st.projects.map((p) => (p.saved ? p : { ...p, saved: snapshotOf(p) }));
+        }
+        if (version < 5 && st.catalog) {
+          // v5: vidrio y acrílico, apoyos de vidrio y burletes (se agregan sin tocar lo editado)
+          const fresh = createDefaultCatalog();
+          const hasS = new Set(st.catalog.surfaces.map((x) => x.id));
+          const hasC = new Set(st.catalog.components.map((x) => x.id));
+          st.catalog = { ...st.catalog, version: 4, surfaces: [...st.catalog.surfaces, ...fresh.surfaces.filter((x) => !hasS.has(x.id))], components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
         }
         if (version < 4 && st.templates) {
           // v4: diseños con el mismo nombre se sobrescriben → quedarse con el más nuevo de cada nombre
@@ -351,3 +397,27 @@ export const useStore = create<State>()(
     },
   ),
 );
+
+export function snapshotOf(p: Project): ProjectSnapshot {
+  return structuredClone({
+    name: p.name,
+    typologyId: p.typologyId,
+    params: p.params,
+    removed: p.removed,
+    jointOverrides: p.jointOverrides,
+    extraMembers: p.extraMembers ?? [],
+    extraPanels: p.extraPanels ?? [],
+    memberColors: p.memberColors ?? {},
+    freeScrews: p.freeScrews ?? [],
+    endCaps: p.endCaps ?? {},
+  });
+}
+
+export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
+  return { ...p, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
+}
+
+/** ¿Hay cambios sin guardar? */
+export function isDirty(p: Project): boolean {
+  return !p.saved || JSON.stringify(snapshotOf(p)) !== JSON.stringify(p.saved);
+}

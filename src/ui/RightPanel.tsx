@@ -12,6 +12,7 @@ import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
 import { borePositions } from '../engine/joints';
+import { buildAssembly } from '../engine/assembly';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   const g = buildSection(p);
@@ -88,6 +89,17 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
           <ColorField value={project.memberColors?.[m.key] ?? (project.params.finish === 'pintado' ? String(project.params.profileColor) : '')} onChange={(c) => useStore.getState().setMemberColor(m.key, c)} />
         </Field>
         <div className="small muted">Sólo esta pieza. El color general se cambia en Terminación (panel izquierdo).</div>
+        <div className="row" style={{ marginTop: 10, gap: 6, flexWrap: 'wrap' }}>
+          {m.key.startsWith('extra-') && (
+            <button className="btn sm" title="Hacé clic después en otra pieza (p. ej. una pata) y esta toma su mismo largo" onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'largo' })}>
+              Copiar largo de…
+            </button>
+          )}
+          <button className="btn sm" title="Hacé clic después en otra pieza: esta toma su largo, perfil, color y tapas" onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'todo' })}>
+            Copiar diseño de…
+          </button>
+        </div>
+        <EndCapControls m={m} />
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn sm" onClick={() => setFlags({ hidden: [...flags.hidden, m.key] })}>
             Ocultar
@@ -101,9 +113,11 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
             Eliminar pieza
           </button>
         </div>
-        <div className="small muted" style={{ marginTop: 6 }}>
-          El perfil y la posición se controlan con los parámetros del panel izquierdo (edición libre: pendiente).
-        </div>
+        {!m.key.startsWith('extra-') && (
+          <div className="small muted" style={{ marginTop: 6 }}>
+            Pieza base: su perfil y posición salen de los parámetros del panel izquierdo. Si la eliminás, se recupera desde la lista (panel derecho sin selección) o con "Recuperar todas".
+          </div>
+        )}
       </Section>
       {m.key.startsWith('extra-') && <ExtraEditor m={m} model={model} />}
       <Section title={`Mecanizados (${m.machining.length})`}>
@@ -271,14 +285,14 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
   if (!def) return null;
   const idOf = (k: string) => model.assembly.members.find((x) => x.key === k)?.id ?? model.assembly.panels.find((x) => x.key === k)?.id ?? '?';
-  const libre = def.kind === 'libre';
+  const libre = def.kind === 'libre' || def.kind === 'extremo';
   const setFree = useStore.getState().setFreeLength;
   return (
     <Section title="Perfil agregado">
       <div className="small muted" style={{ marginBottom: 6 }}>
         {libre ? (
           <>
-            Sale de <span className="pid">{idOf(def.a)}</span> con un largo fijo{def.base === 'tabla' ? ' (parado sobre la tabla)' : ''}. Sigue a la estructura si cambian las medidas.
+            {def.kind === 'extremo' ? 'Cierra el extremo de' : 'Sale de'} <span className="pid">{idOf(def.a)}</span> con un largo fijo{def.base === 'tabla' ? ' (parado sobre la tabla)' : ''}{def.kind === 'extremo' ? `: ${idOf(def.a)} queda a tope contra su costado, a ras del borde exterior` : ''}. Sigue a la estructura si cambian las medidas.
           </>
         ) : (
           <>
@@ -286,21 +300,40 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
           </>
         )}
       </div>
-      {libre && (
-        <>
-          <Field label="Largo" help="Largo del perfil libre. Los próximos perfiles libres se crean con este largo.">
-            <NumInput value={def.length ?? 400} onChange={(v) => { const L = Math.max(5, v ?? 400); update(def.id, { length: L }); setFree(L); }} unit="mm" step={10} />
-          </Field>
-          <Field label="Sentido" wide>
-            <button className="btn sm" onClick={() => update(def.id, { sign: (def.sign ?? 1) > 0 ? -1 : 1 })}>
-              Invertir (sale hacia el otro lado)
-            </button>
-          </Field>
-        </>
-      )}
-      <Field label={def.base === 'tabla' ? 'Posición X sobre la tabla' : `Posición sobre ${idOf(def.a)}`} help={def.base === 'tabla' ? 'Distancia desde el borde izquierdo de la tabla al eje del perfil.' : 'Distancia desde el extremo A de la pieza de origen (eje del perfil nuevo).'}>
-        <NumInput value={Math.round(def.pos * 10) / 10} onChange={(v) => update(def.id, { pos: v ?? 0 })} unit="mm" step={5} />
+      <Field label="Largo" help={libre ? 'Largo del perfil libre. Los próximos perfiles libres se crean con este largo.' : 'Ahora llega hasta la pieza de enfrente. Si escribís otro largo, queda libre (más corto o más largo) y deja de seguir a esa pieza.'}>
+        <NumInput
+          value={Math.round(m.length * 10) / 10}
+          onChange={(v) => {
+            const L = Math.max(5, v ?? 400);
+            if (libre) {
+              update(def.id, { length: L });
+              setFree(L);
+              return;
+            }
+            const A = model.assembly.members.find((x) => x.key === def.a);
+            const i = def.dir === 'x' ? 0 : def.dir === 'y' ? 1 : 2;
+            const sign: 1 | -1 = A && m.start[i] + m.length / 2 < A.start[i] ? -1 : 1;
+            update(def.id, { kind: 'libre', sign, length: L });
+          }}
+          unit="mm"
+          step={10}
+        />
       </Field>
+      {libre && (
+        <div className="row" style={{ gap: 6, marginBottom: 6 }}>
+          <button className="btn sm" onClick={() => update(def.id, { sign: (def.sign ?? 1) > 0 ? -1 : 1 })}>
+            Invertir sentido
+          </button>
+          {def.b && (
+            <button className="btn sm" title="Vuelve a llegar hasta la pieza de enfrente y a seguirla si cambian las medidas" onClick={() => update(def.id, { kind: 'puente' })}>
+              Llegar hasta {idOf(def.b)}
+            </button>
+          )}
+        </div>
+      )}
+      {def.kind !== 'extremo' && <Field label={def.base === 'tabla' ? 'Posición X sobre la tabla' : `Posición sobre ${idOf(def.a)}`} help={def.base === 'tabla' ? 'Distancia desde el borde izquierdo de la tabla al eje del perfil.' : 'Distancia desde el extremo A de la pieza de origen (eje del perfil nuevo).'}>
+        <NumInput value={Math.round(def.pos * 10) / 10} onChange={(v) => update(def.id, { pos: v ?? 0 })} unit="mm" step={5} />
+      </Field>}
       <Field label={def.base === 'tabla' ? 'Posición Y sobre la tabla' : 'Corrimiento lateral'}>
         <NumInput value={def.offset} onChange={(v) => update(def.id, { offset: v ?? 0 })} unit="mm" step={5} />
       </Field>
@@ -418,21 +451,50 @@ function Overview({ model }: { model: Model }) {
   const flags = useStore((s) => s.flags);
   const setFlags = useStore((s) => s.setFlags);
   const hidden = new Set(flags.hidden);
+  const project = useProject();
+  const catalog = useStore((s) => s.catalog);
+  // piezas base eliminadas: se muestran tachadas en su grupo, con "recuperar"
+  const gone = useMemo(() => {
+    if (!project.removed.length) return [] as Member[];
+    const full = buildAssembly({ ...project, removed: [] }, catalog);
+    return full.members.filter((m) => project.removed.includes(m.key));
+  }, [project, catalog]);
   const groups = new Map<string, Member[]>();
-  for (const m of model.assembly.members) groups.set(m.group, [...(groups.get(m.group) ?? []), m]);
+  for (const m of [...model.assembly.members, ...gone]) groups.set(m.group, [...(groups.get(m.group) ?? []), m]);
+  const goneKeys = new Set(gone.map((m) => m.key));
+  const recover = (keys: string[]) => useStore.getState().updateProject({ removed: project.removed.filter((k) => !keys.includes(k)) });
   return (
     <>
-      <div className="empty">Hacé clic en una pieza del modelo 3D o en la lista para ver sus propiedades, mecanizados y uniones.</div>
+      <div className="empty">Hacé clic en una pieza del modelo 3D o en la lista para ver sus propiedades, mecanizados y uniones. El interruptor muestra u oculta la pieza (sin borrarla).</div>
+      {gone.length > 0 && (
+        <div className="row small" style={{ justifyContent: 'space-between', padding: '6px 10px', background: '#2a2416', borderTop: '1px solid #5a4a20', borderBottom: '1px solid #5a4a20' }}>
+          <span style={{ color: '#ffb02e' }}>{gone.length} pieza(s) base eliminada(s)</span>
+          <button className="btn sm" onClick={() => recover(gone.map((m) => m.key))}>
+            Recuperar todas
+          </button>
+        </div>
+      )}
       {[...groups].map(([g, ms]) => (
         <Section key={g} title={`${g} (${ms.length})`}>
-          {ms.map((m) => (
+          {ms.map((m) =>
+            goneKeys.has(m.key) ? (
+              <div key={m.key} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
+                <span className="muted" style={{ textDecoration: 'line-through' }}>
+                  {m.label} <span className="mono">{Math.round(m.length * 10) / 10}</span>
+                </span>
+                <button className="btn sm" title="Volver a poner esta pieza" onClick={() => recover([m.key])}>
+                  Recuperar
+                </button>
+              </div>
+            ) : (
             <div key={m.key} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
               <a href="#" onClick={(e) => (e.preventDefault(), select({ kind: 'member', key: m.key }))} style={{ color: 'inherit', textDecoration: 'none' }}>
                 <span className="pid">{m.id}</span> {m.label} <span className="muted mono">{Math.round(m.length * 10) / 10}</span>
               </a>
               <Switch on={!hidden.has(m.key)} onChange={(on) => setFlags({ hidden: on ? flags.hidden.filter((k) => k !== m.key) : [...flags.hidden, m.key] })} />
             </div>
-          ))}
+            ),
+          )}
         </Section>
       ))}
       {model.assembly.panels.length > 0 && (
@@ -531,12 +593,18 @@ function ExtraPanelEditor({ pkey }: { pkey: string }) {
       <div className="small muted" style={{ marginBottom: 6 }}>
         Apoya sobre el rectángulo de perfiles horizontales conectados a esa altura. Si cambian los perfiles, la tabla los sigue.
       </div>
+      <Field label="Montaje" wide>
+        <select className="inp" value={def.mount ?? 'apoyada'} onChange={(e) => update(def.id, { mount: e.target.value as 'apoyada' | 'calada' })}>
+          <option value="apoyada">Apoyada sobre los perfiles</option>
+          <option value="calada">Calada en las ranuras (marco cerrado)</option>
+        </select>
+      </Field>
       <Field label="Espesor">
         <NumInput value={def.thickness} onChange={(v) => update(def.id, { thickness: Math.max(3, v ?? 18) })} unit="mm" step={1} />
       </Field>
-      <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
+      {(def.mount ?? 'apoyada') === 'apoyada' && <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
         <NumInput value={def.overhang} onChange={(v) => update(def.id, { overhang: v ?? 0 })} unit="mm" step={5} />
-      </Field>
+      </Field>}
       <Field label="Material" wide>
         <select className="inp" value={def.materialId ?? ''} onChange={(e) => update(def.id, { materialId: e.target.value || null })}>
           <option value="">Igual a la tabla principal</option>
@@ -551,5 +619,23 @@ function ExtraPanelEditor({ pkey }: { pkey: string }) {
         Eliminar tabla
       </button>
     </Section>
+  );
+}
+
+/** Tapas terminales a gusto en los extremos visibles. */
+function EndCapControls({ m }: { m: Member }) {
+  const project = useProject();
+  const set = (i: 0 | 1, on: boolean) => useStore.getState().updateProject({ endCaps: { ...(project.endCaps ?? {}), [`${m.key}:${i}`]: on } });
+  const ends = ([0, 1] as const).filter((i) => m.ends[i].kind === 'libre');
+  if (!ends.length) return null;
+  return (
+    <div style={{ marginTop: 8 }}>
+      {ends.map((i) => (
+        <div key={i} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
+          <span>Tapa en extremo {i === 0 ? 'A' : 'B'} (visible)</span>
+          <Switch on={m.ends[i].cap} onChange={(on) => set(i, on)} />
+        </div>
+      ))}
+    </div>
   );
 }

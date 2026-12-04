@@ -4,6 +4,7 @@ import { getTypology } from '../typologies/registry';
 import { ROLE_ORDER } from '../typologies/rectFrame';
 import { checkInterference, resolveJoints } from './joints';
 import { resolveFreeScrews } from './freeScrews';
+import { glassSupports } from './glass';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx } from './extraMembers';
 import type { Panel, PanelLook } from '../domain/types';
 import type { JointSpec } from '../domain/types';
@@ -49,7 +50,8 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     },
   };
   applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings, ctx);
-  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length);
+  const extraHw: { itemId: string; qty: number; jointId: null; reason: string }[] = [];
+  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw);
   const panels: Panel[] = [...gen.panels, ...extraPanels];
   raw.sort((a, b) => {
     const r = ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role);
@@ -59,6 +61,17 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   });
   const members: Member[] = raw.map((m, i) => ({ ...m, ends: [{ ...m.ends[0] }, { ...m.ends[1] }], id: `P${String(i + 1).padStart(2, '0')}`, machining: [] }));
   const byKey = new Map(members.map((m) => [m.key, m]));
+
+  // perfiles agregados verticales que llegan al piso como las patas → llevan el mismo pie
+  const legs = members.filter((m) => m.role === 'pata' && m.axis === 'z');
+  if (legs.length) {
+    const floorZ = Math.min(...legs.map((m) => m.start[2]));
+    const footEnd = legs.find((m) => Math.abs(m.start[2] - floorZ) < 0.5)!.ends[0];
+    for (const m of members) {
+      if (!m.key.startsWith('extra-') || m.axis !== 'z') continue;
+      if (Math.abs(m.start[2] - floorZ) < 1 && m.ends[0].kind === 'libre') m.ends[0] = { ...footEnd };
+    }
+  }
 
   // ---------------------------------------------------------------- uniones
   const joints: Joint[] = [];
@@ -80,12 +93,21 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   });
   joints.forEach((j, i) => (j.id = `U${String(i + 1).padStart(2, '0')}`));
 
+  // tapas terminales a gusto
+  for (const [k, on] of Object.entries(project.endCaps ?? {})) {
+    const [key, idx] = [k.slice(0, k.lastIndexOf(':')), Number(k.slice(k.lastIndexOf(':') + 1))];
+    const m = byKey.get(key);
+    if (m && (idx === 0 || idx === 1) && m.ends[idx].kind === 'libre') m.ends[idx] = { ...m.ends[idx], cap: on };
+  }
+
   const res = resolveJoints(members, joints, panels, catalog, gen.finishing, project.jointOverrides);
   const free = resolveFreeScrews(project.freeScrews ?? [], members, catalog);
   res.screws.push(...free.screws);
+  res.hardware.push(...extraHw);
   res.hardware.push(...free.hardware);
   res.warnings.push(...free.warnings);
   checkInterference(members, res.warnings);
+  const pads = gen.finishing.glass ? glassSupports(gen.finishing.glass, panels, members, res.screws, catalog, res.hardware, res.warnings, res.notes) : [];
 
   // perfiles parados sobre una tabla: extremo roscado + tornillo desde la otra cara
   for (const d of project.extraMembers ?? []) {
@@ -132,6 +154,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     warnings: [...gen.warnings, ...res.warnings],
     bbox: { min, max },
     notes: [...gen.notes, ...res.notes],
+    pads,
   };
 }
 

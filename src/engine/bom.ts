@@ -64,6 +64,8 @@ const CAT_OF: Record<ComponentItem['category'], BomCategory> = {
   tapa: 'Accesorios',
   cubreranura: 'Accesorios',
   'fijacion-tablero': 'Accesorios',
+  'apoyo-vidrio': 'Accesorios',
+  burlete: 'Accesorios',
   otro: 'Accesorios',
 };
 

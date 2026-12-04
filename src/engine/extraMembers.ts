@@ -169,7 +169,52 @@ export function resolveFree(def: ExtraMember, members: RawMember[], cat: Catalog
   return { member, joints, posMin, posMax, length: L };
 }
 
+/**
+ * Perfil que "cierra" el extremo de la pieza A: va perpendicular a A, pegado
+ * a su cara cortada, a ras del borde exterior de A. A queda a tope contra el
+ * costado del perfil nuevo (unión: tornillo a través del nuevo al extremo de A).
+ */
+export function resolveEndCap(def: ExtraMember, members: RawMember[], cat: Catalog, spec: JointSpec, label: string, ctx: ExtraCtx = {}): BridgeGeometry | { error: string } {
+  const A = members.find((m) => m.key === def.a);
+  if (!A) return { error: 'la pieza de referencia ya no existe' };
+  if (def.dir === A.axis) return { error: 'el perfil nuevo tiene que ir perpendicular a la pieza' };
+  const pA = cat.profiles.find((p) => p.id === A.profileId)!;
+  const pN = cat.profiles.find((p) => p.id === (def.profileId ?? A.profileId)) ?? pA;
+  const L = Math.max(5, def.length ?? DEFAULT_FREE_LENGTH);
+  const endIdx = def.end ?? 1;
+  const s0 = endIdx === 1 ? 1 : -1; // hacia afuera del extremo
+  const n0 = A.axis;
+  const i0 = axisIndex(n0);
+  const a1 = def.dir;
+  const i1 = axisIndex(a1);
+  const t = otherAxis(n0, a1);
+  const it = axisIndex(t);
+  const s1 = def.sign ?? 1;
+  const widthAxis: Axis = def.orientation === 'plano' ? t : n0;
+  const extN = extOf({ axis: a1, widthAxis }, pN);
+  const extA = extOf(A, pA);
+  const face = A.start[i0] + (endIdx === 1 ? A.length : 0);
+  const start: Vec3 = [0, 0, 0];
+  start[i0] = face + (s0 * extN[n0]) / 2;
+  // a ras del borde exterior de A (del lado contrario al que crece)
+  const edge = A.start[i1] - (s1 * extA[a1]) / 2;
+  start[i1] = s1 > 0 ? edge : edge - L;
+  start[it] = A.start[it] + def.offset;
+  const key = `extra-${def.id}`;
+  const freeEnd = { kind: 'libre' as const, cap: !!ctx.endCaps, covered: false };
+  const member: RawMember = { key, role: 'refuerzo', label, profileId: pN.id, axis: a1, start, length: L, widthAxis, optional: true, group: 'Agregados', ends: [{ ...freeEnd }, { ...freeEnd }] };
+  // el extremo de A deja de estar a la vista
+  A.ends[endIdx] = { kind: 'tope', cap: false, covered: false };
+  const point: Vec3 = [...A.start];
+  point[i0] = face;
+  const dir: Vec3 = [0, 0, 0];
+  dir[i0] = s0;
+  const joints: RawJoint[] = [{ key: `j-${key}-a`, group: 'agregado', label: `${A.label} → agregado`, a: key, b: A.key, bEnd: endIdx, direction: dir, point, spec: { ...spec } }];
+  return { member, joints, posMin: 0, posMax: 0, length: L };
+}
+
 export function resolveExtra(def: ExtraMember, members: RawMember[], cat: Catalog, spec: JointSpec, label: string, ctx: ExtraCtx = {}) {
+  if (def.kind === 'extremo') return resolveEndCap(def, members, cat, spec, label, ctx);
   return def.kind === 'libre' ? resolveFree(def, members, cat, spec, label, ctx) : resolveBridge(def, members, cat, spec, label);
 }
 
@@ -218,7 +263,7 @@ export function supportRect(aKey: string, members: RawMember[], cat: Catalog): {
 }
 
 /** Tablas agregadas (estantes, bases): apoyan sobre el rectángulo de perfiles conectados. */
-export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number): Panel[] {
+export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[]): Panel[] {
   const out: Panel[] = [];
   defs.forEach((d, i) => {
     const r = supportRect(d.a, members, cat);
@@ -236,17 +281,58 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       const face: PanelLook['face'] = mat.factoryFace === 'fenolico' ? { type: 'fenolico', species: null, color: '#5b3a24' } : mat.factoryFace === 'melamina' ? { type: 'melamina', species: null, color: c } : { type: 'natural', species: mat.species ?? null, color: c };
       lk = { core: mat.core ?? 'mdf', coreSpecies: mat.species ?? null, coreColor: c, plyThickness: mat.plyThickness ?? 1.5, face, edge: { type: 'visible', species: mat.species ?? null, color: c } };
     }
+    const id = `T${String(firstIndex + out.length + 1).padStart(2, '0')}`;
+    const key = `tabla-extra-${d.id}`;
+    const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
+    if (d.mount === 'calada') {
+      const A = members.find((m) => m.key === d.a)!;
+      const pA = cat.profiles.find((p) => p.id === A.profileId)!;
+      const eA = extOf(A, pA);
+      const w = A.axis === 'x' ? eA.y : eA.x; // ancho del perfil en planta
+      const xa = r.min[0] + w;
+      const xb = r.max[0] - w;
+      const ya = r.min[1] + w;
+      const yb = r.max[1] - w;
+      if (xb - xa < 20 || yb - ya < 20) {
+        warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: no hay un marco cerrado de perfiles para calarla. No se incluye.`, refs: [] });
+        return;
+      }
+      const slotZ = r.z - pA.module / 2;
+      const opening = pA.slot.opening;
+      const g = 0.5;
+      const t = isGlass ? T : Math.max(0, opening - g);
+      if (isGlass && T > opening - 2 + 0.01) warnings.push({ severity: 'error', code: 'vidrio-no-entra', message: `Tabla agregada ${i + 1}: ${T} mm no entra en la ranura de ${opening} mm con burlete (máx. ${opening - 2} mm).`, refs: [] });
+      let zb = isGlass ? slotZ - T / 2 : r.z - T;
+      if (slotZ + t / 2 > zb + T + 0.01 || slotZ - t / 2 < zb - 0.01) zb = slotZ - T / 2;
+      const tb = slotZ - t / 2;
+      const e = Math.min(8, pA.slot.innerDepth - 1);
+      const body = { min: [xa + g, ya + g, zb] as Vec3, size: [xb - xa - 2 * g, yb - ya - 2 * g, T] as Vec3 };
+      const ext = e + g;
+      const strips = [
+        { min: [body.min[0], ya - e, tb] as Vec3, size: [body.size[0], ext, t] as Vec3 },
+        { min: [body.min[0], yb - g, tb] as Vec3, size: [body.size[0], ext, t] as Vec3 },
+        { min: [xa - e, body.min[1], tb] as Vec3, size: [ext, body.size[1], t] as Vec3 },
+        { min: [xb - g, body.min[1], tb] as Vec3, size: [ext, body.size[1], t] as Vec3 },
+      ];
+      if (isGlass && hardware) hardware.push({ itemId: pA.series === '20' ? 'burlete-ranura-6' : 'burlete-ranura-8', qty: Math.round((2 * (body.size[0] + body.size[1])) / 10) / 100, jointId: null, reason: `Burlete de la tabla agregada ${i + 1}` });
+      out.push({ id, key, label: `Tabla agregada ${i + 1} calada ${mat?.name ?? ''} ${T} mm`.trim(), materialId, min: body.min, size: body.size, color: lk.face.color, look: lk, edgeRadius: 0, inset: { tongueThickness: t, tongueDepth: e, tongueBottom: tb - zb, rebateTop: Math.max(0, zb + T - (slotZ + t / 2)), rebateBottom: Math.max(0, tb - zb), cutSize: [body.size[0] + 2 * ext, body.size[1] + 2 * ext], strips } });
+      return;
+    }
+    if (isGlass && hardware) {
+      hardware.push({ itemId: 'almohadilla-vidrio', qty: 4, jointId: null, reason: `Apoyos de la tabla agregada ${i + 1} (vidrio/acrílico)` });
+      warnings.push({ severity: 'info', code: 'vidrio-almohadillas', message: `Tabla agregada ${i + 1}: apoyada sobre 4 almohadillas autoadhesivas (2 mm) para que no toque el aluminio.`, refs: [] });
+    }
     out.push({
-      id: `T${String(firstIndex + out.length + 1).padStart(2, '0')}`,
-      key: `tabla-extra-${d.id}`,
+      id,
+      key,
       label: `Tabla agregada ${i + 1} ${mat?.name ?? ''} ${T} mm`.trim(),
       materialId,
-      min: [r.min[0] - ov, r.min[1] - ov, r.z],
+      min: [r.min[0] - ov, r.min[1] - ov, r.z + (isGlass ? 2 : 0)],
       size: [r.max[0] - r.min[0] + 2 * ov, r.max[1] - r.min[1] + 2 * ov, T],
       color: lk.face.color,
       look: lk,
       inset: null,
-      edgeRadius: Math.min(2, T / 2 - 0.5),
+      edgeRadius: isGlass ? 1 : Math.min(2, T / 2 - 0.5),
     });
   });
   return out;
@@ -270,7 +356,27 @@ export function findBridgeCandidate(aKey: string, hit: Vec3, normal: Vec3, membe
   const pA = cat.profiles.find((p) => p.id === A.profileId)!;
   const ni = [0, 1, 2].reduce((best, i) => (Math.abs(normal[i]) > Math.abs(normal[best]) ? i : best), 0);
   const n = AXES[ni];
-  if (n === A.axis) return { error: 'apuntá a una cara lateral del perfil, no al extremo' };
+  if (n === A.axis) {
+    // cara cortada: el perfil nuevo sale perpendicular; la dirección la da la parte de la cara apuntada
+    const endIdx: 0 | 1 = normal[ni] > 0 ? 1 : 0;
+    const others = AXES.filter((x) => x !== A.axis);
+    const extA0 = extOf(A, pA);
+    let bestAx = others[0];
+    let bestRel = -1;
+    for (const o of others) {
+      const rel = Math.abs(hit[axisIndex(o)] - A.start[axisIndex(o)]) / (extA0[o] / 2);
+      const r = o === 'z' ? rel - 0.15 : rel; // leve preferencia por lo horizontal
+      if (r > bestRel) {
+        bestRel = r;
+        bestAx = o;
+      }
+    }
+    const sgn: 1 | -1 = hit[axisIndex(bestAx)] - A.start[axisIndex(bestAx)] >= 0 ? 1 : -1;
+    const def: Omit<ExtraMember, 'id'> = { a: A.key, b: '', dir: bestAx, pos: 0, offset: 0, profileId: null, orientation: 'canto', kind: 'extremo', end: endIdx, sign: sgn, length: freeLength };
+    const g = resolveEndCap({ ...def, id: 'preview' }, members.map((m) => (m.key === A.key ? { ...m, ends: [{ ...m.ends[0] }, { ...m.ends[1] }] as RawMember['ends'] } : m)), cat, spec, 'Nuevo perfil');
+    if ('error' in g) return g;
+    return { def, geometry: g, targetKey: '' };
+  }
   const sign = normal[ni] >= 0 ? 1 : -1;
   const ax = A.axis;
   const ai = axisIndex(ax);

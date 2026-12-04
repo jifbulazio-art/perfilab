@@ -44,6 +44,8 @@ export interface GeneratedStructure {
     capColor: string;
     levelerHeight: number;
     finish: string;
+    /** tabla de vidrio/acrílico: apoyos de goma o burlete */
+    glass?: { mount: 'apoyada' | 'calada'; support: 'acceso' | 'ranura' | 'adhesivo'; mid: boolean; gap: number; gasket: boolean };
   };
 }
 

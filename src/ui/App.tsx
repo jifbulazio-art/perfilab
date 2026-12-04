@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { useStore, type MainView } from '../state/store';
+import { isDirty, useStore, type MainView } from '../state/store';
 import { useModel, useProject } from '../state/useModel';
 import LeftPanel from './LeftPanel';
 import RightPanel from './RightPanel';
@@ -78,6 +78,7 @@ function TopBar({ model }: { model: Model }) {
     ['proyectos', 'Proyectos'],
   ];
   const errors = model.warnings.filter((w) => w.severity === 'error').length;
+  const dirty = isDirty(project);
   return (
     <header className="topbar">
       <div className="brand">
@@ -102,29 +103,42 @@ function TopBar({ model }: { model: Model }) {
         </span>
       )}
       <span className="grow" />
-      <span className="small muted" title={`Guardado automático en el navegador · ${new Date(project.updatedAt).toLocaleTimeString('es-AR')}`} style={{ color: '#2ecc71' }}>
-        ●
-      </span>
       <button className="btn icon-btn" title="Deshacer (Ctrl+Z)" onClick={() => undo() || toast('Nada para deshacer')}>
         ↶
       </button>
       <button className="btn icon-btn" title="Rehacer (Ctrl+Y / Ctrl+Shift+Z)" onClick={() => redo() || toast('Nada para rehacer')}>
         ↷
       </button>
+      {dirty ? (
+        <span className="small" style={{ color: '#ffb02e', whiteSpace: 'nowrap' }} title="Hay cambios que todavía no guardaste. Se conservan como borrador en este navegador; Guardar los confirma, Descartar vuelve a la última versión guardada.">
+          ● sin guardar
+        </span>
+      ) : (
+        <span className="small" style={{ color: '#2ecc71', whiteSpace: 'nowrap' }} title="Todo guardado">
+          ● guardado
+        </span>
+      )}
+      <button className={`btn ${dirty ? 'primary' : ''}`} title="Guardar los cambios en este diseño (Ctrl+S)" onClick={() => (useStore.getState().saveCurrent(), toast(`"${project.name}" guardado`))}>
+        Guardar
+      </button>
       <button
         className="btn"
-        title="Guarda este diseño (medidas, perfiles, agregados) para usarlo como punto de partida de otros proyectos"
+        title="Guardar como un diseño nuevo con otro nombre; el actual queda como estaba la última vez que lo guardaste"
         onClick={async () => {
-          const name = await askText('Nombre del diseño (aparece en "Tipología → Mis diseños"). Con el mismo nombre se actualiza; con otro nombre se guarda aparte:', project.name);
-          if (name?.trim()) {
-            const exists = useStore.getState().templates.some((t) => t.name.trim().toLowerCase() === name.trim().toLowerCase());
-            useStore.getState().saveTemplate(name);
-            toast(exists ? `Diseño "${name.trim()}" actualizado` : `Diseño "${name.trim()}" guardado`);
-          }
+          const name = await askText('Nombre del diseño nuevo:', `${project.name} (2)`);
+          if (!name?.trim()) return;
+          if (useStore.getState().projects.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())) return toast('Ya hay un diseño con ese nombre: usá otro, o abrilo y apretá Guardar.');
+          useStore.getState().saveCurrentAs(name);
+          toast(`Guardado como "${name.trim()}"`);
         }}
       >
-        Guardar diseño
+        Guardar como…
       </button>
+      {dirty && project.saved && (
+        <button className="btn" title="Volver a la última versión guardada" onClick={() => ask('¿Descartar los cambios sin guardar y volver a la última versión guardada?').then((ok) => ok && (useStore.getState().discardChanges(), toast('Cambios descartados')))}>
+          Descartar
+        </button>
+      )}
       <button className="btn" onClick={() => (dup(project.id, true), toast('Variante creada'))}>
         + Variante
       </button>
@@ -141,8 +155,10 @@ function ViewportTools() {
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
   const hint = useStore((s) => s.addHint);
+  const copyPick = useStore((s) => s.copyPick);
   const set = useStore((s) => s.setFlags);
   const cam = useStore((s) => s.setCameraPreset);
+  const [more, setMore] = useState(false);
   const T = ({ k, label, title }: { k: keyof typeof f; label: string; title?: string }) => (
     <button className={`btn ${f[k] ? 'on' : ''}`} title={title} onClick={() => set({ [k]: !f[k] } as Partial<typeof f>)}>
       {label}
@@ -152,6 +168,7 @@ function ViewportTools() {
     <>
     <div className="vp-tools">
       <div className="grp">
+        <span className="grp-l">Construir</span>
         <button className={`btn ${tool === 'agregar' ? 'on' : ''}`} title="Agregar un perfil desde cualquier cara de un perfil o de la tabla: hasta el perfil paralelo de enfrente o libre con el largo que quieras (Shift fuerza libre · Esc para salir)" onClick={() => setTool(tool === 'agregar' ? 'seleccionar' : 'agregar')}>
           ＋ Perfil
         </button>
@@ -166,6 +183,7 @@ function ViewportTools() {
         </button>
       </div>
       <div className="grp">
+        <span className="grp-l">Vista</span>
         {[
           ['iso', 'Iso'],
           ['frente', 'Frente'],
@@ -180,25 +198,36 @@ function ViewportTools() {
         <T k="ortho" label="Orto" title="Proyección ortográfica" />
       </div>
       <div className="grp">
+        <span className="grp-l">Mostrar</span>
         <T k="textures" label="Texturas" title="Materiales con textura (aluminio, vetas, cantos) / colores lisos" />
         <T k="showTop" label="Tabla" />
-        <T k="technical" label="Técnica" title="Vista técnica con aristas" />
+        <T k="showHardware" label="Herrajes" title="Escuadras, patas niveladoras, tapas y topes" />
+        <T k="showScrews" label="Tornillos" title="Mostrar u ocultar los tornillos" />
         <T k="xray" label="Transparente" title="Perfiles translúcidos para ver tornillos y herrajes por dentro" />
         <T k="showDims" label="Cotas" />
-        <T k="showJoints" label="Uniones" title="Mostrar y seleccionar uniones" />
-        <T k="showHardware" label="Herrajes" title="Escuadras, patas niveladoras y tapas" />
-        <T k="showScrews" label="Tornillos" title="Mostrar u ocultar los tornillos" />
-        <T k="showHoles" label="Agujeros" title="Perforaciones, accesos y roscas" />
-        <T k="colorByMark" label="Marcas" title="Colorear por marca de corte" />
+        <button className={`btn ${more ? 'on' : ''}`} title="Vista técnica, uniones, agujeros, marcas, explosión y corte" onClick={() => setMore(!more)}>
+          Más {more ? '▴' : '▾'}
+        </button>
       </div>
-      <div className="grp" style={{ alignItems: 'center', padding: '0 6px' }}>
-        <span className="small muted">Explosión</span>
-        <input type="range" min={0} max={1} step={0.05} value={f.explode} onChange={(e) => set({ explode: Number(e.target.value) })} />
-      </div>
-      <div className="grp" style={{ alignItems: 'center', padding: '0 6px' }}>
-        <T k="clip" label="Corte X" title="Plano de corte transversal" />
-        {f.clip && <input type="range" min={0} max={1} step={0.005} value={f.clipPos} onChange={(e) => set({ clipPos: Number(e.target.value) })} />}
-      </div>
+      {more && (
+        <>
+          <div className="grp">
+            <span className="grp-l">Análisis</span>
+            <T k="technical" label="Técnica" title="Vista técnica con aristas" />
+            <T k="showJoints" label="Uniones" title="Mostrar y seleccionar uniones" />
+            <T k="showHoles" label="Agujeros" title="Perforaciones, accesos y roscas" />
+            <T k="colorByMark" label="Marcas" title="Colorear por marca de corte" />
+          </div>
+          <div className="grp" style={{ alignItems: 'center', padding: '0 6px' }}>
+            <span className="small muted">Explosión</span>
+            <input type="range" min={0} max={1} step={0.05} value={f.explode} onChange={(e) => set({ explode: Number(e.target.value) })} />
+          </div>
+          <div className="grp" style={{ alignItems: 'center', padding: '0 6px' }}>
+            <T k="clip" label="Corte X" title="Plano de corte transversal" />
+            {f.clip && <input type="range" min={0} max={1} step={0.005} value={f.clipPos} onChange={(e) => set({ clipPos: Number(e.target.value) })} />}
+          </div>
+        </>
+      )}
     </div>
     {tool === 'escuadras' && (
       <div className="add-hint">
@@ -214,9 +243,19 @@ function ViewportTools() {
         <b>Tornillo</b> · {hint} <span className="muted">· Esc para salir</span>
       </div>
     )}
-    {tool === 'agregar' && (
+    {tool === 'agregar' && !copyPick && (
       <div className="add-hint">
         <b>Agregar perfil</b> · {hint} <span className="muted">· Esc para salir</span>
+      </div>
+    )}
+    {tool === 'tabla' && !copyPick && (
+      <div className="add-hint">
+        <b>Agregar tabla</b> · {hint} <span className="muted">· Esc para salir</span>
+      </div>
+    )}
+    {copyPick && (
+      <div className="add-hint">
+        <b>Copiar {copyPick.what === 'largo' ? 'largo' : 'diseño'}</b> · hacé clic en la pieza de la que querés copiar <span className="muted">· Esc cancela</span>
       </div>
     )}
     </>
@@ -247,6 +286,12 @@ export default function App() {
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        useStore.getState().saveCurrent();
+        toast(`"${useStore.getState().current().name}" guardado`);
+        return;
+      }
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
       if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
         e.preventDefault();
@@ -279,7 +324,8 @@ export default function App() {
         }
       }
       if (e.key === 'Escape') {
-        if (useStore.getState().tool !== 'seleccionar') {
+        if (useStore.getState().copyPick) useStore.getState().setCopyPick(null);
+        else if (useStore.getState().tool !== 'seleccionar') {
           useStore.getState().setTool('seleccionar');
           useStore.getState().setMoving(null);
         }

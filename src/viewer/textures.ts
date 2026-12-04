@@ -215,6 +215,12 @@ function tiled(tex: THREE.CanvasTexture, tileU: number, tileV: number, seed: num
 
 /** Material de una cara de la tabla según su apariencia. */
 export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickness: number, textured: boolean, seed: number): THREE.MeshStandardMaterial {
+  if (look.core === 'vidrio' || look.core === 'acrilico') {
+    const glass = look.core === 'vidrio';
+    // cara casi invisible con reflejo; canto con el verde típico del vidrio (el acrílico es incoloro)
+    if (kind === 'face') return new THREE.MeshPhysicalMaterial({ color: glass ? '#dff2ee' : '#f4fafc', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide });
+    return new THREE.MeshPhysicalMaterial({ color: glass ? '#7fc4b2' : '#e6f2f6', roughness: 0.1, metalness: 0, transparent: true, opacity: glass ? 0.8 : 0.45, depthWrite: false });
+  }
   if (!textured) {
     const c = kind === 'face' ? look.face.color : look.edge.type === 'visible' ? (look.face.type === 'fenolico' ? '#8a5a3a' : look.coreColor) : look.edge.color;
     return new THREE.MeshStandardMaterial({ color: c, roughness: 0.75, metalness: 0 });

@@ -213,3 +213,5 @@ body.resizing-v canvas, body.resizing-h canvas { pointer-events: none; }
 .bottom-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .bottom-tabs .tab, .bottom-tabs .chip { white-space: nowrap; flex: none; }
 .vp-tools { max-width: calc(100% - 16px); }
+
+.vp-tools .grp-l { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #6f7888; align-self: center; padding: 0 4px 0 2px; }

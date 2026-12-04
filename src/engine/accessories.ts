@@ -16,7 +16,7 @@ export interface AccPick {
 export interface AccInfo {
   title: string;
   lines: [string, string][];
-  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'free-screw'; id: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' };
+  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'free-screw'; id: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' } | { type: 'pad' };
 }
 
 interface Base {
@@ -227,6 +227,21 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
     const n = seen.get(p.id) ?? 0;
     seen.set(p.id, n + 1);
     if (n) p.id = `${p.id}#${n}`;
+  }
+  // ------------------------------------------------------- apoyos del vidrio
+  for (const pd of asm.pads ?? []) {
+    const it = comp(pd.itemId);
+    out.push({
+      id: `pad-${pd.id}`,
+      kind: 'cyl',
+      group: 'herrajes',
+      a: pd.base,
+      b: [pd.base[0], pd.base[1], pd.top],
+      r: pd.d / 2,
+      color: pd.kind === 'adhesivo' ? '#d7e6ea' : '#2b2c30',
+      metal: 0,
+      info: { title: it?.name ?? 'Tope de goma', lines: [['Medida', `Ø${pd.d} × ${Math.round((pd.top - pd.base[2]) * 10) / 10} mm`], ['Material', it?.material ?? 'goma'], ['Nota', it?.notes ?? '']], ref: { type: 'pad' } },
+    });
   }
   return out;
 }

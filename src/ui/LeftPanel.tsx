@@ -1,9 +1,9 @@
 import { Fragment } from 'react';
-import { useStore } from '../state/store';
+import { isDirty, useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import { getTypology, TYPOLOGIES } from '../typologies/registry';
 import { getPath, type ParamField } from '../typologies/types';
-import { ColorField, Field, NumInput, Section, Switch, ask } from './widgets';
+import { ColorField, Field, NumInput, Section, Switch, ask, toast } from './widgets';
 import type { Model } from '../engine/model';
 
 let askOpen = false;
@@ -97,6 +97,14 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
               set(e.target.value);
               const s = catalog.surfaces.find((x) => x.id === e.target.value);
               if (s) setParam('topColor', s.color);
+              // espesor coherente con el material (p. ej. 25 mm de MDF → 8 mm de vidrio)
+              const T = Number(params.topThickness ?? 0);
+              if (s && s.thicknesses.length && !s.thicknesses.includes(T)) {
+                const calada = params.topMount === 'calada';
+                const pick = calada ? [...s.thicknesses].filter((x) => x <= 6).pop() ?? s.thicknesses[0] : s.thicknesses.includes(8) ? 8 : s.thicknesses[Math.floor(s.thicknesses.length / 2)];
+                setParam('topThickness', pick);
+                toast(`Espesor ajustado a ${pick} mm (espesores habituales de ${s.name}: ${s.thicknesses.join(', ')} mm)`);
+              }
             }}
           >
             {catalog.surfaces.map((s) => (
@@ -126,7 +134,10 @@ export default function LeftPanel({ model }: { model: Model }) {
   const cl = model.cutList;
   return (
     <aside className="side">
-      <Section title="Tipología">
+      <Section title="Diseño base">
+        <div className="small muted" style={{ marginBottom: 6 }}>
+          Acá van las medidas y la estructura base. Lo que agregás a mano (perfiles, tablas, tornillos) y cada pieza se editan seleccionándolos, en el panel derecho.
+        </div>
         <select
           className="inp"
           value={project.typologyId}
@@ -134,7 +145,11 @@ export default function LeftPanel({ model }: { model: Model }) {
             const v = e.target.value;
             if (v.startsWith('tpl:')) {
               const t = templates.find((x) => x.id === v.slice(4));
-              if (t) ask(`¿Crear un proyecto nuevo a partir del diseño "${t.name}"? El proyecto actual queda guardado.`).then((ok) => ok && newFromTemplate(t.id));
+              if (t) {
+                const cur = useStore.getState().current();
+                const msg = isDirty(cur) ? `¿Abrir "${t.name}"? "${cur.name}" tiene cambios sin guardar: quedan como borrador (podés guardarlos o descartarlos después).` : `¿Abrir el diseño "${t.name}"?`;
+                ask(msg).then((ok) => ok && newFromTemplate(t.id));
+              }
               return;
             }
             ask('Cambiar la tipología reemplaza los parámetros actuales por los valores por defecto. ¿Continuar?').then((ok) => ok && changeTypology(v));
@@ -160,10 +175,10 @@ export default function LeftPanel({ model }: { model: Model }) {
           {typ.description}
         </div>
         {project.removed.length > 0 && (
-          <div className="row" style={{ marginTop: 8 }}>
-            <span className="small muted">{project.removed.length} pieza(s) eliminada(s)</span>
-            <button className="btn sm" onClick={restore}>
-              Restaurar
+          <div className="row" style={{ marginTop: 8, justifyContent: 'space-between', padding: '6px 8px', background: '#2a2416', border: '1px solid #5a4a20', borderRadius: 4 }}>
+            <span className="small" style={{ color: '#ffb02e' }}>{project.removed.length} pieza(s) base eliminada(s)</span>
+            <button className="btn sm" onClick={restore} title="Vuelve a poner todas las patas, largueros y travesaños base borrados. Para recuperar una sola, usá la lista del panel derecho (sin nada seleccionado).">
+              Recuperar todas
             </button>
           </div>
         )}

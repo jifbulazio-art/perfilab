@@ -218,6 +218,12 @@ export const DEFAULT_COMPONENTS: ComponentItem[] = [
   comp({ id: 'bisagra-plastico-4040', name: 'Bisagra plástica 4040', category: 'otro', series: ['40'], slotSystem: 'ranura-8', material: 'Polímero' }),
   comp({ id: 'bisagra-metal-2020', name: 'Bisagra metálica 2020/2040', category: 'otro', series: ['20'], slotSystem: 'ranura-6', material: 'Zamak' }),
   comp({ id: 'bisagra-plastico-2020', name: 'Bisagra plástica 2020/2040', category: 'otro', series: ['20'], slotSystem: 'ranura-6', material: 'Polímero' }),
+  comp({ id: 'tope-goma-acceso-14', name: 'Tope de goma encastrado en el agujero de acceso (Ø14 × 3 mm a la vista)', category: 'apoyo-vidrio', series: ['40', '30'], material: 'Silicona / EPDM 60 Sh A', notes: 'Pieza a medida: cilindro de goma que entra justo en el agujero de acceso del tornillo (Ø cabeza + 1) y sobresale para apoyar el vidrio. No encontrado como producto estándar: torneado o impreso en TPU, o tope de goma cortado de barra Ø14.' }),
+  comp({ id: 'tope-goma-ranura-m6', name: 'Tope de goma con espárrago M6 (Ø15 × 5 mm) + tuerca en T', category: 'apoyo-vidrio', series: ['40', '30'], slotSystem: 'ranura-8', thread: 'M6', material: 'NBR / caucho natural', kit: [{ itemId: 'tuerca-martillo-m6', qty: 1 }], notes: 'Tipo "tope de goma roscado" (p. ej. Halder 25150, línea industrial): se enrosca en una tuerca en T de la ranura superior. Altura y dureza a confirmar.' }),
+  comp({ id: 'almohadilla-vidrio', name: 'Almohadilla autoadhesiva transparente para vidrio (Ø12 × 2 mm)', category: 'apoyo-vidrio', series: ['40', '30', '20'], material: 'Poliuretano', notes: 'Se pega en la cara inferior del vidrio, sobre los perfiles. Barata y fácil de conseguir; no traba el vidrio.' }),
+  comp({ id: 'burlete-ranura-8', name: 'Burlete para panel en ranura 8 (vidrio/acrílico 6 mm)', category: 'burlete', unit: 'm', series: ['40', '30'], slotSystem: 'ranura-8', material: 'TPE / EPDM', notes: 'Referencia: gasket de panel 40 series (80/20, McMaster) para paneles de 6 mm. Se coloca antes de cerrar el bastidor.' }),
+  comp({ id: 'burlete-ranura-6', name: 'Burlete para panel en ranura 6 (vidrio/acrílico 3–4 mm)', category: 'burlete', unit: 'm', series: ['20'], slotSystem: 'ranura-6', material: 'TPE' }),
+  comp({ id: 'tuerca-martillo-m6', name: 'Tuerca martillo M6 ranura 8', category: 'tuerca', series: ['40', '30'], slotSystem: 'ranura-8', thread: 'M6' }),
   comp({ id: 'nivelador-m8', name: 'Pata niveladora M8 (base Ø40)', category: 'nivelador', thread: 'M8', series: ['40', '30'] }),
   comp({ id: 'nivelador-m5', name: 'Pata niveladora M5', category: 'nivelador', thread: 'M5', series: ['20'] }),
   comp({ id: 'tapa-4040', name: 'Tapa terminal 4040', category: 'tapa', series: ['40'], material: 'Polímero', notes: 'CNC Shop no la publica (relevado 02/12/2026): buscar otro proveedor.' }),
@@ -283,7 +289,7 @@ export const DEFAULT_SUPPLIERS: Supplier[] = [
 
 export function createDefaultCatalog(): Catalog {
   return {
-    version: 3,
+    version: 4,
     profiles: structuredClone(DEFAULT_PROFILES),
     components: structuredClone(DEFAULT_COMPONENTS),
     surfaces: [
@@ -292,6 +298,9 @@ export function createDefaultCatalog(): Catalog {
       { id: 'paraiso', name: 'Paraíso macizo', density: 550, color: '#a8794e', core: 'macizo', species: 'paraiso', factoryFace: 'natural', thicknesses: [25, 30, 36], notes: 'Densidad típica.' },
       { id: 'multilaminado', name: 'Multilaminado fenólico (film)', density: 600, color: '#5b3a24', core: 'multilaminado', factoryFace: 'fenolico', plyThickness: 1.5, thicknesses: [18, 25, 30], notes: 'Caras con film fenólico marrón; cantos con capas a la vista. Densidad típica.' },
       { id: 'multilaminado-natural', name: 'Multilaminado (sin film, guatambú/eucalipto)', density: 600, color: '#d9c09a', core: 'multilaminado', species: 'guatambu', factoryFace: 'natural', plyThickness: 1.5, thicknesses: [15, 18, 25], notes: 'Cara de madera clara; cantos con capas a la vista. Densidad típica.' },
+      { id: 'vidrio-templado', name: 'Vidrio templado incoloro', density: 2500, color: '#cfe6e1', core: 'vidrio', factoryFace: 'natural', thicknesses: [5, 6, 8, 10, 12], notes: 'Para tablas de mesa: 8–10 mm apoyado, 5–6 mm calado en ranura 8. Cantos pulidos. Se corta y perfora ANTES de templar.' },
+      { id: 'vidrio-laminado', name: 'Vidrio laminado de seguridad', density: 2500, color: '#d6ebe6', core: 'vidrio', factoryFace: 'natural', thicknesses: [6, 8, 10], notes: '3+3, 4+4, 5+5 mm. Si se rompe queda pegado a la lámina.' },
+      { id: 'acrilico', name: 'Acrílico (PMMA) transparente', density: 1190, color: '#eef6f8', core: 'acrilico', factoryFace: 'natural', thicknesses: [3, 4, 5, 6, 8, 10], notes: 'Más liviano, no se astilla; se raya con facilidad y flecha en luces largas.' },
       { id: 'melamina-negra', name: 'Aglomerado melamínico', density: 650, color: '#26282b', core: 'aglomerado', factoryFace: 'melamina', thicknesses: [18, 25], notes: 'Densidad típica del aglomerado.' },
     ],
     suppliers: structuredClone(DEFAULT_SUPPLIERS),

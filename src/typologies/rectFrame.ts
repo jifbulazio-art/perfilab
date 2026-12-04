@@ -64,7 +64,18 @@ export interface RectParams {
   slotCovers: boolean;
   tabletopFixings: boolean;
   diagonals: boolean;
+  /** vidrio / acrílico apoyado: tipo de apoyo de goma */
+  glassSupport: 'acceso' | 'ranura' | 'adhesivo';
+  /** apoyos también en el medio de los largueros (y sobre travesaños intermedios) */
+  glassMidSupports: boolean;
+  /** cuánto sobresale el tope encastrado en el agujero de acceso (mm) */
+  glassGap: number;
+  /** vidrio calado con burlete en la ranura */
+  glassGasket: boolean;
 }
+
+/** Materiales transparentes (por id): vidrio y acrílico. */
+export const isGlassMaterial = (id: unknown) => /^vidrio|acrilico/.test(String(id ?? ''));
 
 const P4040 = '4040-aluar-cncshop';
 
@@ -116,6 +127,10 @@ export function rectDefaults(over: Partial<RectParams> = {}): RectParams {
     slotCovers: false,
     tabletopFixings: true,
     diagonals: false,
+    glassSupport: 'acceso',
+    glassMidSupports: true,
+    glassGap: 3,
+    glassGasket: true,
   };
   return { ...base, ...over, profiles: { ...base.profiles, ...over.profiles }, orientation: { ...base.orientation, ...over.orientation }, lower: { ...base.lower, ...over.lower }, joints: { ...base.joints, ...over.joints } };
 }
@@ -175,8 +190,10 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
   const y0 = p.overhangFront;
   const Df = p.depth - p.overhangFront - p.overhangBack;
   const inset = p.topEnabled && p.topMount === 'calada';
+  const glass = p.topEnabled && isGlassMaterial(p.topMaterial);
+  const padH = glass && !inset ? (p.glassSupport === 'ranura' ? 5 : p.glassSupport === 'adhesivo' ? 2 : Math.max(0.5, p.glassGap)) : 0;
   const topT = p.topEnabled && !inset ? p.topThickness : 0;
-  const zTop = p.height - topT;
+  const zTop = p.height - topT - padH;
   // compatibilidad: proyectos viejos sólo tenían 'levelers'
   const foot: RectParams['footType'] = (raw as Partial<RectParams>).footType ?? (p.levelers ? 'nivelador' : 'ninguno');
   const zFloor = foot === 'nivelador' ? p.levelerHeight : foot === 'tapon' ? p.footCapHeight : 0;
@@ -435,12 +452,12 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
         key: 'tabla',
         label: `Tabla ${mat?.name ?? ''} ${T} mm`.trim(),
         materialId: p.topMaterial,
-        min: [0, 0, zTop] as Vec3,
+        min: [0, 0, zTop + padH] as Vec3,
         size: [p.width, p.depth, T] as Vec3,
         color: look.face.color,
         look,
         inset: null,
-        edgeRadius: Math.max(0, Math.min(p.topEdgeRadius ?? 2, T / 2 - 0.5)),
+        edgeRadius: glass ? 1 : Math.max(0, Math.min(p.topEdgeRadius ?? 2, T / 2 - 0.5)),
       });
     } else {
       // ------------------------------------------------ tabla calada en ranuras
@@ -456,14 +473,19 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
         warnings.push({ severity: 'error', code: 'calado-ranuras-desalineadas', message: `Tabla calada: la ranura de los largueros (z=${slotZ.toFixed(1)}) y la de los travesaños (z=${slotZc.toFixed(1)}) no están a la misma altura. Usar perfiles de igual alto u orientación.`, refs: [] });
       }
       const opening = Math.min(pR.slot.opening, pC.slot.opening);
-      const t = Math.max(0, opening - g);
+      // vidrio/acrílico: no se rebaja; entra entero en la ranura (con burlete, 1 mm por lado)
+      const glassMax = opening - (p.glassGasket ? 2 : g);
+      if (glass && T > glassMax + 0.01) {
+        warnings.push({ severity: 'error', code: 'vidrio-no-entra', message: `${mat?.name ?? 'El vidrio'} de ${T} mm no entra en la ranura de ${opening} mm${p.glassGasket ? ' con burlete' : ''}: máximo ${glassMax.toFixed(1)} mm. El vidrio no se puede rebajar; usar menor espesor o apoyarlo sobre el bastidor.`, refs: [] });
+      }
+      const t = glass ? T : Math.max(0, opening - g);
       const maxDepth = Math.min(pR.slot.innerDepth, pC.slot.innerDepth) - 1;
       const e = Math.min(Math.max(1, p.tongueDepth), maxDepth);
       if (p.tongueDepth > maxDepth) warnings.push({ severity: 'advertencia', code: 'calado-profundidad', message: `Tabla calada: la lengüeta de ${p.tongueDepth} mm supera la profundidad útil de la ranura; se limita a ${e.toFixed(1)} mm.`, refs: [] });
       if (pR.unconfirmed.includes('slot.opening') || pR.unconfirmed.includes('slot.innerDepth')) {
         warnings.push({ severity: 'advertencia', code: 'calado-ranura-sin-confirmar', message: `Tabla calada: el ancho (${opening} mm) y la profundidad de ranura de ${pR.name} no están confirmados por el fabricante. Medir la ranura real antes de calar la tabla.`, refs: [] });
       }
-      const zb = p.insetAlign === 'centrada' ? slotZ - T / 2 : zTop - Math.max(0, p.insetTopOffset) - T;
+      const zb = glass || p.insetAlign === 'centrada' ? slotZ - T / 2 : zTop - Math.max(0, p.insetTopOffset) - T;
       const tb = slotZ - t / 2;
       const rebateBottom = tb - zb;
       const rebateTop = zb + T - (slotZ + t / 2);
@@ -475,7 +497,7 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
           refs: [],
         });
       }
-      if (t < 4) warnings.push({ severity: 'advertencia', code: 'calado-lengueta-fina', message: `Tabla calada: la lengüeta queda de ${t.toFixed(1)} mm; es frágil en tableros.`, refs: [] });
+      if (!glass && t < 4) warnings.push({ severity: 'advertencia', code: 'calado-lengueta-fina', message: `Tabla calada: la lengüeta queda de ${t.toFixed(1)} mm; es frágil en tableros.`, refs: [] });
       if (p.topEdge !== 'visible') notes.push('Tabla calada: el tapacanto sólo queda a la vista en el borde superior del rebaje; se aplica antes de calar.');
 
       // vanos entre travesaños superiores
@@ -530,7 +552,7 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
     panels,
     warnings,
     notes,
-    finishing: { endCaps: p.endCaps, slotCovers: p.slotCovers, tabletopFixings: p.tabletopFixings && p.topEnabled && !inset, levelers: foot !== 'ninguno', levelerHeight: zFloor, finish: p.finish, capColor: p.capColor },
+    finishing: { glass: glass ? { mount: inset ? 'calada' : 'apoyada', support: p.glassSupport, mid: p.glassMidSupports, gap: padH, gasket: p.glassGasket } : undefined, endCaps: p.endCaps, slotCovers: p.slotCovers, tabletopFixings: p.tabletopFixings && p.topEnabled && !inset && !glass, levelers: foot !== 'ninguno', levelerHeight: zFloor, finish: p.finish, capColor: p.capColor },
   };
 }
 
@@ -552,6 +574,10 @@ export const speciesColor = (s: string | null | undefined) => SPECIES.find((x) =
 export function panelLook(p: RectParams, catalog: Catalog): PanelLook {
   const mat = catalog.surfaces.find((x) => x.id === p.topMaterial);
   const core = mat?.core ?? 'mdf';
+  if (core === 'vidrio' || core === 'acrilico') {
+    const c = mat?.color ?? '#dff2ee';
+    return { core, coreSpecies: null, coreColor: c, plyThickness: 1.5, face: { type: 'natural', species: null, color: c }, edge: { type: 'visible', species: null, color: c } };
+  }
   const coreSpecies = mat?.species ?? null;
   const coreColor = mat?.color ?? '#c9b79c';
   let face: PanelLook['face'];
@@ -609,7 +635,7 @@ export const RECT_SCHEMA: ParamGroup[] = [
       { path: 'depth', label: 'Profundidad', type: 'number', unit: 'mm', min: 150, max: 2000, step: 10 },
       { path: 'height', label: 'Altura total', type: 'number', unit: 'mm', min: 150, max: 1500, step: 5 },
       { path: 'topEnabled', label: 'Superficie de apoyo', type: 'bool' },
-      { path: 'topThickness', label: 'Espesor de tabla', type: 'number', unit: 'mm', min: 6, max: 80, step: 1, visible: (p) => !!p.topEnabled },
+      { path: 'topThickness', label: 'Espesor de tabla', type: 'number', unit: 'mm', min: 3, max: 80, step: 1, visible: (p) => !!p.topEnabled },
       {
         path: 'topMount',
         label: 'Montaje de la tabla',
@@ -628,11 +654,11 @@ export const RECT_SCHEMA: ParamGroup[] = [
           { value: 'enrasada', label: 'Desde el borde superior del perfil' },
           { value: 'centrada', label: 'Centrada en la ranura' },
         ],
-        visible: (p) => !!p.topEnabled && p.topMount === 'calada',
+        visible: (p) => (!!p.topEnabled && p.topMount === 'calada') && !isGlassMaterial(p.topMaterial),
       },
-      { path: 'insetTopOffset', label: 'Hundida respecto del perfil', type: 'number', unit: 'mm', min: 0, max: 40, step: 0.5, visible: (p) => !!p.topEnabled && p.topMount === 'calada' && p.insetAlign !== 'centrada', help: '0 = cara superior de la tabla al ras del perfil.' },
+      { path: 'insetTopOffset', label: 'Hundida respecto del perfil', type: 'number', unit: 'mm', min: 0, max: 40, step: 0.5, visible: (p) => (!!p.topEnabled && p.topMount === 'calada' && p.insetAlign !== 'centrada') && !isGlassMaterial(p.topMaterial), help: '0 = cara superior de la tabla al ras del perfil.' },
       { path: 'tongueDepth', label: 'Penetración en la ranura', type: 'number', unit: 'mm', min: 2, max: 20, step: 0.5, visible: (p) => !!p.topEnabled && p.topMount === 'calada' },
-      { path: 'tongueClearance', label: 'Juego de encastre', type: 'number', unit: 'mm', min: 0, max: 3, step: 0.1, visible: (p) => !!p.topEnabled && p.topMount === 'calada', help: 'Lengüeta = ancho de ranura − juego.' },
+      { path: 'tongueClearance', label: 'Juego de encastre', type: 'number', unit: 'mm', min: 0, max: 3, step: 0.1, visible: (p) => (!!p.topEnabled && p.topMount === 'calada') && !isGlassMaterial(p.topMaterial), help: 'Lengüeta = ancho de ranura − juego.' },
       { visible: (p) => p.topMount !== 'calada', path: 'overhangSides', label: 'Voladizo lateral (c/lado)', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
       { visible: (p) => p.topMount !== 'calada', path: 'overhangFront', label: 'Voladizo frontal', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
       { visible: (p) => p.topMount !== 'calada', path: 'overhangBack', label: 'Voladizo trasero', type: 'number', unit: 'mm', min: 0, max: 400, step: 5 },
@@ -720,7 +746,7 @@ export const RECT_SCHEMA: ParamGroup[] = [
       },
       { path: 'profileColor', label: 'Color de los perfiles', type: 'color', visible: (p) => p.finish === 'pintado', help: 'Pintura no incluida en el presupuesto: se usa el precio del perfil natural.' },
       { path: 'cutEndsFinished', label: 'Extremos cortados con el mismo acabado', type: 'bool', visible: (p) => !!p.finish && p.finish !== 'natural', help: 'Apagado: en los cortes se ve el aluminio (pintado o anodizado antes de cortar).' },
-      { path: 'topMaterial', label: 'Tablero (alma)', type: 'surface', visible: (p) => !!p.topEnabled },
+      { path: 'topMaterial', label: 'Tablero (material)', type: 'surface', visible: (p) => !!p.topEnabled },
       {
         path: 'topFace',
         label: 'Cara de la tabla',
@@ -730,10 +756,10 @@ export const RECT_SCHEMA: ParamGroup[] = [
           { value: 'chapa', label: 'Enchapado de madera' },
           { value: 'melamina', label: 'Melamina lisa (color)' },
         ],
-        visible: (p) => !!p.topEnabled,
+        visible: (p) => (!!p.topEnabled) && !isGlassMaterial(p.topMaterial),
       },
-      { path: 'topFaceSpecies', label: 'Especie del enchapado', type: 'select', options: SPECIES.map((x) => ({ value: x.value, label: x.label })), visible: (p) => !!p.topEnabled && p.topFace === 'chapa' },
-      { path: 'topColor', label: 'Color de melamina', type: 'color', visible: (p) => !!p.topEnabled && p.topFace !== 'chapa' },
+      { path: 'topFaceSpecies', label: 'Especie del enchapado', type: 'select', options: SPECIES.map((x) => ({ value: x.value, label: x.label })), visible: (p) => (!!p.topEnabled && p.topFace === 'chapa') && !isGlassMaterial(p.topMaterial) },
+      { path: 'topColor', label: 'Color de melamina', type: 'color', visible: (p) => (!!p.topEnabled && p.topFace !== 'chapa') && !isGlassMaterial(p.topMaterial) },
       {
         path: 'topEdge',
         label: 'Cantos',
@@ -743,11 +769,26 @@ export const RECT_SCHEMA: ParamGroup[] = [
           { value: 'tapacanto-madera', label: 'Tapacanto de madera' },
           { value: 'tapacanto-melamina', label: 'Tapacanto melamínico (color)' },
         ],
-        visible: (p) => !!p.topEnabled,
+        visible: (p) => (!!p.topEnabled) && !isGlassMaterial(p.topMaterial),
       },
-      { path: 'topEdgeSpecies', label: 'Especie del tapacanto', type: 'select', options: SPECIES.map((x) => ({ value: x.value, label: x.label })), visible: (p) => !!p.topEnabled && p.topEdge === 'tapacanto-madera' },
-      { path: 'topEdgeColor', label: 'Color del tapacanto', type: 'color', visible: (p) => !!p.topEnabled && p.topEdge === 'tapacanto-melamina' },
-      { path: 'topEdgeRadius', label: 'Redondeo de aristas de la tabla', type: 'number', unit: 'mm', min: 0, max: 10, step: 0.5, visible: (p) => !!p.topEnabled, help: '0 = canto vivo (habitual en tabla calada). 1–3 mm = canto lijado.' },
+      { path: 'topEdgeSpecies', label: 'Especie del tapacanto', type: 'select', options: SPECIES.map((x) => ({ value: x.value, label: x.label })), visible: (p) => (!!p.topEnabled && p.topEdge === 'tapacanto-madera') && !isGlassMaterial(p.topMaterial) },
+      { path: 'topEdgeColor', label: 'Color del tapacanto', type: 'color', visible: (p) => (!!p.topEnabled && p.topEdge === 'tapacanto-melamina') && !isGlassMaterial(p.topMaterial) },
+      {
+        path: 'glassSupport',
+        label: 'Apoyo del vidrio',
+        type: 'select',
+        options: [
+          { value: 'acceso', label: 'Tope de goma encastrado en el agujero del tornillo' },
+          { value: 'ranura', label: 'Tope de goma roscado en la ranura (tuerca en T)' },
+          { value: 'adhesivo', label: 'Almohadilla autoadhesiva transparente' },
+        ],
+        visible: (p) => !!p.topEnabled && p.topMount !== 'calada' && isGlassMaterial(p.topMaterial),
+        help: 'El vidrio no puede apoyar directo sobre el aluminio.',
+      },
+      { path: 'glassGap', label: 'Altura del tope sobre el perfil', type: 'number', unit: 'mm', min: 1, max: 10, step: 0.5, visible: (p) => !!p.topEnabled && p.topMount !== 'calada' && isGlassMaterial(p.topMaterial) && (p.glassSupport ?? 'acceso') === 'acceso' },
+      { path: 'glassMidSupports', label: 'Apoyos también en el medio de los largueros', type: 'bool', visible: (p) => !!p.topEnabled && p.topMount !== 'calada' && isGlassMaterial(p.topMaterial) },
+      { path: 'glassGasket', label: 'Burlete en la ranura', type: 'bool', visible: (p) => !!p.topEnabled && p.topMount === 'calada' && isGlassMaterial(p.topMaterial), help: 'Burlete de goma entre el vidrio y la ranura (1 mm por lado).' },
+      { path: 'topEdgeRadius', label: 'Redondeo de aristas de la tabla', type: 'number', unit: 'mm', min: 0, max: 10, step: 0.5, visible: (p) => (!!p.topEnabled) && !isGlassMaterial(p.topMaterial), help: '0 = canto vivo (habitual en tabla calada). 1–3 mm = canto lijado.' },
       { path: 'endCaps', label: 'Tapas terminales en extremos visibles', type: 'bool' },
       { path: 'capColor', label: 'Color de tapas y tapones', type: 'color' },
       { path: 'slotCovers', label: 'Cubreranuras en caras visibles', type: 'bool' },
