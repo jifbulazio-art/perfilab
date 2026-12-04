@@ -45,7 +45,7 @@ export default function CadControls() {
     const el = gl.domElement;
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
-    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__cad = { camera, controls, scene };
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__cad = { camera, controls, scene, THREE };
     const isOrtho = !!(camera as THREE.OrthographicCamera).isOrthographicCamera;
 
     const setRay = (clientX: number, clientY: number) => {
@@ -177,6 +177,12 @@ export default function CadControls() {
     };
     const onMove = (e: PointerEvent) => {
       if (!drag || !controls) return;
+      // el clic lo tomó una manija (se registra después que este control): la cámara no se mueve
+      if (cadBlock.active) {
+        drag = null;
+        if (document.pointerLockElement === el) document.exitPointerLock?.();
+        return;
+      }
       if (!drag.active) {
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
         drag.active = true;

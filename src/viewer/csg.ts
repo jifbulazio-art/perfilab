@@ -141,3 +141,102 @@ export function notchedBoardGeometry(base: THREE.BufferGeometry, notches: { c: [
   cache.set(key, g);
   return g;
 }
+
+const matFace = new THREE.MeshBasicMaterial();
+const matEdge = new THREE.MeshBasicMaterial();
+
+/**
+ * Tabla de forma libre (contorno local, centrado en la tabla) con recortes
+ * rectangulares. Grupos: 0 = caras, 1 = cantos. UV en mm como las otras tablas.
+ */
+export function polygonBoardGeometry(outline: [number, number][], thickness: number, notches: { c: [number, number]; s: [number, number] }[]): THREE.BufferGeometry {
+  const key = `poly|${outline.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(';')}|${thickness}|${notches.map((n) => `${n.c.map((v) => v.toFixed(1))}:${n.s.map((v) => v.toFixed(1))}`).join(';')}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  // sentido antihorario para que las normales queden hacia afuera
+  let area = 0;
+  for (let i = 0; i < outline.length; i++) {
+    const a = outline[i];
+    const b = outline[(i + 1) % outline.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  const pts = area < 0 ? [...outline].reverse() : outline;
+  const sh = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
+  let g: THREE.BufferGeometry = new THREE.ExtrudeGeometry(sh, { depth: thickness, bevelEnabled: false });
+  g.translate(0, 0, -thickness / 2);
+  g = g.toNonIndexed();
+  g.computeVertexNormals();
+  const pos = g.getAttribute('position');
+  const nor = g.getAttribute('normal');
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) {
+    const nz = Math.abs(nor.getZ(i));
+    const pz = (pos.getZ(i) + thickness / 2) / thickness;
+    if (nz > 0.7) uv.setXY(i, pos.getX(i), pos.getY(i));
+    else if (Math.abs(nor.getX(i)) > Math.abs(nor.getY(i))) uv.setXY(i, pos.getY(i), pz);
+    else uv.setXY(i, pos.getX(i), pz);
+  }
+  uv.needsUpdate = true;
+  if (notches.length) {
+    try {
+      const ev = new Evaluator();
+      ev.useGroups = true;
+      ev.attributes = ['position', 'normal', 'uv'];
+      let res = new Brush(g, [matFace, matEdge]);
+      res.updateMatrixWorld();
+      for (const n of notches) {
+        const box = new Brush(new THREE.BoxGeometry(n.s[0], n.s[1], thickness + 4), matEdge);
+        box.position.set(n.c[0], n.c[1], 0);
+        box.updateMatrixWorld();
+        res = ev.evaluate(res, box, SUBTRACTION) as Brush;
+      }
+      const mats = (Array.isArray(res.material) ? res.material : [res.material]) as THREE.Material[];
+      for (const gr of res.geometry.groups) gr.materialIndex = mats[gr.materialIndex ?? 0] === matFace ? 0 : 1;
+      g = res.geometry;
+    } catch {
+      /* sin recortes si falla */
+    }
+  }
+  if (cache.size > 300) cache.clear();
+  cache.set(key, g);
+  return g;
+}
+
+/**
+ * Aristas de una tabla de forma libre: sólo el contorno real (polígono y
+ * recortes), sin las líneas internas que deja la triangulación.
+ */
+export function boardOutlineEdges(outline: [number, number][], notches: { c: [number, number]; s: [number, number] }[], geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const all = new THREE.EdgesGeometry(geo, 30);
+  const segs: [number, number, number, number][] = [];
+  outline.forEach((a, i) => {
+    const b = outline[(i + 1) % outline.length];
+    segs.push([a[0], a[1], b[0], b[1]]);
+  });
+  for (const n of notches) {
+    const x0 = n.c[0] - n.s[0] / 2, x1 = n.c[0] + n.s[0] / 2, y0 = n.c[1] - n.s[1] / 2, y1 = n.c[1] + n.s[1] / 2;
+    segs.push([x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]);
+  }
+  const onBoundary = (x: number, y: number) =>
+    segs.some(([ax, ay, bx, by]) => {
+      const dx = bx - ax, dy = by - ay;
+      const L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      return Math.hypot(ax + t * dx - x, ay + t * dy - y) < 0.05;
+    });
+  const p = all.getAttribute('position');
+  const keep: number[] = [];
+  for (let i = 0; i < p.count; i += 2) {
+    const z0 = p.getZ(i), z1 = p.getZ(i + 1);
+    const flat = Math.abs(z0 - z1) < 1e-3;
+    if (flat) {
+      const mx = (p.getX(i) + p.getX(i + 1)) / 2, my = (p.getY(i) + p.getY(i + 1)) / 2;
+      if (!onBoundary(mx, my)) continue;
+    }
+    keep.push(p.getX(i), p.getY(i), z0, p.getX(i + 1), p.getY(i + 1), z1);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+  all.dispose();
+  return out;
+}

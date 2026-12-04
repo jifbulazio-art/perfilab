@@ -87,6 +87,14 @@ interface State {
   setCopyPick: (c: { target: string; what: 'largo' | 'todo' | 'hasta' } | null) => void;
   /** largo con el que se crean los perfiles libres (recuerda el último usado) */
   freeLength: number;
+  /** herramienta tabla: automática (clic en un perfil) o forma libre por puntos */
+  tablaMode: 'auto' | 'puntos';
+  /** advertencia marcada en el modelo (clic en la lista) y "marcar todas" */
+  warnMark: { id: string; refs: string[] } | null;
+  setWarnMark: (w: State['warnMark']) => void;
+  markAll: boolean;
+  setMarkAll: (on: boolean) => void;
+  setTablaMode: (m: 'auto' | 'puntos') => void;
   setFreeLength: (n: number) => void;
   addHint: string | null;
   setAddHint: (h: string | null) => void;
@@ -243,6 +251,12 @@ export const useStore = create<State>()(
       setMoving: (moving) => set({ moving }),
       tool: 'seleccionar',
       freeLength: 400,
+      tablaMode: 'auto',
+      warnMark: null,
+      setWarnMark: (warnMark) => set({ warnMark }),
+      markAll: false,
+      setMarkAll: (markAll) => set({ markAll }),
+      setTablaMode: (tablaMode) => set({ tablaMode }),
       copyPick: null,
       setCopyPick: (copyPick) => set({ copyPick }),
       setFreeLength: (freeLength) => set({ freeLength }),

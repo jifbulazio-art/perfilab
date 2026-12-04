@@ -304,20 +304,127 @@ export function supportRect(aKey: string, members: RawMember[], cat: Catalog): {
   return { min: [Math.min(...bs.map((b) => b.x[0])), Math.min(...bs.map((b) => b.y[0]))], max: [Math.max(...bs.map((b) => b.x[1])), Math.max(...bs.map((b) => b.y[1]))], z: top };
 }
 
+type Rng = [number, number];
+interface SideInfo {
+  key: string;
+  inner: number; // cara que mira al vano
+  center: number;
+  outer: number;
+  interior: boolean; // del otro lado sigue habiendo estructura (p. ej. un divisor)
+}
+export interface PanelRegion {
+  z: number; // cara superior de los perfiles límite
+  slot: ProfileModel; // perfil cuyas ranuras se usan para calar
+  inner: { x: Rng; y: Rng };
+  sides: { x0: SideInfo | null; x1: SideInfo | null; y0: SideInfo | null; y1: SideInfo | null };
+  bounds: string[];
+}
+
 /**
- * Vano cerrado al que mira la cara lateral de la pieza `aKey` (lado `side` del
- * eje transversal), a la altura de `at` sobre su eje: lo limitan la pieza
- * paralela de enfrente y las perpendiculares más cercanas a cada lado.
+ * Región de una tabla a partir de los perfiles que la limitan. Con dos perfiles
+ * paralelos el vano queda entre sus caras interiores; con uno solo, el lado
+ * contrario queda abierto y llega hasta el final de los perfiles perpendiculares.
+ * `hint` es un punto (x, y) dentro de la zona buscada, para desempatar.
  */
-export function bayRect(aKey: string, side: 1 | -1, at: number, members: RawMember[], cat: Catalog): { min: [number, number]; max: [number, number]; z: number; module: number } | null {
+export function panelRegion(bounds: string[], hint: [number, number] | undefined, members: RawMember[], cat: Catalog): PanelRegion | { error: string } {
+  const pr = (m: RawMember) => cat.profiles.find((x) => x.id === m.profileId)!;
+  const all = bounds.map((k) => members.find((m) => m.key === k)).filter((m): m is RawMember => !!m && m.axis !== 'z');
+  if (!all.length) return { error: 'los perfiles límite ya no existen o son verticales' };
+  const z = rangeOn(all[0], pr(all[0]), 'z')[1];
+  const L = all.filter((m) => Math.abs(rangeOn(m, pr(m), 'z')[1] - z) < 1);
+  const pool = members.filter((m) => m.axis !== 'z' && Math.abs(rangeOn(m, pr(m), 'z')[1] - z) < 1);
+  const X = L.filter((m) => m.axis === 'x');
+  const Y = L.filter((m) => m.axis === 'y');
+  const info = (m: RawMember, dir: 'x' | 'y', facing: 1 | -1): SideInfo => {
+    const r = rangeOn(m, pr(m), dir);
+    return { key: m.key, inner: facing > 0 ? r[1] : r[0], outer: facing > 0 ? r[0] : r[1], center: (r[0] + r[1]) / 2, interior: false };
+  };
+  const along = (dir: 'x' | 'y', bounders: RawMember[], others: RawMember[], hc?: number): { r: Rng; lo: SideInfo | null; hi: SideInfo | null } | null => {
+    const rr = (m: RawMember) => rangeOn(m, pr(m), dir);
+    const c = (m: RawMember) => (rr(m)[0] + rr(m)[1]) / 2;
+    if (bounders.length >= 2) {
+      const s = [...bounders].sort((p, q) => c(p) - c(q));
+      const lo = info(s[0], dir, 1);
+      const hi = info(s[s.length - 1], dir, -1);
+      return { r: [lo.inner, hi.inner], lo, hi };
+    }
+    const oMin = others.length ? Math.min(...others.map((m) => rr(m)[0])) : NaN;
+    const oMax = others.length ? Math.max(...others.map((m) => rr(m)[1])) : NaN;
+    if (bounders.length === 1) {
+      if (!others.length) return null;
+      const a = bounders[0];
+      const up = hc !== undefined ? hc > c(a) : oMax - c(a) >= c(a) - oMin;
+      if (up) {
+        const lo = info(a, dir, 1);
+        return { r: [lo.inner, oMax], lo, hi: null };
+      }
+      const hi = info(a, dir, -1);
+      return { r: [oMin, hi.inner], lo: null, hi };
+    }
+    if (!others.length) return null;
+    return { r: [oMin, oMax], lo: null, hi: null };
+  };
+  const ry = along('y', X, Y, hint?.[1]);
+  const rx = along('x', Y, X, hint?.[0]);
+  if (!rx || !ry) return { error: 'con esos perfiles no se puede cerrar un rectángulo: elegí al menos dos que se crucen o dos paralelos' };
+  if (rx.r[1] - rx.r[0] < 20 || ry.r[1] - ry.r[0] < 20) return { error: 'el espacio entre esos perfiles es demasiado chico' };
+  // ¿del otro lado del perfil límite sigue el mueble? (entonces la tabla apoyada llega sólo hasta su eje)
+  const beyond = (sd: SideInfo | null, dir: 'x' | 'y', out: 1 | -1, across: Rng) => {
+    if (!sd) return;
+    const od = dir === 'x' ? 'y' : 'x';
+    sd.interior = pool.some((m) => {
+      if (m.key === sd.key) return false;
+      const r = rangeOn(m, pr(m), dir);
+      const o = rangeOn(m, pr(m), od);
+      const ov = Math.min(o[1], across[1]) - Math.max(o[0], across[0]);
+      return ov > 5 && (out > 0 ? r[1] > sd.outer + 5 : r[0] < sd.outer - 5);
+    });
+  };
+  beyond(rx.lo, 'x', -1, ry.r);
+  beyond(rx.hi, 'x', 1, ry.r);
+  beyond(ry.lo, 'y', -1, rx.r);
+  beyond(ry.hi, 'y', 1, rx.r);
+  return { z, slot: pr(L[0]), inner: { x: rx.r, y: ry.r }, sides: { x0: rx.lo, x1: rx.hi, y0: ry.lo, y1: ry.hi }, bounds: L.map((m) => m.key) };
+}
+
+/**
+ * Perfiles que limitan el vano al que mira la cara de `aKey` (lado `side` del
+ * eje transversal), cerca de `at` sobre su eje: la pieza paralela de enfrente
+ * (si existe) y las perpendiculares más cercanas a cada lado que entran al vano.
+ */
+export function autoBounds(aKey: string, side: 1 | -1, at: number, members: RawMember[], cat: Catalog): { bounds: string[]; hint: [number, number] } | null {
   const A = members.find((m) => m.key === aKey);
   if (!A || A.axis === 'z') return null;
   const pr = (m: RawMember) => cat.profiles.find((x) => x.id === m.profileId)!;
   const top = rangeOn(A, pr(A), 'z')[1];
-  const pool = members.filter((m) => m.axis !== 'z' && Math.abs(rangeOn(m, pr(m), 'z')[1] - top) < 0.6);
+  const pool = members.filter((m) => m.axis !== 'z' && Math.abs(rangeOn(m, pr(m), 'z')[1] - top) < 1);
   const ax = A.axis;
   const p: Axis = ax === 'x' ? 'y' : 'x';
-  const faceA = side > 0 ? rangeOn(A, pr(A), p)[1] : rangeOn(A, pr(A), p)[0];
+  const rA = rangeOn(A, pr(A), p);
+  const qA = rangeOn(A, pr(A), ax);
+  const faceA = side > 0 ? rA[1] : rA[0];
+  let left: RawMember | null = null;
+  let right: RawMember | null = null;
+  let lv = -Infinity;
+  let rv = Infinity;
+  let far = side > 0 ? -Infinity : Infinity;
+  for (const m of pool) {
+    if (m.axis !== p) continue;
+    const r = rangeOn(m, pr(m), p);
+    const enters = side > 0 ? r[0] <= faceA + 1 && r[1] >= faceA + 20 : r[1] >= faceA - 1 && r[0] <= faceA - 20;
+    if (!enters) continue;
+    const q = rangeOn(m, pr(m), ax);
+    if (q[1] < qA[0] - 1 || q[0] > qA[1] + 1) continue;
+    if (q[1] <= at + 0.5 && q[1] > lv) {
+      lv = q[1];
+      left = m;
+    }
+    if (q[0] >= at - 0.5 && q[0] < rv) {
+      rv = q[0];
+      right = m;
+    }
+  }
+  for (const m of [left, right]) if (m) far = side > 0 ? Math.max(far, rangeOn(m, pr(m), p)[1]) : Math.min(far, rangeOn(m, pr(m), p)[0]);
   let B: RawMember | null = null;
   let bd = Infinity;
   for (const m of pool) {
@@ -331,43 +438,77 @@ export function bayRect(aKey: string, side: 1 | -1, at: number, members: RawMemb
       B = m;
     }
   }
-  if (!B) return null;
-  const faceB = side > 0 ? rangeOn(B, pr(B), p)[0] : rangeOn(B, pr(B), p)[1];
-  const lo = Math.min(faceA, faceB);
-  const hi = Math.max(faceA, faceB);
-  let left = -Infinity;
-  let right = Infinity;
-  for (const m of pool) {
-    if (m.axis !== p) continue;
-    const r = rangeOn(m, pr(m), p);
-    if (r[0] > lo + 1 || r[1] < hi - 1) continue; // tiene que cruzar el vano de lado a lado
-    const q = rangeOn(m, pr(m), ax);
-    if (q[1] <= at + 0.5 && q[1] > left) left = q[1];
-    if (q[0] >= at - 0.5 && q[0] < right) right = q[0];
+  // la pieza de enfrente tiene que estar al alcance de las perpendiculares
+  if (B && (left || right)) {
+    const fb = side > 0 ? rangeOn(B, pr(B), p)[0] : rangeOn(B, pr(B), p)[1];
+    if (side > 0 ? fb > far + 1 : fb < far - 1) B = null;
   }
-  if (!Number.isFinite(left) || !Number.isFinite(right) || right - left < 20) return null;
-  const min: [number, number] = [0, 0];
-  const max: [number, number] = [0, 0];
-  const ia = ax === 'x' ? 0 : 1;
-  const ip = 1 - ia;
-  min[ia] = left;
-  max[ia] = right;
-  min[ip] = lo;
-  max[ip] = hi;
-  return { min, max, z: top, module: pr(A).module };
+  const bounds = [A, B, left, right].filter((m): m is RawMember => !!m).map((m) => m.key);
+  if (bounds.length < 2) return null;
+  const hint: [number, number] = [0, 0];
+  hint[ax === 'x' ? 0 : 1] = at;
+  hint[ax === 'x' ? 1 : 0] = faceA + side * 30;
+  return { bounds, hint };
 }
 
-/** Tablas agregadas (estantes, bases): apoyan sobre el rectángulo de perfiles conectados. */
-export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[]): Panel[] {
+/** Recortes para los perfiles verticales que atraviesan la tabla (p. ej. patas). */
+function verticalNotches(members: RawMember[], cat: Catalog, bx: Rng, by: Rng, z0: number, T: number) {
+  const notches: { min: [number, number]; max: [number, number] }[] = [];
+  for (const m of members) {
+    if (m.axis !== 'z') continue;
+    const pm = cat.profiles.find((x) => x.id === m.profileId)!;
+    const zr = rangeOn(m, pm, 'z');
+    if (zr[1] <= z0 + 0.5 || zr[0] >= z0 + T - 0.5) continue;
+    const xr = rangeOn(m, pm, 'x');
+    const yr = rangeOn(m, pm, 'y');
+    const nx: Rng = [Math.max(bx[0], xr[0] - 1), Math.min(bx[1], xr[1] + 1)];
+    const ny: Rng = [Math.max(by[0], yr[0] - 1), Math.min(by[1], yr[1] + 1)];
+    if (nx[1] - nx[0] > 0.5 && ny[1] - ny[0] > 0.5) notches.push({ min: [nx[0], ny[0]], max: [nx[1], ny[1]] });
+  }
+  return notches;
+}
+
+/** Punto dentro de un polígono (regla par-impar). */
+export function pointInPolygon(p: [number, number], poly: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function rectTouchesPolygon(n: { min: [number, number]; max: [number, number] }, poly: [number, number][]): boolean {
+  const corners: [number, number][] = [n.min, [n.max[0], n.min[1]], n.max, [n.min[0], n.max[1]], [(n.min[0] + n.max[0]) / 2, (n.min[1] + n.max[1]) / 2]];
+  if (corners.some((c) => pointInPolygon(c, poly))) return true;
+  return poly.some((p) => p[0] > n.min[0] && p[0] < n.max[0] && p[1] > n.min[1] && p[1] < n.max[1]);
+}
+
+/** Recorta el rectángulo para que no se meta en otras tablas a la misma altura (se pierde el menor pedazo). */
+function clipAgainst(bx: Rng, by: Rng, z0: number, T: number, others: Panel[]) {
+  for (const o of others) {
+    if (o.min[2] >= z0 + T - 0.5 || o.min[2] + o.size[2] <= z0 + 0.5) continue;
+    const ox: Rng = [o.min[0], o.min[0] + o.size[0]];
+    const oy: Rng = [o.min[1], o.min[1] + o.size[1]];
+    const ix = Math.min(bx[1], ox[1]) - Math.max(bx[0], ox[0]);
+    const iy = Math.min(by[1], oy[1]) - Math.max(by[0], oy[0]);
+    if (ix <= 0.5 || iy <= 0.5) continue;
+    const W = bx[1] - bx[0];
+    const H = by[1] - by[0];
+    const opts: { loss: number; apply: () => void }[] = [];
+    if (ox[0] > bx[0] + 1) opts.push({ loss: (bx[1] - ox[0]) * H, apply: () => (bx[1] = ox[0]) });
+    if (ox[1] < bx[1] - 1) opts.push({ loss: (ox[1] - bx[0]) * H, apply: () => (bx[0] = ox[1]) });
+    if (oy[0] > by[0] + 1) opts.push({ loss: (by[1] - oy[0]) * W, apply: () => (by[1] = oy[0]) });
+    if (oy[1] < by[1] - 1) opts.push({ loss: (oy[1] - by[0]) * W, apply: () => (by[0] = oy[1]) });
+    opts.sort((a, b) => a.loss - b.loss)[0]?.apply();
+  }
+}
+
+/** Tablas agregadas (estantes, bases): apoyadas sobre los perfiles límite o caladas en sus ranuras. */
+export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[], existing: Panel[] = []): Panel[] {
   const out: Panel[] = [];
-  defs.forEach((d, i) => {
-    const r = supportRect(d.a, members, cat);
-    if (!r) {
-      warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: la pieza de apoyo ya no existe o es vertical. No se incluye.`, refs: [] });
-      return;
-    }
-    const ov = d.overhang;
-    const T = Math.max(3, d.thickness);
+  const lookFor = (d: ExtraPanel) => {
     const materialId = d.materialId ?? defaultMaterial;
     const mat = cat.surfaces.find((x) => x.id === materialId);
     let lk = look;
@@ -376,76 +517,148 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       const face: PanelLook['face'] = mat.factoryFace === 'fenolico' ? { type: 'fenolico', species: null, color: '#5b3a24' } : mat.factoryFace === 'melamina' ? { type: 'melamina', species: null, color: c } : { type: 'natural', species: mat.species ?? null, color: c };
       lk = { core: mat.core ?? 'mdf', coreSpecies: mat.species ?? null, coreColor: c, plyThickness: mat.plyThickness ?? 1.5, face, edge: { type: 'visible', species: mat.species ?? null, color: c } };
     }
+    return { materialId, mat, lk };
+  };
+  /** Tabla de forma libre: contorno marcado a mano, apoyada a la altura de la pieza `a`. */
+  const freeShape = (d: ExtraPanel, i: number) => {
+    const pts = d.outline!;
+    const A = members.find((m) => m.key === d.a);
+    const zTop = A ? rangeOn(A, cat.profiles.find((p) => p.id === A.profileId)!, 'z')[1] : d.z;
+    if (zTop === undefined) {
+      warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: no se sabe a qué altura va. No se incluye.`, refs: [] });
+      return;
+    }
+    const { materialId, mat, lk } = lookFor(d);
+    const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
+    const T = Math.max(3, d.thickness);
+    const z0 = zTop + (isGlass ? 2 : 0);
+    const bx: Rng = [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];
+    const by: Rng = [Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1]))];
+    const notches = verticalNotches(members, cat, bx, by, z0, T).filter((n) => rectTouchesPolygon(n, pts));
+    if (isGlass && hardware) hardware.push({ itemId: 'almohadilla-vidrio', qty: Math.max(4, pts.length), jointId: null, reason: `Apoyos de la tabla agregada ${i + 1} (vidrio/acrílico)` });
+    out.push({
+      id: `T${String(firstIndex + out.length + 1).padStart(2, '0')}`,
+      key: `tabla-extra-${d.id}`,
+      label: `Tabla agregada ${i + 1} ${mat?.name ?? ''} ${T} mm, forma libre de ${pts.length} lados${notches.length ? ` (${notches.length} recortes para perfiles)` : ''}`.replace(/\s+/g, ' ').trim(),
+      materialId,
+      min: [bx[0], by[0], z0],
+      size: [bx[1] - bx[0], by[1] - by[0], T],
+      color: lk.face.color,
+      look: lk,
+      inset: null,
+      edgeRadius: 0,
+      notches: notches.length ? notches : undefined,
+      outline: pts.map((p) => [p[0], p[1]] as [number, number]),
+    });
+  };
+  defs.forEach((d, i) => {
+    const fail = (msg: string) => warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: ${msg}. No se incluye.`, refs: [] });
+    // límites: elegidos a mano, o el vano junto a la pieza en la que se hizo clic
+    if (d.outline && d.outline.length >= 3) return freeShape(d, i);
+    let bounds = d.bounds;
+    let hint = d.hint;
+    if (!bounds?.length && d.side) {
+      const A = members.find((m) => m.key === d.a);
+      const ab = A ? autoBounds(d.a, d.side, d.at ?? A.start[axisIndex(A.axis)] + A.length / 2, members, cat) : null;
+      if (ab) ({ bounds, hint } = ab);
+    }
+    let reg: PanelRegion | null = null;
+    if (bounds?.length) {
+      const r = panelRegion(bounds, hint, members, cat);
+      if ('error' in r) return fail(r.error);
+      reg = r;
+    }
+    const legacy = reg ? null : supportRect(d.a, members, cat);
+    if (!reg && !legacy) return fail('la pieza de apoyo ya no existe o es vertical');
+    const ov = d.overhang;
+    const T = Math.max(3, d.thickness);
+    const { materialId, mat, lk } = lookFor(d);
     const id = `T${String(firstIndex + out.length + 1).padStart(2, '0')}`;
     const key = `tabla-extra-${d.id}`;
     const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
+    const others = [...existing, ...out];
     if (d.mount === 'calada') {
-      const A = members.find((m) => m.key === d.a)!;
-      const pA = cat.profiles.find((p) => p.id === A.profileId)!;
-      const eA = extOf(A, pA);
-      const w = A.axis === 'x' ? eA.y : eA.x; // ancho del perfil en planta
-      const bay = d.side ? bayRect(d.a, d.side, d.at ?? A.start[axisIndex(A.axis)] + A.length / 2, members, cat) : null;
-      if (d.side && !bay) {
-        warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: ya no hay un vano cerrado por perfiles en ese lugar. No se incluye.`, refs: [] });
-        return;
+      if (!reg) {
+        // tabla vieja sin límites: marco completo del grupo de perfiles
+        const A = members.find((m) => m.key === d.a)!;
+        const eA = extOf(A, cat.profiles.find((p) => p.id === A.profileId)!);
+        const w = A.axis === 'x' ? eA.y : eA.x;
+        const r = legacy!;
+        const fake = (v: number, inner: number, outer: number): SideInfo => ({ key: d.a, inner, outer, center: v, interior: false });
+        reg = { z: r.z, slot: cat.profiles.find((p) => p.id === A.profileId)!, inner: { x: [r.min[0] + w, r.max[0] - w], y: [r.min[1] + w, r.max[1] - w] }, sides: { x0: fake(r.min[0] + w / 2, r.min[0] + w, r.min[0]), x1: fake(r.max[0] - w / 2, r.max[0] - w, r.max[0]), y0: fake(r.min[1] + w / 2, r.min[1] + w, r.min[1]), y1: fake(r.max[1] - w / 2, r.max[1] - w, r.max[1]) }, bounds: [d.a] };
       }
-      const xa = bay ? bay.min[0] : r.min[0] + w;
-      const xb = bay ? bay.max[0] : r.max[0] - w;
-      const ya = bay ? bay.min[1] : r.min[1] + w;
-      const yb = bay ? bay.max[1] : r.max[1] - w;
-      if (xb - xa < 20 || yb - ya < 20) {
-        warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: no hay un marco cerrado de perfiles para calarla. No se incluye.`, refs: [] });
-        return;
-      }
-      const slotZ = r.z - pA.module / 2;
+      const { x: [xa, xb], y: [ya, yb] } = reg.inner;
+      const S = reg.sides;
+      if (!S.x0 && !S.x1 && !S.y0 && !S.y1) return fail('para calarla hace falta al menos un perfil con ranura en el borde');
+      const pA = reg.slot;
+      const slotZ = reg.z - pA.module / 2;
       const opening = pA.slot.opening;
       const g = 0.5;
       const t = isGlass ? T : Math.max(0, opening - g);
       if (isGlass && T > opening - 2 + 0.01) warnings.push({ severity: 'error', code: 'vidrio-no-entra', message: `Tabla agregada ${i + 1}: ${T} mm no entra en la ranura de ${opening} mm con burlete (máx. ${opening - 2} mm).`, refs: [] });
-      let zb = isGlass ? slotZ - T / 2 : r.z - T;
+      let zb = isGlass ? slotZ - T / 2 : reg.z - T;
       if (slotZ + t / 2 > zb + T + 0.01 || slotZ - t / 2 < zb - 0.01) zb = slotZ - T / 2;
       const tb = slotZ - t / 2;
       const e = Math.min(8, pA.slot.innerDepth - 1);
-      const body = { min: [xa + g, ya + g, zb] as Vec3, size: [xb - xa - 2 * g, yb - ya - 2 * g, T] as Vec3 };
+      // del lado abierto la tabla termina justo donde terminan los perfiles (sin lengüeta)
+      const gx0 = S.x0 ? g : 0, gx1 = S.x1 ? g : 0, gy0 = S.y0 ? g : 0, gy1 = S.y1 ? g : 0;
+      const body = { min: [xa + gx0, ya + gy0, zb] as Vec3, size: [xb - xa - gx0 - gx1, yb - ya - gy0 - gy1, T] as Vec3 };
       const ext = e + g;
-      const strips = [
-        { min: [body.min[0], ya - e, tb] as Vec3, size: [body.size[0], ext, t] as Vec3 },
-        { min: [body.min[0], yb - g, tb] as Vec3, size: [body.size[0], ext, t] as Vec3 },
-        { min: [xa - e, body.min[1], tb] as Vec3, size: [ext, body.size[1], t] as Vec3 },
-        { min: [xb - g, body.min[1], tb] as Vec3, size: [ext, body.size[1], t] as Vec3 },
-      ];
-      if (isGlass && hardware) hardware.push({ itemId: pA.series === '20' ? 'burlete-ranura-6' : 'burlete-ranura-8', qty: Math.round((2 * (body.size[0] + body.size[1])) / 10) / 100, jointId: null, reason: `Burlete de la tabla agregada ${i + 1}` });
-      out.push({ id, key, label: `Tabla agregada ${i + 1} calada ${mat?.name ?? ''} ${T} mm`.trim(), materialId, min: body.min, size: body.size, color: lk.face.color, look: lk, edgeRadius: 0, inset: { tongueThickness: t, tongueDepth: e, tongueBottom: tb - zb, rebateTop: Math.max(0, zb + T - (slotZ + t / 2)), rebateBottom: Math.max(0, tb - zb), cutSize: [body.size[0] + 2 * ext, body.size[1] + 2 * ext], strips } });
+      const strips: { min: Vec3; size: Vec3 }[] = [];
+      if (S.y0) strips.push({ min: [body.min[0], ya - e, tb], size: [body.size[0], ext, t] });
+      if (S.y1) strips.push({ min: [body.min[0], yb - g, tb], size: [body.size[0], ext, t] });
+      if (S.x0) strips.push({ min: [xa - e, body.min[1], tb], size: [ext, body.size[1], t] });
+      if (S.x1) strips.push({ min: [xb - g, body.min[1], tb], size: [ext, body.size[1], t] });
+      const closedLen = (S.y0 ? body.size[0] : 0) + (S.y1 ? body.size[0] : 0) + (S.x0 ? body.size[1] : 0) + (S.x1 ? body.size[1] : 0);
+      if (isGlass && hardware) hardware.push({ itemId: pA.series === '20' ? 'burlete-ranura-6' : 'burlete-ranura-8', qty: Math.round(closedLen / 10) / 100, jointId: null, reason: `Burlete de la tabla agregada ${i + 1}` });
+      const notches = verticalNotches(members, cat, [body.min[0], body.min[0] + body.size[0]], [body.min[1], body.min[1] + body.size[1]], zb, T);
+      const open = [!S.x0 && 'izquierda', !S.x1 && 'derecha', !S.y0 && 'frente', !S.y1 && 'fondo'].filter(Boolean);
+      out.push({
+        id,
+        key,
+        label: `Tabla agregada ${i + 1} calada ${mat?.name ?? ''} ${T} mm${open.length ? ` (abierta: ${open.join(', ')})` : ''}`.replace(/\s+/g, ' ').trim(),
+        materialId,
+        min: body.min,
+        size: body.size,
+        color: lk.face.color,
+        look: lk,
+        edgeRadius: 0,
+        notches: notches.length ? notches : undefined,
+        inset: { tongueThickness: t, tongueDepth: e, tongueBottom: tb - zb, rebateTop: Math.max(0, zb + T - (slotZ + t / 2)), rebateBottom: Math.max(0, tb - zb), cutSize: [body.size[0] + (S.x0 ? ext : 0) + (S.x1 ? ext : 0), body.size[1] + (S.y0 ? ext : 0) + (S.y1 ? ext : 0)], strips },
+      });
       return;
     }
     if (isGlass && hardware) {
       hardware.push({ itemId: 'almohadilla-vidrio', qty: 4, jointId: null, reason: `Apoyos de la tabla agregada ${i + 1} (vidrio/acrílico)` });
       warnings.push({ severity: 'info', code: 'vidrio-almohadillas', message: `Tabla agregada ${i + 1}: apoyada sobre 4 almohadillas autoadhesivas (2 mm) para que no toque el aluminio.`, refs: [] });
     }
-    // recortes para los perfiles verticales que atraviesan la tabla (p. ej. patas)
-    const bx: [number, number] = [r.min[0] - ov, r.max[0] + ov];
-    const by: [number, number] = [r.min[1] - ov, r.max[1] + ov];
-    const z0 = r.z + (isGlass ? 2 : 0);
-    const notches: { min: [number, number]; max: [number, number] }[] = [];
-    for (const m of members) {
-      if (m.axis !== 'z') continue;
-      const pm = cat.profiles.find((x) => x.id === m.profileId)!;
-      const zr = rangeOn(m, pm, 'z');
-      if (zr[1] <= z0 + 0.5 || zr[0] >= z0 + T - 0.5) continue;
-      const xr = rangeOn(m, pm, 'x');
-      const yr = rangeOn(m, pm, 'y');
-      const nx: [number, number] = [Math.max(bx[0], xr[0] - 1), Math.min(bx[1], xr[1] + 1)];
-      const ny: [number, number] = [Math.max(by[0], yr[0] - 1), Math.min(by[1], yr[1] + 1)];
-      if (nx[1] - nx[0] > 0.5 && ny[1] - ny[0] > 0.5) notches.push({ min: [nx[0], ny[0]], max: [nx[1], ny[1]] });
+    let bx: Rng;
+    let by: Rng;
+    let z: number;
+    if (reg) {
+      // lado con perfil: hasta su cara exterior (o hasta su eje si del otro lado sigue el mueble); lado abierto: hasta donde llegan los perfiles
+      const edge = (sd: SideInfo | null, open: number, sgn: 1 | -1) => (sd ? (sd.interior ? sd.center : sd.outer + sgn * ov) : open + sgn * ov);
+      bx = [edge(reg.sides.x0, reg.inner.x[0], -1), edge(reg.sides.x1, reg.inner.x[1], 1)];
+      by = [edge(reg.sides.y0, reg.inner.y[0], -1), edge(reg.sides.y1, reg.inner.y[1], 1)];
+      z = reg.z;
+    } else {
+      const r = legacy!;
+      bx = [r.min[0] - ov, r.max[0] + ov];
+      by = [r.min[1] - ov, r.max[1] + ov];
+      z = r.z;
     }
+    const z0 = z + (isGlass ? 2 : 0);
+    if (reg) clipAgainst(bx, by, z0, T, others);
+    if (bx[1] - bx[0] < 20 || by[1] - by[0] < 20) return fail('no queda lugar (otra tabla ocupa ese espacio)');
+    const notches = verticalNotches(members, cat, bx, by, z0, T);
     out.push({
       notches: notches.length ? notches : undefined,
       id,
       key,
-      label: `Tabla agregada ${i + 1} ${mat?.name ?? ''} ${T} mm${notches.length ? ` (${notches.length} recortes para perfiles)` : ''}`.trim(),
+      label: `Tabla agregada ${i + 1} ${mat?.name ?? ''} ${T} mm${notches.length ? ` (${notches.length} recortes para perfiles)` : ''}`.replace(/\s+/g, ' ').trim(),
       materialId,
-      min: [r.min[0] - ov, r.min[1] - ov, r.z + (isGlass ? 2 : 0)],
-      size: [r.max[0] - r.min[0] + 2 * ov, r.max[1] - r.min[1] + 2 * ov, T],
+      min: [bx[0], by[0], z0],
+      size: [bx[1] - bx[0], by[1] - by[0], T],
       color: lk.face.color,
       look: lk,
       inset: null,

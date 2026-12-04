@@ -9,18 +9,20 @@ import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
 import { sectionExtents } from '../domain/geometry';
 import { memberMatrix, profileGeometry } from './profileGeometry';
-import { drilledGeometry, notchedBoardGeometry } from './csg';
+import { boardOutlineEdges, drilledGeometry, notchedBoardGeometry, polygonBoardGeometry } from './csg';
 import { setExportRoot } from '../export/exportRoot';
 import { brushedTexture, panelFaceMaterial, roundedBoardGeometry } from './textures';
 import { applyCopy } from '../ui/copyActions';
-import { bayRect, findBridgeCandidate, findPanelPostCandidate, supportRect, type BridgeCandidate } from '../engine/extraMembers';
+import { autoBounds, findBridgeCandidate, findPanelPostCandidate, resolveExtraPanels, type BridgeCandidate } from '../engine/extraMembers';
 import { buildAccessories, type AccPrim } from '../engine/accessories';
 import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
+import PolyPicker from './PolyPicker';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
-import type { JointSpec } from '../domain/types';
+import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
 import { markOf } from '../engine/cutlist';
+import { locateWarnings } from '../engine/warnLocate';
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
   natural: { color: '#c9cdd2', metalness: 0.82, roughness: 0.38, brushed: 1 },
@@ -124,16 +126,20 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   );
 }
 
-function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches }: { min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches'] }) {
+function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches, outline }: { min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline'] }) {
   const pos: Vec3 = [min[0] + size[0] / 2, min[1] + size[1] / 2, min[2] + size[2] / 2 + lift];
-  const nkey = JSON.stringify(notches ?? []);
-  const geo = useMemo(() => {
-    const g = roundedBoardGeometry(size[0], size[1], size[2], radius);
+  const nkey = JSON.stringify(notches ?? []) + JSON.stringify(outline ?? []);
+  const { geo, edges } = useMemo(() => {
     const loc = (notches ?? []).map((n) => ({ c: [(n.min[0] + n.max[0]) / 2 - pos[0], (n.min[1] + n.max[1]) / 2 - pos[1]] as [number, number], s: [n.max[0] - n.min[0], n.max[1] - n.min[1]] as [number, number] }));
-    return notchedBoardGeometry(g, loc, size[2]);
+    if (outline && outline.length >= 3) {
+      const ol = outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]);
+      const g = polygonBoardGeometry(ol, size[2], loc);
+      return { geo: g, edges: boardOutlineEdges(ol, loc, g) };
+    }
+    const g = notchedBoardGeometry(roundedBoardGeometry(size[0], size[1], size[2], radius), loc, size[2]);
+    return { geo: g, edges: new THREE.EdgesGeometry(g, 30) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size, radius, nkey, min]);
-  const edges = useMemo(() => new THREE.EdgesGeometry(geo, 30), [geo]);
   const mats = useMemo(() => {
     if (technical) return null;
     const m = [panelFaceMaterial(look, 'face', size[2], textured, seed), panelFaceMaterial(look, 'edge', size[2], textured, seed)];
@@ -164,7 +170,7 @@ function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip,
   const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
   return (
     <group name={pn.id} onPointerMove={onMove} onPointerOut={onOut}>
-      <Board notches={pn.notches} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
+      <Board notches={pn.notches} outline={pn.outline} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
       {pn.inset?.strips.map((st, i) => (
         <Board key={i} min={st.min} size={st.size} look={{ ...pn.look, edge: { type: 'visible', species: pn.look.coreSpecies, color: pn.look.coreColor } }} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
       ))}
@@ -368,6 +374,46 @@ function Accessories({ prims, groups, selectedId, onClick }: { prims: AccPrim[];
   );
 }
 
+/** Marca de advertencia: anillo que late, visible a través de las piezas. */
+function WarnMarker({ p, color }: { p: Vec3; color: string }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    if (ref.current) ref.current.scale.setScalar(1 + 0.25 * Math.sin(clock.elapsedTime * 5));
+  });
+  return (
+    <group ref={ref} position={p} userData={{ noPick: true }}>
+      <mesh raycast={() => null} renderOrder={9}>
+        <sphereGeometry args={[9, 16, 12]} />
+        <meshBasicMaterial color={color} depthTest={false} transparent opacity={0.95} />
+      </mesh>
+      <mesh raycast={() => null} renderOrder={9}>
+        <sphereGeometry args={[18, 20, 14]} />
+        <meshBasicMaterial color={color} depthTest={false} transparent opacity={0.25} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Vista previa (verde, translúcida) de una tabla por agregar. */
+function GhostPanel({ pn }: { pn: Panel }) {
+  const geo = useMemo(() => {
+    const T = pn.size[2];
+    if (pn.outline && pn.outline.length >= 3) {
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pn.outline.map((p) => new THREE.Vector2(p[0], p[1]))), { depth: T, bevelEnabled: false });
+      g.translate(0, 0, pn.min[2]);
+      return g;
+    }
+    const g = new THREE.BoxGeometry(pn.size[0], pn.size[1], T);
+    g.translate(pn.min[0] + pn.size[0] / 2, pn.min[1] + pn.size[1] / 2, pn.min[2] + T / 2);
+    return g;
+  }, [pn]);
+  return (
+    <mesh geometry={geo} raycast={() => null} userData={{ noPick: true }} renderOrder={3}>
+      <meshStandardMaterial color="#2ecc71" transparent opacity={0.45} depthWrite={false} />
+    </mesh>
+  );
+}
+
 export default function Viewer({ model }: { model: Model }) {
   const catalog = useStore((s) => s.catalog);
   const flags = useStore((s) => s.flags);
@@ -378,7 +424,61 @@ export default function Viewer({ model }: { model: Model }) {
   const tool = useStore((s) => s.tool);
   const addExtra = useStore((s) => s.addExtraMember);
   const [cand, setCand] = useState<(BridgeCandidate & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
-  const [tcand, setTcand] = useState<{ min: [number, number]; max: [number, number]; z: number; mount: 'apoyada' | 'calada'; side?: 1 | -1; at?: number; fromKey: string } | { error: string; fromKey: string } | null>(null);
+  const [tcand, setTcand] = useState<{ def: Omit<ExtraPanel, 'id'>; panel: Panel; fromKey: string } | { error: string; fromKey: string } | null>(null);
+  const [tpick, setTpick] = useState<{ keys: string[]; mount: 'apoyada' | 'calada'; hint: [number, number] } | null>(null);
+  const tablaMode = useStore((s) => s.tablaMode);
+  const boardT = Number(project.params.topThickness ?? 18) || 18;
+  /** Tabla tal como quedaría (mismo cálculo que el modelo), o el motivo por el que no se puede. */
+  const previewPanel = (def: Omit<ExtraPanel, 'id'>): Panel | { error: string } => {
+    const w: Warning[] = [];
+    const look = model.assembly.panels[0]?.look ?? { core: 'mdf', coreSpecies: null, coreColor: '#c9b79c', plyThickness: 1.5, face: { type: 'natural', species: null, color: '#c9b79c' }, edge: { type: 'visible', species: null, color: '#c9b79c' } };
+    const r = resolveExtraPanels([{ ...def, id: 'vista' }], model.assembly.members, catalog, look as Panel['look'], '', w, 0, undefined, model.assembly.panels);
+    return r[0] ?? { error: (w[0]?.message ?? 'no se puede').replace(/^Tabla agregada 1: /, '').replace(/\. No se incluye\.$/, '') };
+  };
+  /** Definición automática según la cara del perfil que se apunta. */
+  const autoPanelDef = (key: string, hit: Vec3, nrm: Vec3): Omit<ExtraPanel, 'id'> | { error: string } => {
+    const m = model.assembly.members.find((x) => x.key === key);
+    if (!m || m.axis === 'z' || nrm[2] < -0.3) return { error: 'apuntá a la cara de arriba (apoyada) o a una cara lateral (calada) de un perfil horizontal' };
+    const pi = m.axis === 'x' ? 1 : 0;
+    const at = hit[m.axis === 'x' ? 0 : 1];
+    if (nrm[2] > 0.7) {
+      const s0: 1 | -1 = hit[pi] >= m.start[pi] ? 1 : -1;
+      const ab = autoBounds(key, s0, at, model.assembly.members, catalog) ?? autoBounds(key, -s0 as 1 | -1, at, model.assembly.members, catalog);
+      return ab ? { a: key, thickness: boardT, overhang: 0, mount: 'apoyada', bounds: ab.bounds, hint: ab.hint } : { a: key, thickness: boardT, overhang: 0, mount: 'apoyada' };
+    }
+    const side: 1 | -1 = nrm[pi] >= 0 ? 1 : -1;
+    const ab = autoBounds(key, side, at, model.assembly.members, catalog);
+    if (!ab) return { error: 'de ese lado no hay perfiles que formen un vano' };
+    return { a: key, thickness: boardT, overhang: 0, mount: 'calada', bounds: ab.bounds, hint: ab.hint };
+  };
+  const pickPanel = useMemo(() => {
+    if (!tpick || !tpick.keys.length) return null;
+    return previewPanel({ a: tpick.keys[0], thickness: boardT, overhang: 0, mount: tpick.mount, bounds: tpick.keys, hint: tpick.hint });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tpick, model]);
+  useEffect(() => {
+    if (tool !== 'tabla' || tablaMode !== 'auto') setTpick(null);
+  }, [tool, tablaMode]);
+  const commitPick = () => {
+    if (!tpick || !pickPanel || 'error' in pickPanel) return;
+    const id = addPanel({ a: tpick.keys[0], thickness: boardT, overhang: 0, mount: tpick.mount, bounds: tpick.keys, hint: tpick.hint });
+    setTpick(null);
+    select({ kind: 'panel', key: `tabla-extra-${id}` });
+  };
+  useEffect(() => {
+    if (!tpick) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitPick();
+      } else if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        setTpick(null);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  });
   const freeLength = useStore((s) => s.freeLength);
   const addPanel = useStore((s) => s.addExtraPanel);
   useEffect(() => {
@@ -423,9 +523,16 @@ export default function Viewer({ model }: { model: Model }) {
   useEffect(() => {
     if (tool === 'tornillo') return;
     if (tool === 'tabla') {
-      if (!tcand) return setAddHint('Nueva tabla: cara de arriba de un perfil horizontal → apoyada; cara lateral interior → calada en las ranuras. Cubre el rectángulo de perfiles conectados a esa altura.');
+      if (tablaMode === 'puntos') return;
+      if (tpick) {
+        const names = tpick.keys.map((k) => model.assembly.members.find((m) => m.key === k)?.id ?? '?').join(', ');
+        if (!pickPanel) return setAddHint('Shift+clic en los perfiles que limitan la tabla.');
+        if ('error' in pickPanel) return setAddHint(`Límites: ${names} · todavía no: ${pickPanel.error}. Shift+clic para sumar o sacar perfiles · Esc cancela`);
+        return setAddHint(`Límites: ${names} · tabla ${tpick.mount} de ${Math.round(pickPanel.size[0])} × ${Math.round(pickPanel.size[1])} mm · Enter para crearla · Shift+clic suma o saca perfiles · Esc cancela`);
+      }
+      if (!tcand) return setAddHint('Clic en la cara de arriba de un perfil → tabla apoyada en ese vano; en una cara lateral → calada en las ranuras (puede quedar un lado abierto). Shift+clic: elegir vos los perfiles límite y Enter.');
       if ('error' in tcand) return setAddHint(`No se puede: ${tcand.error}.`);
-      return setAddHint(`Nueva tabla ${tcand.mount} de ${Math.round(tcand.max[0] - tcand.min[0])} × ${Math.round(tcand.max[1] - tcand.min[1])} mm · clic para agregar`);
+      return setAddHint(`Nueva tabla ${tcand.def.mount} de ${Math.round(tcand.panel.size[0])} × ${Math.round(tcand.panel.size[1])} mm · clic para agregar · Shift+clic: elegir los perfiles límite`);
     }
     if (tool !== 'agregar') return setAddHint(null);
     if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla). Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Shift: forzar libre. Sobre la cara cortada (extremo): el nuevo sale perpendicular hacia el lado que apuntes.');
@@ -435,7 +542,7 @@ export default function Viewer({ model }: { model: Model }) {
     if (cand.def.kind === 'extremo') setAddHint(`Nuevo perfil de ${Math.round(g.length)} mm cerrando el extremo de ${from}, hacia ${({ x: ['la izquierda', 'la derecha'], y: ['adelante', 'atrás'], z: ['abajo', 'arriba'] } as const)[g.axis][(cand.def.sign ?? 1) > 0 ? 1 : 0]} · apuntá a otra parte de la cara cortada para cambiar la dirección · clic para agregar`);
     else if (cand.def.kind === 'libre') setAddHint(`Nuevo perfil libre de ${Math.round(g.length)} mm desde ${from} · posición ${Math.round(cand.def.pos)} mm · clic para agregar (el largo se cambia después en el panel derecho)`);
     else setAddHint(`Nuevo perfil de ${Math.round(g.length * 10) / 10} mm entre ${from} y ${model.assembly.members.find((m) => m.key === cand.targetKey)?.id} · posición ${Math.round(cand.def.pos)} mm · clic para agregar (Shift: perfil libre)`);
-  }, [tool, cand, tcand, model.assembly.members, model.assembly.panels, setAddHint]);
+  }, [tool, cand, tcand, tpick, pickPanel, tablaMode, model.assembly.members, model.assembly.panels, setAddHint]);
   const onMemberMove = (key: string) => (e: ThreeEvent<PointerEvent>) => {
     if ((tool !== 'agregar' && tool !== 'tornillo' && tool !== 'tabla') || flags.explode > 0 || !e.face) return;
     e.stopPropagation();
@@ -449,18 +556,11 @@ export default function Viewer({ model }: { model: Model }) {
       return;
     }
     if (tool === 'tabla') {
-      const m = model.assembly.members.find((x) => x.key === key);
-      if (!m || m.axis === 'z' || nrm[2] < -0.3) return setTcand({ error: 'apuntá a la cara de arriba (apoyada) o a una cara lateral interior (calada) de un perfil horizontal', fromKey: key });
-      const r = supportRect(key, model.assembly.members, catalog);
-      if (!r) return setTcand({ error: 'sin apoyo', fromKey: key });
-      if (nrm[2] > 0.7) return setTcand({ ...r, mount: 'apoyada', fromKey: key });
-      const pi = m.axis === 'x' ? 1 : 0;
-      const side: 1 | -1 = nrm[pi] >= 0 ? 1 : -1;
-      const at = hit[m.axis === 'x' ? 0 : 1];
-      const bay = bayRect(key, side, at, model.assembly.members, catalog);
-      if (!bay) return setTcand({ error: 'para calar hace falta un vano cerrado por perfiles de ese lado', fromKey: key });
-      return setTcand({ min: bay.min, max: bay.max, z: bay.z - bay.module / 2 - 9, mount: 'calada', side, at, fromKey: key });
-
+      if (tablaMode === 'puntos' || tpick) return;
+      const def = autoPanelDef(key, hit, nrm);
+      if ('error' in def) return setTcand({ error: def.error, fromKey: key });
+      const pn = previewPanel(def);
+      return setTcand('error' in pn ? { error: pn.error, fromKey: key } : { def, panel: pn, fromKey: key });
     }
     const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, e.nativeEvent.shiftKey, freeLength);
     setCand({ ...c, fromKey: key } as typeof cand);
@@ -474,6 +574,13 @@ export default function Viewer({ model }: { model: Model }) {
     setCand({ ...c, fromKey: pn.key } as typeof cand);
   };
   const asm = model.assembly;
+  const warnMark = useStore((s) => s.warnMark);
+  const markAll = useStore((s) => s.markAll);
+  const spot = useMemo(() => {
+    const ws = markAll ? model.warnings.filter((w) => w.severity !== 'info') : warnMark ? model.warnings.filter((w) => `${w.code}|${w.message}` === warnMark.id) : [];
+    return locateWarnings(model, ws);
+  }, [model, warnMark, markAll]);
+  const alertKeys = useMemo(() => new Set(spot.members), [spot]);
   const capColor = String(project.params.capColor ?? '#1c1d20');
   const accPrims = useMemo(() => buildAccessories(model.assembly, catalog, capColor), [model.assembly, catalog, capColor]);
   const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
@@ -559,13 +666,13 @@ export default function Viewer({ model }: { model: Model }) {
               key={m.key}
               m={m}
               p={profOf(m.profileId)}
-              color={flags.colorByMark ? MARK_COLORS[markIdx(m.id) % MARK_COLORS.length] : project.memberColors?.[m.key] ?? finish.color}
+              color={alertKeys.has(m.key) ? '#ff4d4d' : flags.colorByMark ? MARK_COLORS[markIdx(m.id) % MARK_COLORS.length] : project.memberColors?.[m.key] ?? finish.color}
               metal={flags.colorByMark ? { metalness: 0.2, roughness: 0.6 } : project.memberColors?.[m.key] ? { metalness: 0.1, roughness: 0.55 } : finish}
               map={project.memberColors?.[m.key] ? null : alumMap}
               endColor={(bareEnds || !!project.memberColors?.[m.key]) && !project.params.cutEndsFinished && !flags.colorByMark ? '#c9cdd2' : undefined}
               xray={flags.xray}
               selected={selection?.kind === 'member' && selection.key === m.key}
-              hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key)}
+              hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key) || (tool === 'tabla' && !!tpick?.keys.includes(m.key))}
               technical={flags.technical}
               explode={flags.explode}
               center={center}
@@ -576,8 +683,29 @@ export default function Viewer({ model }: { model: Model }) {
                 if (useStore.getState().copyPick) return applyCopy(model, m.key);
                 if (tool === 'tornillo') return placeScrew(m.key);
                 if (tool === 'tabla') {
+                  if (tablaMode === 'puntos') return;
+                  if (e.nativeEvent.shiftKey) {
+                    // elegir a mano los perfiles límite
+                    if (m.axis === 'z' || !e.face) return;
+                    const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
+                    const P = e.point;
+                    const hit: Vec3 = [P.x, -P.z, P.y];
+                    const nrm: Vec3 = [nW.x, -nW.z, nW.y];
+                    const pi = m.axis === 'x' ? 1 : 0;
+                    const mount = nrm[2] > 0.7 ? 'apoyada' : 'calada';
+                    const sgn = nrm[2] > 0.7 ? (hit[pi] >= m.start[pi] ? 1 : -1) : nrm[pi] >= 0 ? 1 : -1;
+                    const h: [number, number] = [hit[0], hit[1]];
+                    h[pi] = m.start[pi] + sgn * 60;
+                    setTcand(null);
+                    setTpick((t) => {
+                      if (!t) return { keys: [m.key], mount, hint: h };
+                      const keys = t.keys.includes(m.key) ? t.keys.filter((k) => k !== m.key) : [...t.keys, m.key];
+                      return keys.length ? { ...t, keys } : null;
+                    });
+                    return;
+                  }
                   if (tcand && !('error' in tcand) && tcand.fromKey === m.key) {
-                    const id = addPanel({ a: m.key, thickness: Number(project.params.topThickness ?? 18) || 18, overhang: 0, mount: tcand.mount, side: tcand.side, at: tcand.at });
+                    const id = addPanel(tcand.def);
                     setTcand(null);
                     select({ kind: 'panel', key: `tabla-extra-${id}` });
                   }
@@ -611,12 +739,12 @@ export default function Viewer({ model }: { model: Model }) {
           const sm = asm.members.find((x) => x.key === selection.key);
           return sm ? <StretchHandle key={sm.key} m={sm} model={model} /> : null;
         })()}
-        {tool === 'tabla' && tcand && !('error' in tcand) && (
-          <mesh position={[(tcand.min[0] + tcand.max[0]) / 2, (tcand.min[1] + tcand.max[1]) / 2, tcand.z + 9]} raycast={() => null}>
-            <boxGeometry args={[tcand.max[0] - tcand.min[0], tcand.max[1] - tcand.min[1], 18]} />
-            <meshStandardMaterial color="#2ecc71" transparent opacity={0.45} depthWrite={false} />
-          </mesh>
-        )}
+        {spot.points.map((pt, i) => (
+          <WarnMarker key={i} p={pt.p} color={pt.severity === 'error' ? '#ff3b3b' : pt.severity === 'advertencia' ? '#ffa62b' : '#4aa3ff'} />
+        ))}
+        {tool === 'tabla' && tablaMode === 'auto' && !tpick && tcand && !('error' in tcand) && <GhostPanel pn={tcand.panel} />}
+        {tool === 'tabla' && tablaMode === 'auto' && pickPanel && !('error' in pickPanel) && <GhostPanel pn={pickPanel} />}
+        {tool === 'tabla' && tablaMode === 'puntos' && flags.explode === 0 && <PolyPicker model={model} thickness={boardT} />}
         {tool === 'agregar' && cand && !('error' in cand) && (
           <MemberMesh
             key={`ghost-${cand.geometry.member.start.join(',')}-${cand.geometry.member.length}`}
@@ -659,6 +787,7 @@ export default function Viewer({ model }: { model: Model }) {
                     }
                     return;
                   }
+                  if (tool === 'tabla') return;
                   select({ kind: 'panel', key: pn.key });
                 }}
                 onMove={onPanelMove(pn)}

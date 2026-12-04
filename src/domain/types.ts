@@ -301,6 +301,8 @@ export interface Panel {
   edgeRadius?: number;
   /** recortes rectangulares (en planta, coordenadas absolutas) para que pasen perfiles verticales */
   notches?: { min: [number, number]; max: [number, number] }[];
+  /** forma libre: contorno en planta (coordenadas absolutas); min/size es su caja */
+  outline?: [number, number][];
 }
 
 export interface HardwareUse {
@@ -493,6 +495,14 @@ export interface ExtraPanel {
   /** calada: lado hacia el que está el vano (respecto de la pieza a) y posición del clic a lo largo de ella */
   side?: 1 | -1;
   at?: number;
+  /** perfiles que limitan la tabla (elegidos a mano o calculados al agregarla) */
+  bounds?: string[];
+  /** punto (x, y) dentro de la zona buscada, para desempatar lados abiertos */
+  hint?: [number, number];
+  /** forma libre: contorno en planta marcado punto por punto (siempre apoyada) */
+  outline?: [number, number][];
+  /** altura de apoyo de la forma libre si la pieza `a` ya no existe */
+  z?: number;
 }
 
 /** Tornillo ubicado a mano: atraviesa la pieza A entrando por la cara (dir, sign). */

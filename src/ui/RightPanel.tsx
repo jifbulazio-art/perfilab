@@ -583,13 +583,13 @@ export default function RightPanel({ model }: { model: Model }) {
           {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>Las esquinas de la lengüeta van recortadas. La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
         </Section>
       )}
-      {panel && panel.key.startsWith('tabla-extra-') && <ExtraPanelEditor pkey={panel.key} />}
+      {panel && panel.key.startsWith('tabla-extra-') && <ExtraPanelEditor pkey={panel.key} model={model} />}
       {!sel && <Overview model={model} />}
     </aside>
   );
 }
 
-function ExtraPanelEditor({ pkey }: { pkey: string }) {
+function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
   const project = useProject();
   const catalog = useStore((s) => s.catalog);
   const update = useStore((s) => s.updateExtraPanel);
@@ -599,18 +599,22 @@ function ExtraPanelEditor({ pkey }: { pkey: string }) {
   return (
     <Section title="Tabla agregada">
       <div className="small muted" style={{ marginBottom: 6 }}>
-        Apoya sobre el rectángulo de perfiles horizontales conectados a esa altura. Si cambian los perfiles, la tabla los sigue.
+        {def.outline
+          ? `Forma libre de ${def.outline.length} esquinas, apoyada sobre los perfiles. Para cambiar la forma, eliminala y marcala de nuevo (herramienta Tabla → Por puntos).`
+          : def.bounds?.length
+            ? `Limitada por ${def.bounds.map((k) => model.assembly.members.find((m) => m.key === k)?.id ?? '(eliminado)').join(', ')}. Si esos perfiles cambian, la tabla los sigue. Donde no hay perfil queda abierta hasta el final de los perfiles.`
+            : 'Apoya sobre el rectángulo de perfiles horizontales conectados a esa altura. Si cambian los perfiles, la tabla los sigue.'}
       </div>
-      <Field label="Montaje" wide>
+      {!def.outline && <Field label="Montaje" wide>
         <select className="inp" value={def.mount ?? 'apoyada'} onChange={(e) => update(def.id, { mount: e.target.value as 'apoyada' | 'calada' })}>
           <option value="apoyada">Apoyada sobre los perfiles</option>
-          <option value="calada">Calada en las ranuras (marco cerrado)</option>
+          <option value="calada">Calada en las ranuras</option>
         </select>
-      </Field>
+      </Field>}
       <Field label="Espesor">
         <NumInput value={def.thickness} onChange={(v) => update(def.id, { thickness: Math.max(3, v ?? 18) })} unit="mm" step={1} />
       </Field>
-      {(def.mount ?? 'apoyada') === 'apoyada' && <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
+      {(def.mount ?? 'apoyada') === 'apoyada' && !def.outline && <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
         <NumInput value={def.overhang} onChange={(v) => update(def.id, { overhang: v ?? 0 })} unit="mm" step={5} />
       </Field>}
       <Field label="Material" wide>

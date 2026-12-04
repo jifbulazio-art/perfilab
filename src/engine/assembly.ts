@@ -55,12 +55,12 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     endCaps: gen.finishing.endCaps,
     lookupPanel: (key, ms) => {
       const d = extraPanelDefs.find((x) => `tabla-extra-${x.id}` === key);
-      return d ? resolveExtraPanels([d], ms, catalog, look, defMat, [], gen.panels.length)[0] : undefined;
+      return d ? resolveExtraPanels(extraPanelDefs.slice(0, extraPanelDefs.indexOf(d) + 1), ms, catalog, look, defMat, [], gen.panels.length, undefined, gen.panels).find((x) => x.key === key) : undefined;
     },
   };
   applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings, ctx);
   const extraHw: { itemId: string; qty: number; jointId: null; reason: string }[] = [];
-  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw);
+  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels);
   const panels: Panel[] = [...gen.panels, ...extraPanels];
   raw.sort((a, b) => {
     const r = ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role);

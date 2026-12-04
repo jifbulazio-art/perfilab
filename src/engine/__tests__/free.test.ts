@@ -143,3 +143,32 @@ it('tabla apoyada a media altura: recortes para las patas', () => {
   const b = m.assembly.panels.find((x) => x.key === 'tabla-extra-b')!;
   expect(b.notches?.length).toBe(4);
 });
+
+it('tabla calada con el frente abierto: lengüeta sólo donde hay perfil', () => {
+  const p = newProjectFromTypology('escritorio');
+  p.params = { ...p.params, topEnabled: false, lower: { ...(p.params.lower as object), front: false, rear: true, sides: true } };
+  p.extraPanels = [{ id: 'k', a: 'larguero-inf-T', thickness: 18, overhang: 0, mount: 'calada', side: -1, at: 700 }];
+  const m = buildModel(p, cat);
+  const k = m.assembly.panels.find((x) => x.key === 'tabla-extra-k');
+  expect(k, JSON.stringify(m.warnings.filter((w) => w.code === 'tabla-agregada-invalida'))).toBeTruthy();
+  expect(k!.inset!.strips).toHaveLength(3);
+  expect(k!.label).toContain('abierta: frente');
+});
+
+it('tabla apoyada en una mitad: llega hasta el eje del divisor', () => {
+  const p = newProjectFromTypology('escritorio');
+  p.params = { ...p.params, topEnabled: false, lower: { ...(p.params.lower as object), front: true, rear: true, sides: true } };
+  p.extraMembers = [{ id: 'm', a: 'larguero-inf-F', b: 'larguero-inf-T', dir: 'y', pos: 700, offset: 0, profileId: null, orientation: 'canto' }];
+  p.extraPanels = [
+    { id: 'k', a: 'larguero-inf-F', thickness: 18, overhang: 0, mount: 'apoyada', side: 1, at: 300 },
+    { id: 'j', a: 'larguero-inf-F', thickness: 18, overhang: 0, mount: 'apoyada', side: 1, at: 1100 },
+  ];
+  const m = buildModel(p, cat);
+  const mid = m.assembly.members.find((x) => x.key === 'extra-m')!.start[0];
+  const k = m.assembly.panels.find((x) => x.key === 'tabla-extra-k')!;
+  const j = m.assembly.panels.find((x) => x.key === 'tabla-extra-j')!;
+  expect(k.min[0]).toBeCloseTo(0, 6);
+  expect(k.min[0] + k.size[0]).toBeCloseTo(mid, 6);
+  expect(j.min[0]).toBeCloseTo(mid, 6);
+  expect(j.min[0] + j.size[0]).toBeCloseTo(1500, 6);
+});

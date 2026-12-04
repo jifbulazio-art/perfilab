@@ -156,6 +156,8 @@ function ViewportTools() {
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
   const hint = useStore((s) => s.addHint);
+  const tablaMode = useStore((s) => s.tablaMode);
+  const setTablaMode = useStore((s) => s.setTablaMode);
   const copyPick = useStore((s) => s.copyPick);
   const set = useStore((s) => s.setFlags);
   const cam = useStore((s) => s.setCameraPreset);
@@ -251,7 +253,16 @@ function ViewportTools() {
     )}
     {tool === 'tabla' && !copyPick && (
       <div className="add-hint">
-        <b>Agregar tabla</b> · {hint} <span className="muted">· Esc para salir</span>
+        <b>Agregar tabla</b>{' '}
+        <span className="seg" style={{ display: 'inline-flex', gap: 2, margin: '0 6px', verticalAlign: 'middle' }}>
+          <button className={`btn small ${tablaMode === 'auto' ? 'on' : ''}`} title="Clic en un perfil: la tabla ocupa ese vano. Shift+clic: elegís vos los perfiles límite y Enter." onClick={() => setTablaMode('auto')}>
+            Por perfiles
+          </button>
+          <button className={`btn small ${tablaMode === 'puntos' ? 'on' : ''}`} title="Marcás las esquinas una por una (forma libre, cortes oblicuos). Se imanta a esquinas y bordes." onClick={() => setTablaMode('puntos')}>
+            Por puntos
+          </button>
+        </span>
+        · {hint} <span className="muted">· Esc para salir</span>
       </div>
     )}
     {tool === 'seleccionar' && !copyPick && hint && (
