@@ -18,6 +18,7 @@ import { buildAccessories, type AccPrim } from '../engine/accessories';
 import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
 import PolyPicker from './PolyPicker';
+import MoveGizmo from './MoveGizmo';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
@@ -126,17 +127,18 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
   );
 }
 
-function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches, outline }: { min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline'] }) {
+function Board({ min, size, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches, outline, grain }: { grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline'] }) {
   const pos: Vec3 = [min[0] + size[0] / 2, min[1] + size[1] / 2, min[2] + size[2] / 2 + lift];
-  const nkey = JSON.stringify(notches ?? []) + JSON.stringify(outline ?? []);
+  const nkey = JSON.stringify(notches ?? []) + JSON.stringify(outline ?? []) + (grain ?? '');
+  const gx = grain ? grain === 'x' : undefined;
   const { geo, edges } = useMemo(() => {
     const loc = (notches ?? []).map((n) => ({ c: [(n.min[0] + n.max[0]) / 2 - pos[0], (n.min[1] + n.max[1]) / 2 - pos[1]] as [number, number], s: [n.max[0] - n.min[0], n.max[1] - n.min[1]] as [number, number] }));
     if (outline && outline.length >= 3) {
       const ol = outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]);
-      const g = polygonBoardGeometry(ol, size[2], loc);
+      const g = polygonBoardGeometry(ol, size[2], loc, gx ?? size[0] >= size[1]);
       return { geo: g, edges: boardOutlineEdges(ol, loc, g) };
     }
-    const g = notchedBoardGeometry(roundedBoardGeometry(size[0], size[1], size[2], radius), loc, size[2]);
+    const g = notchedBoardGeometry(roundedBoardGeometry(size[0], size[1], size[2], radius, gx), loc, size[2], gx);
     return { geo: g, edges: new THREE.EdgesGeometry(g, 30) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size, radius, nkey, min]);
@@ -170,9 +172,9 @@ function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip,
   const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
   return (
     <group name={pn.id} onPointerMove={onMove} onPointerOut={onOut}>
-      <Board notches={pn.notches} outline={pn.outline} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
+      <Board grain={pn.grain} notches={pn.notches} outline={pn.outline} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
       {pn.inset?.strips.map((st, i) => (
-        <Board key={i} min={st.min} size={st.size} look={{ ...pn.look, edge: { type: 'visible', species: pn.look.coreSpecies, color: pn.look.coreColor } }} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
+        <Board key={i} grain={pn.grain} min={st.min} size={st.size} look={{ ...pn.look, edge: { type: 'visible', species: pn.look.coreSpecies, color: pn.look.coreColor } }} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
       ))}
     </group>
   );
@@ -575,6 +577,7 @@ export default function Viewer({ model }: { model: Model }) {
   };
   const asm = model.assembly;
   const warnMark = useStore((s) => s.warnMark);
+  useStore((s) => s.moveMode);
   const markAll = useStore((s) => s.markAll);
   const spot = useMemo(() => {
     const ws = markAll ? model.warnings.filter((w) => w.severity !== 'info') : warnMark ? model.warnings.filter((w) => `${w.code}|${w.message}` === warnMark.id) : [];
@@ -737,7 +740,7 @@ export default function Viewer({ model }: { model: Model }) {
         )}
         {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && selection.key.startsWith('extra-') && (() => {
           const sm = asm.members.find((x) => x.key === selection.key);
-          return sm ? <StretchHandle key={sm.key} m={sm} model={model} /> : null;
+          return sm ? (useStore.getState().moveMode ? <MoveGizmo key={sm.key} m={sm} model={model} /> : <StretchHandle key={sm.key} m={sm} model={model} />) : null;
         })()}
         {spot.points.map((pt, i) => (
           <WarnMarker key={i} p={pt.p} color={pt.severity === 'error' ? '#ff3b3b' : pt.severity === 'advertencia' ? '#ffa62b' : '#4aa3ff'} />

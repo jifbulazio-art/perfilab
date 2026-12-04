@@ -502,11 +502,14 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
 
       // vanos entre travesaños superiores
       // divisiones reales: travesaños que siguen existiendo + perfiles agregados entre largueros
-      const xs = [...crossXs.filter((_c, i) => !ctx.removed?.has(`travesano-sup-${i + 1}`)).map((c) => c.x), ...(ctx.dividers ?? [])].sort((u, v) => u - v).filter((x, i, arr) => i === 0 || x - arr[i - 1] > bC);
+      // cada división con su ancho real (un 4080 acostado ocupa 80 mm)
+      const xs = [...crossXs.filter((_c, i) => !ctx.removed?.has(`travesano-sup-${i + 1}`)).map((c) => ({ x: c.x, w: bC })), ...(ctx.dividers ?? []).map((d) => (typeof d === 'number' ? { x: d, w: bC } : d))]
+        .sort((u, v) => u.x - v.x)
+        .filter((d, i, arr) => i === 0 || d.x - arr[i - 1].x > (d.w + arr[i - 1].w) / 2);
       const ya = y0 + bR;
       const yb = y0 + Df - bR;
       const bays: [number, number][] = [];
-      for (let i = 0; i < xs.length - 1; i++) bays.push([xs[i] + bC / 2, xs[i + 1] - bC / 2]);
+      for (let i = 0; i < xs.length - 1; i++) bays.push([xs[i].x + xs[i].w / 2, xs[i + 1].x - xs[i + 1].w / 2]);
       if (bays.length > 1) notes.push(`Tabla calada dividida en ${bays.length} piezas por los travesaños intermedios (cada pieza encastra en sus cuatro lados). Con 0 travesaños intermedios queda una sola pieza.`);
       bays.forEach(([xa, xb], i) => {
         const body = { min: [xa + g, ya + g, zb] as Vec3, size: [xb - xa - 2 * g, yb - ya - 2 * g, T] as Vec3 };

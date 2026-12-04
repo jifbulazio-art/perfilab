@@ -269,12 +269,12 @@ export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickn
  * Caja con UV en mm y grupos de material: 0 = caras (arriba/abajo), 1 = cantos.
  * La veta corre a lo largo del lado más largo de la cara superior.
  */
-export function boardGeometry(sx: number, sy: number, sz: number): THREE.BufferGeometry {
+export function boardGeometry(sx: number, sy: number, sz: number, grainX?: boolean): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(sx, sy, sz);
   const pos = g.getAttribute('position');
   const nor = g.getAttribute('normal');
   const uv = g.getAttribute('uv');
-  const alongX = sx >= sy;
+  const alongX = grainX ?? sx >= sy;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + sx / 2;
     const y = pos.getY(i) + sy / 2;
@@ -292,9 +292,9 @@ export function boardGeometry(sx: number, sy: number, sz: number): THREE.BufferG
 }
 
 /** Tabla con aristas redondeadas (radio r) y las mismas UV / grupos que boardGeometry. */
-export function roundedBoardGeometry(sx: number, sy: number, sz: number, r: number): THREE.BufferGeometry {
+export function roundedBoardGeometry(sx: number, sy: number, sz: number, r: number, grainX?: boolean): THREE.BufferGeometry {
   r = Math.max(0, Math.min(r, sz / 2 - 0.05, sx / 2 - 0.05, sy / 2 - 0.05));
-  if (r < 0.1) return boardGeometry(sx, sy, sz);
+  if (r < 0.1) return boardGeometry(sx, sy, sz, grainX);
   const sh = new THREE.Shape();
   const x = -sx / 2 + r;
   const y = -sy / 2 + r;
@@ -316,7 +316,7 @@ export function roundedBoardGeometry(sx: number, sy: number, sz: number, r: numb
   const pos = g.getAttribute('position');
   const nor = g.getAttribute('normal');
   const uv = g.getAttribute('uv');
-  const alongX = sx >= sy;
+  const alongX = grainX ?? sx >= sy;
   for (let i = 0; i < pos.count; i++) {
     const px = pos.getX(i) + sx / 2;
     const py = pos.getY(i) + sy / 2;

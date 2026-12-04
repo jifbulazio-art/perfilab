@@ -14,7 +14,7 @@ export function glassSupports(info: GlassInfo, panels: Panel[], members: Member[
   if (!top) return pads;
   if (info.mount === 'calada') {
     if (!info.gasket) return pads;
-    const meters = panels.filter((p) => p.inset).reduce((a, p) => a + (2 * (p.size[0] + p.size[1])) / 1000, 0);
+    const meters = panels.filter((p) => p.inset && !p.key.startsWith('tabla-extra-')).reduce((a, p) => a + (2 * (p.size[0] + p.size[1])) / 1000, 0);
     const serie = cat.profiles.find((p) => p.id === members[0]?.profileId)?.series ?? '40';
     const item = serie === '20' ? 'burlete-ranura-6' : 'burlete-ranura-8';
     hardware.push({ itemId: item, qty: Math.round(meters * 100) / 100, jointId: null, reason: 'Burlete del vidrio calado (perímetro de las ranuras)' });

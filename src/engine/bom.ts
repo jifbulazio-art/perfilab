@@ -233,7 +233,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       status: pr ? pr.entry.status : 'sin-precio',
       url: pr?.entry.url ?? '',
       priceDate: pr?.entry.date ?? null,
-      note: [finishTxt, insetTxt, pr ? '' : 'Precio del tablero pendiente (se verá más adelante).'].filter(Boolean).join(' · '),
+      note: [finishTxt, insetTxt, `veta ${(pn.grain ?? (pn.size[0] >= pn.size[1] ? 'x' : 'y')) === 'x' ? 'a lo ancho (' + r1(pn.size[0]) + ' mm)' : 'a lo profundo (' + r1(pn.size[1]) + ' mm)'}`, pn.outline ? `forma libre de ${pn.outline.length} lados (medida = rectángulo que la contiene)` : '', pn.notches?.length ? `${pn.notches.length} recorte(s) para perfiles` : '', pr ? '' : 'Precio del tablero pendiente (se verá más adelante).'].filter(Boolean).join(' · '),
     });
   }
 

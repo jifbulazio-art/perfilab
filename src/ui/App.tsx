@@ -347,6 +347,37 @@ export default function App() {
           });
         }
       }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'o' || e.key === 'O')) {
+        const st = useStore.getState();
+        if (e.shiftKey) {
+          if (st.flags.hidden.length) {
+            st.setFlags({ hidden: [] });
+            toast('Se muestran todas las piezas');
+          }
+        } else if (sel && (sel.kind === 'member' || sel.kind === 'panel')) {
+          st.setFlags({ hidden: [...st.flags.hidden, sel.key] });
+          select(null);
+          toast('Pieza oculta · Shift+O muestra todo');
+        }
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) {
+        const st = useStore.getState();
+        if (st.moveMode) return st.setMoveMode(false);
+        if (sel?.kind === 'member' && sel.key.startsWith('extra-')) {
+          const def = st.current().extraMembers?.find((x) => `extra-${x.id}` === sel.key);
+          if (def?.kind === 'extremo') return toast('Este perfil cierra el extremo de otro: se mueve con esa pieza.');
+          st.setTool('seleccionar');
+          st.setMoveMode(true);
+          toast('Arrastrá las flechas para mover · M o Esc para terminar');
+        } else if (sel?.kind === 'member') toast('Es una pieza del diseño base: se mueve cambiando las medidas a la izquierda.');
+        else toast('Seleccioná un perfil agregado para moverlo.');
+        return;
+      }
+      if (e.key === 'Escape' && useStore.getState().moveMode) {
+        useStore.getState().setMoveMode(false);
+        return;
+      }
       if (e.key === 'Escape') {
         if (useStore.getState().copyPick) useStore.getState().setCopyPick(null);
         else if (useStore.getState().tool !== 'seleccionar') {
@@ -374,12 +405,14 @@ export default function App() {
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'member') {
-        const k = sel.key;
-        ask('¿Eliminar la pieza seleccionada?').then((ok) => ok && removeMember(k));
+        removeMember(sel.key);
+        select(null);
+        toast('Pieza eliminada · Ctrl+Z para deshacer');
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'panel' && sel.key.startsWith('tabla-extra-')) {
-        const k = sel.key;
-        ask('¿Eliminar la tabla agregada (y los perfiles parados sobre ella)?').then((ok) => ok && removeMember(k));
+        removeMember(sel.key.split('~')[0]);
+        select(null);
+        toast('Tabla eliminada · Ctrl+Z para deshacer');
       }
     };
     window.addEventListener('keydown', h);

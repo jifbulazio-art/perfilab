@@ -5,6 +5,8 @@ import { ROLE_ORDER } from '../typologies/rectFrame';
 import { checkInterference, resolveJoints } from './joints';
 import { resolveFreeScrews } from './freeScrews';
 import { glassSupports } from './glass';
+import { sectionExtents } from '../domain/geometry';
+import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx } from './extraMembers';
 import type { Panel, PanelLook } from '../domain/types';
 import type { JointSpec } from '../domain/types';
@@ -38,7 +40,10 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
         const y1 = Math.max(...ys.map((r) => r[1]));
         return inX && m.start[1] <= y0 + 1 && m.start[1] + m.length >= y1 - 1;
       })
-      .map((m) => m.start[0]);
+      .map((m) => {
+        const pr = catalog.profiles.find((x) => x.id === m.profileId);
+        return { x: m.start[0], w: pr ? sectionExtents(m, pr).x : 40 };
+      });
     if (dividers.length) gen = typ.generate(project.params, catalog, { removed, dividers });
   }
 
@@ -61,7 +66,13 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings, ctx);
   const extraHw: { itemId: string; qty: number; jointId: null; reason: string }[] = [];
   const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels);
-  const panels: Panel[] = [...gen.panels, ...extraPanels];
+  // cualquier perfil que entre en una tabla la recorta (o la divide si la atraviesa)
+  const panels: Panel[] = cutPanelsByMembers([...gen.panels, ...extraPanels], raw, catalog, gen.warnings);
+  overlappingPanels(panels, gen.warnings);
+  for (const pn of panels) {
+    const g = project.panelGrain?.[pn.key] ?? project.panelGrain?.[pn.key.split('~')[0]];
+    if (g) pn.grain = g;
+  }
   raw.sort((a, b) => {
     const r = ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role);
     if (r) return r;

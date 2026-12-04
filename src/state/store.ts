@@ -93,6 +93,9 @@ interface State {
   warnMark: { id: string; refs: string[] } | null;
   setWarnMark: (w: State['warnMark']) => void;
   markAll: boolean;
+  /** flechas para mover la pieza seleccionada (tecla M) */
+  moveMode: boolean;
+  setMoveMode: (on: boolean) => void;
   setMarkAll: (on: boolean) => void;
   setTablaMode: (m: 'auto' | 'puntos') => void;
   setFreeLength: (n: number) => void;
@@ -156,7 +159,7 @@ export const useStore = create<State>()(
       setView: (view) => set({ view }),
       setBottomTab: (bottomTab) => set({ bottomTab, bottomOpen: true }),
       toggleBottom: (open) => set((s) => ({ bottomOpen: open ?? !s.bottomOpen })),
-      select: (selection) => set({ selection }),
+      select: (selection) => set((s) => ({ selection, moveMode: s.moveMode && !!selection && selection.key === s.selection?.key })),
       setFlags: (f) => set((s) => ({ flags: { ...s.flags, ...f } })),
       setCameraPreset: (name) => set((s) => ({ cameraPreset: { name, n: (s.cameraPreset?.n ?? 0) + 1 } })),
 
@@ -255,6 +258,8 @@ export const useStore = create<State>()(
       warnMark: null,
       setWarnMark: (warnMark) => set({ warnMark }),
       markAll: false,
+      moveMode: false,
+      setMoveMode: (moveMode) => set({ moveMode }),
       setMarkAll: (markAll) => set({ markAll }),
       setTablaMode: (tablaMode) => set({ tablaMode }),
       copyPick: null,
@@ -333,7 +338,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) } };
+          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) } };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -352,6 +357,8 @@ export const useStore = create<State>()(
         p.removed = [...(t.removed ?? [])];
         p.jointOverrides = structuredClone(t.jointOverrides ?? {});
         p.memberColors = { ...(t.memberColors ?? {}) };
+        p.endCaps = { ...(t.endCaps ?? {}) };
+        p.panelGrain = { ...(t.panelGrain ?? {}) };
         p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
@@ -424,11 +431,12 @@ export function snapshotOf(p: Project): ProjectSnapshot {
     memberColors: p.memberColors ?? {},
     freeScrews: p.freeScrews ?? [],
     endCaps: p.endCaps ?? {},
+    ...(p.panelGrain && Object.keys(p.panelGrain).length ? { panelGrain: p.panelGrain } : {}),
   });
 }
 
 export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
-  return { ...p, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
+  return { ...p, panelGrain: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
 }
 
 /** ¿Hay cambios sin guardar? */

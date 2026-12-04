@@ -303,6 +303,8 @@ export interface Panel {
   notches?: { min: [number, number]; max: [number, number] }[];
   /** forma libre: contorno en planta (coordenadas absolutas); min/size es su caja */
   outline?: [number, number][];
+  /** dirección de la veta en la cara (eje del mueble); sin dato: a lo largo del lado más largo */
+  grain?: 'x' | 'y';
 }
 
 export interface HardwareUse {
@@ -381,6 +383,8 @@ export interface Project {
   freeScrews?: FreeScrew[];
   /** tapas terminales a gusto: "claveDePieza:0|1" → con/sin tapa (sólo extremos visibles) */
   endCaps?: Record<string, boolean>;
+  /** dirección de la veta elegida por tabla (clave de la tabla → eje) */
+  panelGrain?: Record<string, 'x' | 'y'>;
   /** última versión guardada a mano (Guardar); lo demás es el borrador en curso */
   saved?: ProjectSnapshot;
   purchase: PurchaseSettings;
@@ -428,6 +432,7 @@ export interface Template {
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];
   endCaps?: Record<string, boolean>;
+  panelGrain?: Record<string, 'x' | 'y'>;
   removed?: string[];
   jointOverrides?: Record<string, Partial<JointSpec>>;
   memberColors?: Record<string, string>;
@@ -481,6 +486,7 @@ export interface ProjectSnapshot {
   memberColors: Record<string, string>;
   freeScrews: FreeScrew[];
   endCaps: Record<string, boolean>;
+  panelGrain?: Record<string, 'x' | 'y'>;
 }
 
 /** Tabla agregada: apoya sobre el grupo de perfiles horizontales conectados a la pieza `a`. */

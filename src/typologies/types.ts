@@ -69,7 +69,7 @@ export type { JointSpec };
 export interface GenerateContext {
   removed?: Set<string>;
   /** posiciones X de perfiles agregados que dividen la tabla calada (entre largueros superiores) */
-  dividers?: number[];
+  dividers?: (number | { x: number; w: number })[];
 }
 
 export function getPath(obj: Record<string, unknown>, path: string): unknown {

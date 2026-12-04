@@ -6,8 +6,8 @@ import { markOf } from '../engine/cutlist';
 import { bendingProps } from '../engine/structural';
 import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
-import type { JointSpec, Member, ProfileModel } from '../domain/types';
-import { ColorField, Field, NumInput, Section, Switch, ask } from './widgets';
+import type { JointSpec, Member, Panel, ProfileModel } from '../domain/types';
+import { ColorField, Field, NumInput, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
@@ -107,7 +107,9 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
           <button
             className="btn sm danger"
             onClick={() => {
-              ask(`¿Eliminar ${m.id} (${m.label}) del diseño? Se recalculan uniones, BOM y presupuesto.`).then((ok) => ok && removeMember(m.key));
+              removeMember(m.key);
+              useStore.getState().select(null);
+              toast('Pieza eliminada · Ctrl+Z para deshacer');
             }}
           >
             Eliminar pieza
@@ -581,6 +583,8 @@ export default function RightPanel({ model }: { model: Model }) {
             )}
           </dl>
           {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>Las esquinas de la lengüeta van recortadas. La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
+          <GrainControl panel={panel} />
+          {!panel.key.startsWith('tabla-extra-') && <div className="small muted" style={{ marginTop: 6 }}>Es la tabla del diseño base. Cualquier perfil que la atraviese la recorta (o la divide en partes). Si preferís armar vos las tablas, apagá "Superficie de apoyo" a la izquierda y usá + Tabla.</div>}
         </Section>
       )}
       {panel && panel.key.startsWith('tabla-extra-') && <ExtraPanelEditor pkey={panel.key} model={model} />}
@@ -589,12 +593,44 @@ export default function RightPanel({ model }: { model: Model }) {
   );
 }
 
+/** Dirección de la veta de una tabla (por tabla, no general). */
+function GrainControl({ panel }: { panel: Panel }) {
+  const project = useProject();
+  const k = panel.key.split('~')[0];
+  const cur = project.panelGrain?.[k];
+  const auto: 'x' | 'y' = panel.size[0] >= panel.size[1] ? 'x' : 'y';
+  const set = (g: 'x' | 'y' | null) => {
+    const next = { ...(project.panelGrain ?? {}) };
+    if (g) next[k] = g;
+    else delete next[k];
+    useStore.getState().updateProject({ panelGrain: next });
+  };
+  const eff = cur ?? auto;
+  return (
+    <Field label="Veta" wide help="Por defecto sigue el lado más largo. Elegila para que todas las tablas queden iguales a la vista.">
+      <div style={{ display: 'flex', gap: 4 }}>
+        <button className={`btn sm ${eff === 'x' ? 'on' : ''}`} onClick={() => set('x')} title="La veta corre de izquierda a derecha">
+          ↔ a lo ancho
+        </button>
+        <button className={`btn sm ${eff === 'y' ? 'on' : ''}`} onClick={() => set('y')} title="La veta corre de adelante hacia atrás">
+          ↕ a lo profundo
+        </button>
+        {cur && (
+          <button className="btn sm" onClick={() => set(null)} title="Volver a la dirección automática (lado más largo)">
+            auto
+          </button>
+        )}
+      </div>
+    </Field>
+  );
+}
+
 function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
   const project = useProject();
   const catalog = useStore((s) => s.catalog);
   const update = useStore((s) => s.updateExtraPanel);
   const remove = useStore((s) => s.removeMember);
-  const def = (project.extraPanels ?? []).find((d) => `tabla-extra-${d.id}` === pkey);
+  const def = (project.extraPanels ?? []).find((d) => `tabla-extra-${d.id}` === pkey.split('~')[0]);
   if (!def) return null;
   return (
     <Section title="Tabla agregada">
@@ -627,7 +663,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
           ))}
         </select>
       </Field>
-      <button className="btn sm" style={{ marginTop: 8 }} onClick={() => ask('¿Eliminar la tabla agregada (y los perfiles parados sobre ella)?').then((ok) => ok && remove(pkey))}>
+      <button className="btn sm" style={{ marginTop: 8 }} onClick={() => (remove(pkey.split('~')[0]), useStore.getState().select(null), toast('Tabla eliminada · Ctrl+Z para deshacer'))}>
         Eliminar tabla
       </button>
     </Section>

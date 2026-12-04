@@ -82,9 +82,9 @@ export function drilledGeometry(base: THREE.BufferGeometry, m: Member, p: Profil
  * Se arma por celdas (coordenadas comprimidas) en lugar de CSG: así no quedan
  * uniones en T que se ven como líneas sueltas sobre la cara.
  */
-export function notchedBoardGeometry(base: THREE.BufferGeometry, notches: { c: [number, number]; s: [number, number] }[], thickness: number): THREE.BufferGeometry {
+export function notchedBoardGeometry(base: THREE.BufferGeometry, notches: { c: [number, number]; s: [number, number] }[], thickness: number, grainX?: boolean): THREE.BufferGeometry {
   if (!notches.length) return base;
-  const key = `tabla|${base.uuid}|${notches.map((n) => `${n.c.map((v) => v.toFixed(1))}:${n.s.map((v) => v.toFixed(1))}`).join(';')}`;
+  const key = `tabla|${base.uuid}|${grainX}|${notches.map((n) => `${n.c.map((v) => v.toFixed(1))}:${n.s.map((v) => v.toFixed(1))}`).join(';')}`;
   const hit = cache.get(key);
   if (hit) return hit;
   base.computeBoundingBox();
@@ -106,7 +106,7 @@ export function notchedBoardGeometry(base: THREE.BufferGeometry, notches: { c: [
       full.push(!rects.some((r) => cx > r.ax && cx < r.bx && cy > r.ay && cy < r.by));
     }
   const filled = (i: number, j: number) => i >= 0 && j >= 0 && i < nx && j < ny && full[j * nx + i];
-  const alongX = sx >= sy;
+  const alongX = grainX ?? sx >= sy;
   const faces: number[] = [], faceN: number[] = [], faceUv: number[] = [];
   const sides: number[] = [], sideN: number[] = [], sideUv: number[] = [];
   const quad = (P: number[][], n: number[], uv: number[][], pos: number[], nor: number[], uvs: number[]) => {
@@ -149,8 +149,8 @@ const matEdge = new THREE.MeshBasicMaterial();
  * Tabla de forma libre (contorno local, centrado en la tabla) con recortes
  * rectangulares. Grupos: 0 = caras, 1 = cantos. UV en mm como las otras tablas.
  */
-export function polygonBoardGeometry(outline: [number, number][], thickness: number, notches: { c: [number, number]; s: [number, number] }[]): THREE.BufferGeometry {
-  const key = `poly|${outline.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(';')}|${thickness}|${notches.map((n) => `${n.c.map((v) => v.toFixed(1))}:${n.s.map((v) => v.toFixed(1))}`).join(';')}`;
+export function polygonBoardGeometry(outline: [number, number][], thickness: number, notches: { c: [number, number]; s: [number, number] }[], grainX = true): THREE.BufferGeometry {
+  const key = `poly|${grainX}|${outline.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(';')}|${thickness}|${notches.map((n) => `${n.c.map((v) => v.toFixed(1))}:${n.s.map((v) => v.toFixed(1))}`).join(';')}`;
   const hit = cache.get(key);
   if (hit) return hit;
   // sentido antihorario para que las normales queden hacia afuera
@@ -172,7 +172,7 @@ export function polygonBoardGeometry(outline: [number, number][], thickness: num
   for (let i = 0; i < pos.count; i++) {
     const nz = Math.abs(nor.getZ(i));
     const pz = (pos.getZ(i) + thickness / 2) / thickness;
-    if (nz > 0.7) uv.setXY(i, pos.getX(i), pos.getY(i));
+    if (nz > 0.7) uv.setXY(i, grainX ? pos.getX(i) : pos.getY(i), grainX ? pos.getY(i) : pos.getX(i));
     else if (Math.abs(nor.getX(i)) > Math.abs(nor.getY(i))) uv.setXY(i, pos.getY(i), pz);
     else uv.setXY(i, pos.getX(i), pz);
   }
