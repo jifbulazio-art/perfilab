@@ -1,21 +1,40 @@
 import { useEffect } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
 
 // ============================================================================
-// Navegación tipo CAD:
-//  - Rueda: zoom hacia el punto bajo el mouse, con paso constante (no se frena).
-//  - Clic izquierdo y arrastrar: órbita alrededor del punto de la pieza que está
-//    bajo el mouse (o del centro de la pantalla si se apretó sobre el fondo).
+// Navegación tipo CAD (todo referido al punto que está bajo el mouse):
+//  - Rueda: zoom hacia el punto bajo el mouse, con un paso mínimo para que no
+//    se frene al acercarse a una superficie (si hace falta la atraviesa).
+//  - Clic izquierdo y arrastrar: órbita alrededor del punto bajo el mouse. Si
+//    no hay pieza, se usa el punto del fondo a la profundidad del mueble.
 //    El cursor queda fijo mientras se gira (pointer lock).
-//  - Clic derecho: desplazar (lo hace OrbitControls).
+//  - Clic derecho o medio y arrastrar: desplazar "agarrando" el punto bajo el
+//    mouse, que acompaña al cursor exactamente.
+// El objetivo de OrbitControls se mantiene siempre sobre el eje de la vista y
+// a una distancia razonable, para que nada dependa de distancias degeneradas.
 // ============================================================================
 
-/** Evita que un arrastre de órbita se interprete como clic de selección. */
+/** Evita que un arrastre se interprete como clic de selección. */
 export const dragGuard = { until: 0 };
 export const clickAllowed = () => performance.now() > dragGuard.until;
 
 type Ctl = { target: THREE.Vector3; update: () => void };
+
+// raycast acelerado (BVH perezoso por geometría)
+const bvhRaycast = function (this: THREE.Mesh, rc: THREE.Raycaster, hits: THREE.Intersection[]) {
+  const g = this.geometry as THREE.BufferGeometry & { boundsTree?: unknown };
+  if (!g.boundsTree && g.index !== undefined && g.attributes.position && g.attributes.position.count > 300) {
+    try {
+      computeBoundsTree.call(g);
+    } catch {
+      /* geometría no indexable: raycast normal */
+    }
+  }
+  if (g.boundsTree) return acceleratedRaycast.call(this, rc, hits);
+  return THREE.Mesh.prototype.raycast.call(this, rc, hits);
+};
 
 export default function CadControls() {
   const { camera, gl, scene, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; gl: THREE.WebGLRenderer; scene: THREE.Scene; controls: Ctl | null };
@@ -24,112 +43,199 @@ export default function CadControls() {
     const el = gl.domElement;
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__cad = { camera, controls };
+    const isOrtho = !!(camera as THREE.OrthographicCamera).isOrthographicCamera;
 
-    const pickPoint = (clientX: number, clientY: number): THREE.Vector3 | null => {
+    const setRay = (clientX: number, clientY: number) => {
       const r = el.getBoundingClientRect();
       ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
+    };
+    const forward = () => camera.getWorldDirection(new THREE.Vector3());
+
+    /** Tamaño y centro del mueble (para pasos mínimos y profundidad del fondo). */
+    const sceneInfo = () => {
+      const root = scene.getObjectByName('mueble');
+      const box = new THREE.Box3();
+      if (root) box.setFromObject(root);
+      if (box.isEmpty()) return { center: controls?.target.clone() ?? new THREE.Vector3(), size: 1000 };
+      return { center: box.getCenter(new THREE.Vector3()), size: Math.max(200, box.getSize(new THREE.Vector3()).length()) };
+    };
+
+    const hitPoint = (clientX: number, clientY: number): THREE.Vector3 | null => {
+      setRay(clientX, clientY);
       const root = scene.getObjectByName('mueble');
       if (!root) return null;
-      const hits = ray.intersectObject(root, true).filter((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
-      return hits[0]?.point.clone() ?? null;
+      const meshes: THREE.Mesh[] = [];
+      root.traverseVisible((o) => {
+        const m = o as THREE.Mesh;
+        const any = o as unknown as { isLineSegments2?: boolean; isLine2?: boolean; isInstancedMesh?: boolean };
+        if (m.isMesh && !o.userData.noPick && !any.isLineSegments2 && !any.isLine2) meshes.push(m);
+      });
+      let best: THREE.Intersection | null = null;
+      const tmp: THREE.Intersection[] = [];
+      for (const m of meshes) {
+        tmp.length = 0;
+        if (m.raycast === THREE.Mesh.prototype.raycast) bvhRaycast.call(m, ray, tmp);
+        else m.raycast(ray, tmp);
+        for (const h of tmp) if (h.distance > 0 && (!best || h.distance < best.distance)) best = h;
+      }
+      return best ? best.point.clone() : null;
     };
-    /** Punto del rayo del mouse a la profundidad del objetivo (cuando no hay pieza). */
-    const pointAtTargetDepth = (clientX: number, clientY: number): THREE.Vector3 => {
-      const r = el.getBoundingClientRect();
-      ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(ndc, camera);
-      const tgt = controls?.target ?? new THREE.Vector3();
-      const n = new THREE.Vector3();
-      camera.getWorldDirection(n);
-      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, tgt);
+
+    /** Punto bajo el mouse: pieza, o si no, el fondo a la profundidad del mueble. */
+    const pointUnderMouse = (clientX: number, clientY: number): { p: THREE.Vector3; hit: boolean } => {
+      const h = hitPoint(clientX, clientY);
+      if (h) return { p: h, hit: true };
+      const { center, size } = sceneInfo();
+      const f = forward();
+      let depth = center.clone().sub(camera.position).dot(f);
+      if (!(depth > size * 0.05)) depth = Math.max(size * 0.3, controls ? controls.target.clone().sub(camera.position).dot(f) : size);
+      setRay(clientX, clientY);
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(f, camera.position.clone().addScaledVector(f, depth));
       const out = new THREE.Vector3();
-      return ray.ray.intersectPlane(plane, out) ?? tgt.clone();
+      return { p: ray.ray.intersectPlane(plane, out) ?? camera.position.clone().addScaledVector(ray.ray.direction, depth), hit: false };
+    };
+
+    /** Deja el objetivo sobre el eje de la vista, a la profundidad dada. */
+    const retarget = (depth: number) => {
+      if (!controls) return;
+      const { size } = sceneInfo();
+      const d = Math.max(size * 0.02, depth);
+      controls.target.copy(camera.position).addScaledVector(forward(), d);
+      controls.update();
     };
 
     // ----------------------------------------------------------- zoom
+    // Se acumulan los eventos y se aplican una vez por cuadro (evita trabas).
+    let wheelAcc = 0;
+    let wheelPos = { x: 0, y: 0 };
+    let raf = 0;
+    const applyWheel = () => {
+      raf = 0;
+      const delta = wheelAcc;
+      wheelAcc = 0;
+      if (!controls || !delta) return;
+      const f = Math.exp(Math.max(-0.6, Math.min(0.6, delta * 0.0015))); // <1 acerca
+      const { p: P } = pointUnderMouse(wheelPos.x, wheelPos.y);
+      const { size } = sceneInfo();
+      if (isOrtho) {
+        const cam = camera as THREE.OrthographicCamera;
+        const before = cam.zoom;
+        cam.zoom = Math.min(400, Math.max(0.005, cam.zoom / f));
+        cam.updateProjectionMatrix();
+        // mantener P bajo el mouse
+        const k = 1 - before / cam.zoom;
+        const fw = forward();
+        const off = P.clone().sub(controls.target);
+        off.addScaledVector(fw, -off.dot(fw));
+        camera.position.addScaledVector(off, k);
+        controls.target.addScaledVector(off, k);
+        controls.update();
+        return;
+      }
+      setRay(wheelPos.x, wheelPos.y);
+      const dir = ray.ray.direction.clone();
+      const dist = P.distanceTo(camera.position);
+      const minStepBase = size * 0.04; // paso mínimo: nunca se frena del todo
+      let step: number;
+      if (f < 1) step = Math.max(dist, minStepBase) * (1 - f);
+      else step = -Math.max(dist, minStepBase) * (f - 1);
+      // no alejarse infinitamente
+      const fromCenter = camera.position.clone().addScaledVector(dir, step).distanceTo(sceneInfo().center);
+      if (step < 0 && fromCenter > size * 15) return;
+      camera.position.addScaledVector(dir, step);
+      // objetivo: a la profundidad del punto bajo el mouse (si quedó detrás, un poco adelante)
+      retarget(P.clone().sub(camera.position).dot(forward()));
+    };
     const onWheel = (e: WheelEvent) => {
       if (!controls) return;
       e.preventDefault();
-      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      const f = Math.exp(Math.max(-0.5, Math.min(0.5, delta * 0.0013))); // <1 acerca, >1 aleja
-      const P = pickPoint(e.clientX, e.clientY) ?? pointAtTargetDepth(e.clientX, e.clientY);
-      if ((camera as THREE.OrthographicCamera).isOrthographicCamera) {
-        const cam = camera as THREE.OrthographicCamera;
-        const shift = P.clone().sub(controls.target).multiplyScalar(1 - f);
-        cam.zoom = Math.min(400, Math.max(0.005, cam.zoom / f));
-        cam.updateProjectionMatrix();
-        cam.position.add(shift);
-        controls.target.add(shift);
-      } else {
-        const newPos = P.clone().add(camera.position.clone().sub(P).multiplyScalar(f));
-        if (newPos.distanceTo(P) < 3 && f < 1) return; // no atravesar la pieza
-        camera.position.copy(newPos);
-        controls.target.copy(P.clone().add(controls.target.clone().sub(P).multiplyScalar(f)));
-      }
-      controls.update();
+      wheelAcc += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      wheelPos = { x: e.clientX, y: e.clientY };
+      if (!raf) raf = requestAnimationFrame(applyWheel);
     };
 
-    // ----------------------------------------------------------- órbita
-    let down: { x: number; y: number; pivot: THREE.Vector3 } | null = null;
-    let orbiting = false;
+    // ----------------------------------------------------- órbita / desplazar
+    type Drag = { mode: 'orbit' | 'pan'; x: number; y: number; pivot: THREE.Vector3; active: boolean; button: number };
+    let drag: Drag | null = null;
     const up = new THREE.Vector3(0, 1, 0);
 
     const onDown = (e: PointerEvent) => {
-      if (e.button !== 0 || !controls) return;
-      const P = pickPoint(e.clientX, e.clientY) ?? controls.target.clone();
-      down = { x: e.clientX, y: e.clientY, pivot: P };
-      orbiting = false;
+      if (!controls) return;
+      if (e.button === 0) drag = { mode: 'orbit', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: 0 };
+      else if (e.button === 1 || e.button === 2) {
+        e.preventDefault();
+        drag = { mode: 'pan', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: e.button };
+      }
     };
     const rotateAround = (pivot: THREE.Vector3, q: THREE.Quaternion) => {
-      if (!controls) return;
       camera.position.sub(pivot).applyQuaternion(q).add(pivot);
-      controls.target.sub(pivot).applyQuaternion(q).add(pivot);
       camera.quaternion.premultiply(q);
     };
     const onMove = (e: PointerEvent) => {
-      if (!down || !controls) return;
-      if (!orbiting) {
-        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) return;
-        orbiting = true;
-        try {
-          const p = el.requestPointerLock?.() as unknown as Promise<void> | undefined;
-          p?.catch?.(() => {});
-        } catch {
-          /* sin pointer lock: igual orbita */
+      if (!drag || !controls) return;
+      if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+        drag.active = true;
+        if (drag.mode === 'orbit') {
+          try {
+            const p = el.requestPointerLock?.() as unknown as Promise<void> | undefined;
+            p?.catch?.(() => {});
+          } catch {
+            /* sin pointer lock: igual orbita */
+          }
         }
       }
-      const mx = e.movementX || 0;
-      const my = e.movementY || 0;
-      // giro horizontal alrededor del eje vertical
-      const yaw = new THREE.Quaternion().setFromAxisAngle(up, -mx * 0.006);
-      rotateAround(down.pivot, yaw);
-      // giro vertical alrededor del eje "derecha" de la cámara, sin dar vuelta
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-      const fwd = new THREE.Vector3();
-      camera.getWorldDirection(fwd);
-      const pitchAng = -my * 0.006;
-      const nextFwd = fwd.clone().applyAxisAngle(right, pitchAng);
-      if (Math.abs(nextFwd.dot(up)) < 0.985) rotateAround(down.pivot, new THREE.Quaternion().setFromAxisAngle(right, pitchAng));
-      camera.up.set(0, 1, 0);
+      if (drag.mode === 'orbit') {
+        const mx = e.movementX || 0;
+        const my = e.movementY || 0;
+        const depthBefore = drag.pivot.clone().sub(camera.position).dot(forward());
+        rotateAround(drag.pivot, new THREE.Quaternion().setFromAxisAngle(up, -mx * 0.006));
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        const pitchAng = -my * 0.006;
+        const nextFwd = forward().applyAxisAngle(right, pitchAng);
+        if (Math.abs(nextFwd.dot(up)) < 0.985) rotateAround(drag.pivot, new THREE.Quaternion().setFromAxisAngle(right, pitchAng));
+        camera.up.set(0, 1, 0);
+        // objetivo sobre el eje, a la profundidad del pivote (mantiene la orientación exacta)
+        if (controls) controls.target.copy(camera.position).addScaledVector(forward(), Math.max(1, depthBefore));
+        camera.updateMatrixWorld();
+      } else {
+        // desplazar: el punto agarrado sigue al cursor
+        camera.updateMatrixWorld();
+        setRay(e.clientX, e.clientY);
+        const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(forward(), drag.pivot);
+        const q = ray.ray.intersectPlane(plane, new THREE.Vector3());
+        if (q) {
+          const d = drag.pivot.clone().sub(q);
+          camera.position.add(d);
+          controls.target.add(d);
+        }
+      }
       controls.update();
     };
     const onUp = () => {
-      if (orbiting) dragGuard.until = performance.now() + 150;
-      down = null;
-      orbiting = false;
+      if (drag?.active) dragGuard.until = performance.now() + 150;
+      drag = null;
       if (document.pointerLockElement === el) document.exitPointerLock?.();
     };
+    const onContext = (e: Event) => e.preventDefault();
+    const onBlur = () => onUp();
 
     el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('pointerdown', onDown);
+    el.addEventListener('contextmenu', onContext);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('blur', onBlur);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('contextmenu', onContext);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [camera, gl, scene, controls]);
   return null;

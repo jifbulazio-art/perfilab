@@ -399,7 +399,7 @@ export default function Viewer({ model }: { model: Model }) {
     <div style={{ position: 'absolute', inset: 0 }}>
     <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => clickAllowed() && (tool === 'agregar' ? setCand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
-      <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} />
+      <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} enablePan={false} />
       <CadControls />
       <CameraRig center={center} size={size} />
       <ClipSetup on={flags.clip} />
