@@ -7,7 +7,7 @@ import { resolveFreeScrews } from './freeScrews';
 import { glassSupports } from './glass';
 import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
-import { contactJoints } from './contacts';
+import { contactAt, contactJoints } from './contacts';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx } from './extraMembers';
 import type { Panel, PanelLook } from '../domain/types';
 import type { JointSpec } from '../domain/types';
@@ -67,13 +67,14 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   const look: PanelLook = genLook ?? { core: 'mdf', coreSpecies: null, coreColor: '#c9b79c', plyThickness: 1.5, face: { type: 'natural', species: null, color: '#c9b79c' }, edge: { type: 'visible', species: null, color: '#c9b79c' } };
   const defMat = String(project.params.topMaterial ?? genMat ?? catalog.surfaces[0]?.id ?? '');
   const extraPanelDefs = project.extraPanels ?? [];
+  const edgeR = Number(project.params.topEdgeRadius ?? 2);
   const ctx: ExtraCtx = {
     panels: gen.panels,
     endCaps: gen.finishing.endCaps,
     floor,
     lookupPanel: (key, ms) => {
       const d = extraPanelDefs.find((x) => `tabla-extra-${x.id}` === key);
-      return d ? resolveExtraPanels(extraPanelDefs.slice(0, extraPanelDefs.indexOf(d) + 1), ms, catalog, look, defMat, [], gen.panels.length, undefined, gen.panels).find((x) => x.key === key) : undefined;
+      return d ? resolveExtraPanels(extraPanelDefs.slice(0, extraPanelDefs.indexOf(d) + 1), ms, catalog, look, defMat, [], gen.panels.length, undefined, gen.panels, edgeR).find((x) => x.key === key) : undefined;
     },
   };
   applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings, ctx);
@@ -91,7 +92,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     contactJoints(raw, genJoints, catalog, classify, (m, o) => fixed.has(m.key) || fixed.has(o.key));
   }
   const extraHw: { itemId: string; qty: number; jointId: null; reason: string }[] = [];
-  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels);
+  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels, edgeR);
   // cualquier perfil que entre en una tabla la recorta (o la divide si la atraviesa)
   const panels: Panel[] = cutPanelsByMembers([...gen.panels, ...extraPanels], raw, catalog, gen.warnings);
   overlappingPanels(panels, gen.warnings);
@@ -146,8 +147,11 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     if (m && (idx === 0 || idx === 1) && m.ends[idx].kind === 'libre') m.ends[idx] = { ...m.ends[idx], cap: on };
   }
 
-  const blocked = blockedAccess(members, joints, catalog, project.jointOverrides);
   const res = resolveJoints(members, joints, panels, catalog, gen.finishing, project.jointOverrides);
+  const blocked = blockedAccess(members, joints, catalog);
+  // el aviso viejo de perforaciones enfrentadas queda cubierto por el nuevo (más claro)
+  const pairs = blocked.filter((w) => w.code === 'tornillos-enfrentados').map((w) => w.refs);
+  res.warnings = res.warnings.filter((w) => !(w.code === 'tornillos-enfrentados' && pairs.some((r) => r.every((id) => w.refs.includes(id)))));
   res.warnings.push(...blocked);
   const free = resolveFreeScrews(project.freeScrews ?? [], members, catalog);
   res.screws.push(...free.screws);
@@ -155,6 +159,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   res.hardware.push(...free.hardware);
   res.warnings.push(...free.warnings);
   checkInterference(members, res.warnings);
+  res.warnings.push(...unfixedContacts(members, joints, res, catalog));
   const pads = gen.finishing.glass ? glassSupports(gen.finishing.glass, panels, members, res.screws, catalog, res.hardware, res.warnings, res.notes) : [];
 
   // perfiles parados sobre una tabla: extremo roscado + tornillo desde la otra cara
@@ -254,11 +259,12 @@ export function applyMemberTrim(gen: Gen, trim: Project['memberTrim'], catalog: 
 
 /**
  * Dos piezas que llegan a caras opuestas de la misma pieza, en el mismo lugar:
- * el tornillo axial de cada una tendría que entrar por donde está la otra, así
- * que no se puede poner. Esas uniones pasan a sólo escuadras (salvo que se haya
- * elegido el método a mano) y se avisa.
+ * el tornillo axial entra por la cara opuesta, que queda tapada por la otra pieza.
+ * Si las dos llevan tornillo, el segundo no se puede poner → error (se elige a
+ * mano cuál queda con tornillo y cuál sólo con escuadras). Si una sola lleva
+ * tornillo, se arma: primero esa, después la otra.
  */
-export function blockedAccess(members: Member[], joints: Joint[], catalog: Catalog, overrides: Project['jointOverrides']): Warning[] {
+export function blockedAccess(members: Member[], joints: Joint[], catalog: Catalog): Warning[] {
   const warnings: Warning[] = [];
   const byKey = new Map(members.map((m) => [m.key, m]));
   const foot = (j: Joint) => {
@@ -268,7 +274,7 @@ export function blockedAccess(members: Member[], joints: Joint[], catalog: Catal
     const d = j.direction.findIndex((v) => Math.abs(v) > 0.5);
     return { d, s: Math.sign(j.direction[d]), r: [0, 1, 2].map((k) => (k === d ? [0, 0] : [j.point[k] - e[(['x', 'y', 'z'] as const)[k]] / 2, j.point[k] + e[(['x', 'y', 'z'] as const)[k]] / 2])) };
   };
-  const hit = new Set<Joint>();
+  const axial = (j: Joint) => j.spec.method !== 'solo-escuadras';
   for (let i = 0; i < joints.length; i++)
     for (let k = i + 1; k < joints.length; k++) {
       const p = joints[i];
@@ -277,18 +283,42 @@ export function blockedAccess(members: Member[], joints: Joint[], catalog: Catal
       const fp = foot(p);
       const fq = foot(q);
       if (fp.d !== fq.d || fp.s !== -fq.s) continue;
-      const overlap = [0, 1, 2].every((c) => c === fp.d || Math.min(fp.r[c][1], fq.r[c][1]) - Math.max(fp.r[c][0], fq.r[c][0]) > 1);
-      if (!overlap) continue;
-      hit.add(p);
-      hit.add(q);
+      if (![0, 1, 2].every((c) => c === fp.d || Math.min(fp.r[c][1], fq.r[c][1]) - Math.max(fp.r[c][0], fq.r[c][0]) > 1)) continue;
+      const A = byKey.get(p.a)!;
+      const P = byKey.get(p.b)!;
+      const Q = byKey.get(q.b)!;
+      if (axial(p) && axial(q)) {
+        const [first, second] = P.length >= Q.length ? [p, q] : [q, p];
+        warnings.push({
+          severity: 'error',
+          code: 'tornillos-enfrentados',
+          message: `${p.id} y ${q.id}: ${P.id} y ${Q.id} llegan a caras opuestas de ${A.id} en el mismo lugar y las dos llevan tornillo axial. El tornillo entra por la cara de enfrente, que tapa la otra pieza: uno de los dos no se puede poner. Dejá el tornillo en una (p. ej. ${first.id}, la pieza más larga, que se arma primero) y en la otra (${second.id}) elegí "Sólo escuadras".`,
+          refs: [p.id, q.id],
+        });
+      } else if (axial(p) !== axial(q)) {
+        const [scr, br] = axial(p) ? [p, q] : [q, p];
+        warnings.push({ severity: 'info', code: 'orden-armado', message: `${scr.id} lleva tornillo axial y ${br.id} sólo escuadras en caras opuestas de ${A.id}: armar primero ${byKey.get(scr.b)!.id} (con su tornillo) y después ${byKey.get(br.b)!.id}.`, refs: [scr.id, br.id] });
+      }
     }
-  const changed: string[] = [];
-  for (const j of hit) {
-    if (overrides[j.key]?.method || j.spec.method !== 'tornillo-axial') continue;
-    j.spec = { ...j.spec, method: 'solo-escuadras', bracketType: j.spec.bracketType === 'ninguna' ? 'interna' : j.spec.bracketType, bracketCount: Math.max(1, j.spec.bracketCount) };
-    changed.push(j.id);
-  }
-  if (changed.length)
-    warnings.push({ severity: 'info', code: 'acceso-bloqueado', message: `${changed.join(', ')}: llegan piezas a las dos caras opuestas de la misma pieza, así que no hay por dónde meter el tornillo axial. Se unen sólo con escuadras.`, refs: changed });
   return warnings;
+}
+
+/** Uniones sin tornillo ni escuadra, y piezas que se tocan sin ninguna unión → error. */
+export function unfixedContacts(members: Member[], joints: Joint[], res: { screws: { jointKey?: string }[]; brackets: { jointKey: string; used: boolean }[]; warnings: Warning[] }, catalog: Catalog): Warning[] {
+  const out: Warning[] = [];
+  const already = new Set(res.warnings.filter((w) => w.code === 'union-sin-fijacion').flatMap((w) => w.refs));
+  for (const j of joints) {
+    if (already.has(j.id)) continue;
+    const screws = res.screws.filter((s) => s.jointKey === j.key).length;
+    const br = res.brackets.filter((b) => b.jointKey === j.key && b.used).length;
+    if (!screws && !br) out.push({ severity: 'error', code: 'union-sin-fijacion', message: `${j.id} (${j.label}): no lleva tornillo ni escuadra, la pieza no queda sujeta. Elegí tornillo axial o escuadras.`, refs: [j.id] });
+  }
+  const has = new Set(joints.map((j) => `${j.b}:${j.bEnd}`));
+  for (const m of members)
+    for (const end of [0, 1] as const) {
+      if (has.has(`${m.key}:${end}`) || m.ends[end].kind === 'nivelador' || m.ends[end].kind === 'tapon') continue;
+      const o = contactAt(m, end, members, catalog) as Member | null;
+      if (o) out.push({ severity: 'error', code: 'contacto-sin-union', message: `${m.id}: su extremo ${end === 0 ? 'A' : 'B'} toca a ${o.id} pero no hay unión: no está sujeto a nada.`, refs: [m.id, o.id] });
+    }
+  return out;
 }

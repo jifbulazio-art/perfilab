@@ -46,19 +46,30 @@ it('después de Comenzar, cambiar la altura no mueve nada y las patas siguen el 
   expect(c.joints.length).toBe(a.joints.length - 1);
 });
 
-it('dos perfiles a los dos lados de una pata: sin tornillo axial, sólo escuadras', () => {
+it('dos perfiles a los dos lados de una pata con tornillo: error; con uno sólo escuadras: se arma', () => {
   const p = newProjectFromTypology('escritorio');
-  const mk = (id: string, x: number) => ({ id, kind: 'fijo' as const, a: '', b: '', dir: 'x' as const, pos: 0, offset: 0, profileId: '4040-aluar', orientation: 'canto' as const, start: [x, 20, 300] as [number, number, number], length: 300, widthAxis: 'y' as const });
   const prof = cat.profiles.find((x) => x.nominal === '4040')!.id;
-  p.extraMembers = [{ ...mk('L', 1160), profileId: prof }, { ...mk('R', 1500), profileId: prof }];
-  const asm = buildModel(p, cat).assembly;
-  const js = asm.joints.filter((j) => j.b === 'extra-L' || j.b === 'extra-R');
+  const mk = (id: string, x: number) => ({ id, kind: 'fijo' as const, a: '', b: '', dir: 'x' as const, pos: 0, offset: 0, profileId: prof, orientation: 'canto' as const, start: [x, 20, 300] as [number, number, number], length: 300, widthAxis: 'y' as const });
+  p.extraMembers = [mk('L', 1160), mk('R', 1500)];
+  let m = buildModel(p, cat);
+  const js = m.assembly.joints.filter((j) => j.b === 'extra-L' || j.b === 'extra-R');
   expect(js.length).toBe(2);
-  expect(js.every((j) => j.spec.method === 'solo-escuadras')).toBe(true);
-  expect(asm.screws.filter((s) => js.some((j) => j.key === s.jointKey)).length).toBe(0);
-  expect(buildModel(p, cat).warnings.some((w) => w.code === 'acceso-bloqueado')).toBe(true);
-  // con uno solo, tornillo axial normal
-  p.extraMembers = [{ ...mk('L', 1160), profileId: prof }];
-  const one = buildModel(p, cat).assembly.joints.find((j) => j.b === 'extra-L')!;
-  expect(one.spec.method).toBe('tornillo-axial');
+  expect(m.warnings.some((w) => w.code === 'tornillos-enfrentados')).toBe(true);
+  // el corto sólo con escuadras → sin error, con orden de armado
+  p.jointOverrides = { [js.find((j) => j.b === 'extra-R')!.key]: { method: 'solo-escuadras' } };
+  m = buildModel(p, cat);
+  expect(m.warnings.some((w) => w.code === 'tornillos-enfrentados')).toBe(false);
+  expect(m.warnings.some((w) => w.code === 'orden-armado')).toBe(true);
+});
+
+it('las tipologías no marcan uniones sin fijación; un perfil que toca sin unión, sí', () => {
+  for (const t of TYPOLOGIES) {
+    const m = buildModel(newProjectFromTypology(t.id), cat);
+    expect(m.warnings.filter((w) => w.code === 'contacto-sin-union' || w.code === 'union-sin-fijacion').map((w) => w.message), t.id).toEqual([]);
+  }
+  const p = newProjectFromTypology('escritorio');
+  // un perfil libre que sale de una pata y llega justo a la otra, sin "hasta"
+  p.jointOverrides = { 'j-pata-F1-larguero-sup-F': { method: 'solo-escuadras', bracketType: 'ninguna' } };
+  const m = buildModel(p, cat);
+  expect(m.warnings.some((w) => w.code === 'union-sin-fijacion')).toBe(true);
 });

@@ -511,7 +511,7 @@ export default function Viewer({ model }: { model: Model }) {
   const previewPanel = (def: Omit<ExtraPanel, 'id'>): Panel | { error: string } => {
     const w: Warning[] = [];
     const look = model.assembly.panels[0]?.look ?? { core: 'mdf', coreSpecies: null, coreColor: '#c9b79c', plyThickness: 1.5, face: { type: 'natural', species: null, color: '#c9b79c' }, edge: { type: 'visible', species: null, color: '#c9b79c' } };
-    const r = resolveExtraPanels([{ ...def, id: 'vista' }], model.assembly.members, catalog, look as Panel['look'], '', w, 0, undefined, model.assembly.panels);
+    const r = resolveExtraPanels([{ ...def, id: 'vista' }], model.assembly.members, catalog, look as Panel['look'], '', w, 0, undefined, model.assembly.panels, Number(useStore.getState().current().params.topEdgeRadius ?? 2));
     return r[0] ?? { error: (w[0]?.message ?? 'no se puede').replace(/^Tabla agregada 1: /, '').replace(/\. No se incluye\.$/, '') };
   };
   /** Definición automática según la cara del perfil que se apunta. */

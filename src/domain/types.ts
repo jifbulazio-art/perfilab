@@ -518,6 +518,8 @@ export interface ExtraPanel {
   id: string;
   /** nombre en listas y planos (si no, "Tabla agregada N") */
   name?: string;
+  /** redondeo de aristas propio (mm); sin definir = el general de Terminación */
+  edgeRadius?: number;
   a: string;
   thickness: number;
   overhang: number;

@@ -561,8 +561,10 @@ function clipAgainst(bx: Rng, by: Rng, z0: number, T: number, others: Panel[]) {
 }
 
 /** Tablas agregadas (estantes, bases): apoyadas sobre los perfiles límite o caladas en sus ranuras. */
-export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[], existing: Panel[] = []): Panel[] {
+export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[], existing: Panel[] = [], defaultEdgeRadius = 2): Panel[] {
   const out: Panel[] = [];
+  /** redondeo de aristas: el de la tabla, o el general (Terminación); vidrio siempre 1 mm */
+  const radius = (d: ExtraPanel, T: number, glass: boolean) => (glass ? 1 : Math.max(0, Math.min(d.edgeRadius ?? defaultEdgeRadius, T / 2 - 0.5)));
   const lookFor = (d: ExtraPanel) => {
     const materialId = d.materialId ?? defaultMaterial;
     const mat = cat.surfaces.find((x) => x.id === materialId);
@@ -601,7 +603,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       color: lk.face.color,
       look: lk,
       inset: null,
-      edgeRadius: 0,
+      edgeRadius: radius(d, T, isGlass),
       notches: notches.length ? notches : undefined,
       outline: pts.map((p) => [p[0], p[1]] as [number, number]),
     });
@@ -677,7 +679,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
         size: body.size,
         color: lk.face.color,
         look: lk,
-        edgeRadius: 0,
+        edgeRadius: radius(d, T, isGlass),
         notches: notches.length ? notches : undefined,
         inset: { tongueThickness: t, tongueDepth: e, tongueBottom: tb - zb, rebateTop: Math.max(0, zb + T - (slotZ + t / 2)), rebateBottom: Math.max(0, tb - zb), cutSize: [body.size[0] + (S.x0 ? ext : 0) + (S.x1 ? ext : 0), body.size[1] + (S.y0 ? ext : 0) + (S.y1 ? ext : 0)], strips },
       });
@@ -717,7 +719,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       color: lk.face.color,
       look: lk,
       inset: null,
-      edgeRadius: isGlass ? 1 : Math.min(2, T / 2 - 0.5),
+      edgeRadius: radius(d, T, isGlass),
     });
   });
   return out;

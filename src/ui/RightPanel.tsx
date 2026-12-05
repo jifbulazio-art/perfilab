@@ -891,6 +891,12 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       <Field label="Espesor">
         <NumInput value={def.thickness} onChange={(v) => update(def.id, { thickness: Math.max(3, v ?? 18) })} unit="mm" step={1} />
       </Field>
+      <Field
+        label={<>Redondeo de aristas{def.edgeRadius != null && <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), update(def.id, { edgeRadius: undefined }))}>usar el general</a>}</>}
+        help="Sólo esta tabla. Sin cambiar, usa el de Terminación (panel izquierdo). 0 = canto vivo."
+      >
+        <NumInput value={def.edgeRadius ?? Number(project.params.topEdgeRadius ?? 2)} onChange={(v) => update(def.id, { edgeRadius: Math.max(0, v ?? 0) })} unit="mm" step={0.5} min={0} max={10} />
+      </Field>
       {(def.mount ?? 'apoyada') === 'apoyada' && !def.outline && <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
         <NumInput value={def.overhang} onChange={(v) => update(def.id, { overhang: v ?? 0 })} unit="mm" step={5} />
       </Field>}
