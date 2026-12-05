@@ -339,14 +339,25 @@ export default function App() {
   const toggleBottom = useStore((s) => s.toggleBottom);
   const dragBase = useRef(layout);
   // celular / tablet vertical: los paneles pasan a ser cajones sobre la vista 3D
-  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 900px)').matches);
+  // se decide por el ancho real en CSS px, el tipo de pantalla (táctil) y si los paneles dejan lugar para la vista 3D
+  const isCompact = () => {
+    const w = window.innerWidth;
+    const touch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    const { left, right } = useStore.getState().layout;
+    return w < 900 || (touch && (w < 1000 || window.innerHeight < 500)) || w - left - right < 380;
+  };
+  const [compact, setCompact] = useState(isCompact);
   const [drawer, setDrawer] = useState<null | 'left' | 'right'>(null);
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 900px)');
-    const h = () => setCompact(mq.matches);
-    mq.addEventListener('change', h);
-    return () => mq.removeEventListener('change', h);
+    const h = () => setCompact(isCompact());
+    window.addEventListener('resize', h);
+    window.addEventListener('orientationchange', h);
+    return () => (window.removeEventListener('resize', h), window.removeEventListener('orientationchange', h));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle('compact', compact);
+  }, [compact]);
   useEffect(() => {
     if (compact && bottomOpen) toggleBottom(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
