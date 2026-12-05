@@ -338,6 +338,19 @@ export default function App() {
   const bottomOpen = useStore((s) => s.bottomOpen);
   const toggleBottom = useStore((s) => s.toggleBottom);
   const dragBase = useRef(layout);
+  // celular / tablet vertical: los paneles pasan a ser cajones sobre la vista 3D
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 900px)').matches);
+  const [drawer, setDrawer] = useState<null | 'left' | 'right'>(null);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const h = () => setCompact(mq.matches);
+    mq.addEventListener('change', h);
+    return () => mq.removeEventListener('change', h);
+  }, []);
+  useEffect(() => {
+    if (compact && bottomOpen) toggleBottom(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact]);
   // cerrar o recargar la pestaña con cambios sin guardar → el navegador pregunta
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
@@ -482,12 +495,18 @@ export default function App() {
   return (
     <div className="app">
       <TopBar model={model} />
-      <div className="work" style={view === 'diseno' ? { gridTemplateColumns: `${layout.left}px 5px minmax(0,1fr) 5px ${layout.right}px` } : undefined}>
+      <div className={`work ${compact ? 'compact' : ''}`} style={view === 'diseno' && !compact ? { gridTemplateColumns: `${layout.left}px 5px minmax(0,1fr) 5px ${layout.right}px` } : undefined}>
         {view === 'diseno' && (
           <>
-            {layout.left > 0 ? <LeftPanel model={model} /> : <div />}
-            <Splitter dir="v" onStart={() => (dragBase.current = layout)} onDrag={(d) => setLayout({ left: clamp(dragBase.current.left + d, 0, 600) })} onDouble={() => collapse('left')} />
-            <div className="center" style={{ gridTemplateRows: bottomOpen ? `minmax(120px,1fr) 5px ${layout.bottom}px` : 'minmax(120px,1fr) 0 32px' }}>
+            {compact ? (
+              <div className={`drawer left ${drawer === 'left' ? 'open' : ''}`}>{drawer === 'left' && <LeftPanel model={model} />}</div>
+            ) : (
+              <>
+                {layout.left > 0 ? <LeftPanel model={model} /> : <div />}
+                <Splitter dir="v" onStart={() => (dragBase.current = layout)} onDrag={(d) => setLayout({ left: clamp(dragBase.current.left + d, 0, 600) })} onDouble={() => collapse('left')} />
+              </>
+            )}
+            <div className="center" style={{ gridTemplateRows: bottomOpen ? `minmax(120px,1fr) 5px ${compact ? `min(${layout.bottom}px, 45vh)` : `${layout.bottom}px`}` : 'minmax(120px,1fr) 0 32px' }}>
               <div className="viewport">
                 {typ.generate ? (
                   <Suspense fallback={<div className="empty">Cargando visor 3D…</div>}>
@@ -499,13 +518,23 @@ export default function App() {
                   <div className="empty">La tipología "{typ.name}" está pendiente de implementación.</div>
                 )}
                 <ViewportTools />
+                {compact && (
+                  <div className="drawer-btns">
+                    <button className={`btn ${drawer === 'left' ? 'on' : ''}`} onClick={() => setDrawer(drawer === 'left' ? null : 'left')}>
+                      {drawer === 'left' ? '✕' : '☰'} Configurar
+                    </button>
+                    <button className={`btn ${drawer === 'right' ? 'on' : ''}`} onClick={() => setDrawer(drawer === 'right' ? null : 'right')}>
+                      {sel ? 'Pieza / selección' : 'Piezas'} {drawer === 'right' ? '✕' : '☰'}
+                    </button>
+                  </div>
+                )}
                 <div className="vp-status">
                   <span className="chip mono">
                     {Math.round(model.assembly.bbox.max[0] - model.assembly.bbox.min[0])} × {Math.round(model.assembly.bbox.max[1] - model.assembly.bbox.min[1])} × {Math.round(model.assembly.bbox.max[2] - model.assembly.bbox.min[2])} mm
                   </span>
-                  <span className="chip">Config. {String(project.params.assembly ?? '')}</span>
+                  <span className="chip hide-compact">Config. {String(project.params.assembly ?? '')}</span>
                   <span className="chip">{model.assembly.members.length} piezas · {model.assembly.joints.length} uniones</span>
-                  <span className="chip">mm · Clic: seleccionar · Ctrl+clic: varias · Doble clic o F: acercar · Alt o Shift + arrastrar con clic der.: vistas · Supr: eliminar</span>
+                  <span className="chip hide-compact">mm · Clic: seleccionar · Ctrl+clic: varias · Doble clic o F: acercar · Alt o Shift + arrastrar con clic der.: vistas · Supr: eliminar</span>
                 </div>
               </div>
               {bottomOpen ? (
@@ -515,8 +544,17 @@ export default function App() {
               )}
               <BottomPanel model={model} />
             </div>
-            <Splitter dir="v" onStart={() => (dragBase.current = layout)} onDrag={(d) => setLayout({ right: clamp(dragBase.current.right - d, 0, 700) })} onDouble={() => collapse('right')} />
-            {layout.right > 0 ? <RightPanel model={model} /> : <div />}
+            {compact ? (
+              <>
+                <div className={`drawer right ${drawer === 'right' ? 'open' : ''}`}>{drawer === 'right' && <RightPanel model={model} />}</div>
+                {drawer && <div className="drawer-back" onClick={() => setDrawer(null)} />}
+              </>
+            ) : (
+              <>
+                <Splitter dir="v" onStart={() => (dragBase.current = layout)} onDrag={(d) => setLayout({ right: clamp(dragBase.current.right - d, 0, 700) })} onDouble={() => collapse('right')} />
+                {layout.right > 0 ? <RightPanel model={model} /> : <div />}
+              </>
+            )}
           </>
         )}
         {view === 'planos' && (

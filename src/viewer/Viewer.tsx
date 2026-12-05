@@ -387,7 +387,9 @@ function CameraRig({ center, size }: { center: Vec3; size: number }) {
     const name = switched ? 'iso' : preset?.name ?? 'iso';
     // centro en coordenadas three (Y arriba)
     const c = new THREE.Vector3(center[0], center[2], -center[1]);
-    const d = size * 1.6;
+    // pantalla vertical (celular): alejarse para que el mueble entre a lo ancho
+    const aspect = (camera as THREE.PerspectiveCamera).aspect ?? 1;
+    const d = (size * 1.6) / Math.min(1, Math.max(0.3, aspect * 0.8));
     const dirs: Record<string, [number, number, number]> = {
       iso: [0.85, 0.65, 1],
       frente: [0, 0, 1],

@@ -219,3 +219,35 @@ body.resizing-v canvas, body.resizing-h canvas { pointer-events: none; }
 .vp-tools { max-width: calc(100% - 16px); }
 
 .vp-tools .grp-l { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #6f7888; align-self: center; padding: 0 4px 0 2px; }
+
+/* ---------------------------------------------------------------- celular / tablet */
+canvas { touch-action: none; }
+.work.compact { grid-template-columns: minmax(0, 1fr); position: relative; }
+.work.compact .drawer { position: absolute; top: 0; bottom: 0; width: min(92vw, 380px); z-index: 30; display: grid; background: var(--panel); box-shadow: 0 0 30px rgba(0,0,0,.6); transition: transform .18s ease; }
+.work.compact .drawer > .side { height: 100%; -webkit-overflow-scrolling: touch; }
+.work.compact .drawer.left { left: 0; transform: translateX(-105%); }
+.work.compact .drawer.right { right: 0; transform: translateX(105%); }
+.work.compact .drawer.open { transform: none; }
+.drawer-back { position: absolute; inset: 0; z-index: 29; background: rgba(0,0,0,.35); }
+.drawer-btns { position: absolute; z-index: 7; left: 8px; right: 8px; bottom: 8px; display: flex; justify-content: space-between; pointer-events: none; }
+.drawer-btns .btn { pointer-events: auto; padding: 9px 13px; font-size: 13px; background: rgba(31,36,48,.95); box-shadow: 0 3px 12px rgba(0,0,0,.5); }
+@media (max-width: 900px) {
+  :root { font-size: 13.5px; }
+  .brand small, .hide-compact { display: none; }
+  .pname { min-width: 120px; width: 140px; }
+  .topbar { gap: 6px; padding: 0 6px; }
+  .tab { padding: 6px 8px; white-space: nowrap; }
+  .vp-tools { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; right: 8px; max-width: none; }
+  .vp-tools::-webkit-scrollbar { display: none; }
+  .vp-tools .grp { flex: none; }
+  .vp-status { bottom: 52px; }
+  .field { grid-template-columns: 1fr 130px; }
+  input, select, textarea { font-size: 16px; } /* evita el zoom automático de iOS */
+  .btn { min-height: 30px; }
+  .drawings { grid-template-columns: 1fr; }
+  .menu-pop { position: fixed; right: 6px; top: 46px; max-height: calc(100vh - 60px); overflow: auto; }
+}
+@media (pointer: coarse) {
+  .splitter.v::after { inset: 0 -10px; }
+  .splitter.h::after { inset: -10px 0; }
+}

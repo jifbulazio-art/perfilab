@@ -225,9 +225,30 @@ export default function CadControls() {
     };
     let drag: Drag | null = null;
     const up = new THREE.Vector3(0, 1, 0);
+    // táctil: un dedo gira, dos dedos acercan (pellizco) y desplazan
+    const touches = new Map<number, { x: number; y: number }>();
+    let pinch: { dist: number; mx: number; my: number; pivot: THREE.Vector3 } | null = null;
+    const last = { x: 0, y: 0 };
+    const twoFinger = () => {
+      const [a, b] = [...touches.values()];
+      return { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    };
 
     const onDown = (e: PointerEvent) => {
       if (!controls || cadBlock.active) return;
+      last.x = e.clientX;
+      last.y = e.clientY;
+      if (e.pointerType === 'touch') {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touches.size === 2) {
+          const t = twoFinger();
+          pinch = { ...t, pivot: pointUnderMouse(t.mx, t.my).p };
+          if (drag?.active) dragGuard.until = performance.now() + 150;
+          drag = null;
+          return;
+        }
+        if (touches.size > 2) return;
+      }
       if (e.button === 0) drag = { mode: 'orbit', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: 0 };
       else if (e.button === 2 && (e.altKey || e.shiftKey)) {
         e.preventDefault();
@@ -243,6 +264,34 @@ export default function CadControls() {
       camera.quaternion.premultiply(q);
     };
     const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pinch && touches.size === 2 && controls) {
+          const t = twoFinger();
+          // desplazar: el punto agarrado sigue al centro de los dedos
+          camera.updateMatrixWorld();
+          setRay(t.mx, t.my);
+          const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(forward(), pinch.pivot);
+          const q = ray.ray.intersectPlane(plane, new THREE.Vector3());
+          if (q) {
+            const d = pinch.pivot.clone().sub(q);
+            camera.position.add(d);
+            controls.target.add(d);
+          }
+          controls.update();
+          // acercar: misma lógica que la rueda, hacia el centro de los dedos
+          if (t.dist > 0 && pinch.dist > 0) {
+            wheelAcc += -Math.log(t.dist / pinch.dist) / 0.0015;
+            wheelPos = { x: t.mx, y: t.my };
+            if (!raf) raf = requestAnimationFrame(applyWheel);
+          }
+          pinch.dist = t.dist;
+          pinch.mx = t.mx;
+          pinch.my = t.my;
+          dragGuard.until = performance.now() + 250;
+          return;
+        }
+      }
       if (!drag || !controls) return;
       // el clic lo tomó una manija (se registra después que este control): la cámara no se mueve
       if (cadBlock.active) {
@@ -253,7 +302,7 @@ export default function CadControls() {
       if (!drag.active) {
         if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
         drag.active = true;
-        if (drag.mode === 'orbit') {
+        if (drag.mode === 'orbit' && e.pointerType === 'mouse') {
           try {
             const p = el.requestPointerLock?.() as unknown as Promise<void> | undefined;
             p?.catch?.(() => {});
@@ -274,8 +323,12 @@ export default function CadControls() {
         return;
       }
       if (drag.mode === 'orbit') {
-        const mx = e.movementX || 0;
-        const my = e.movementY || 0;
+        // con el mouse bloqueado sólo hay movementX; en táctil/lápiz se calcula
+        const locked = document.pointerLockElement === el;
+        const mx = locked ? e.movementX || 0 : e.clientX - last.x;
+        const my = locked ? e.movementY || 0 : e.clientY - last.y;
+        last.x = e.clientX;
+        last.y = e.clientY;
         const depthBefore = drag.pivot.clone().sub(camera.position).dot(forward());
         rotateAround(drag.pivot, new THREE.Quaternion().setFromAxisAngle(up, -mx * 0.006));
         const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -300,19 +353,32 @@ export default function CadControls() {
       }
       controls.update();
     };
-    const onUp = () => {
+    const onUp = (e?: PointerEvent) => {
+      if (e && e.pointerType === 'touch') {
+        touches.delete(e.pointerId);
+        if (pinch) {
+          if (touches.size < 2) pinch = null;
+          drag = null;
+          return;
+        }
+      } else if (!e) {
+        touches.clear();
+        pinch = null;
+      }
       if (drag?.active) dragGuard.until = performance.now() + 150;
       drag = null;
       if (document.pointerLockElement === el) document.exitPointerLock?.();
     };
     const onContext = (e: Event) => e.preventDefault();
     const onBlur = () => onUp();
+    const onCancel = (e: PointerEvent) => onUp(e);
 
     el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('contextmenu', onContext);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
     window.addEventListener('blur', onBlur);
     return () => {
       if (raf) cancelAnimationFrame(raf);
@@ -322,6 +388,7 @@ export default function CadControls() {
       el.removeEventListener('contextmenu', onContext);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('blur', onBlur);
     };
   }, [camera, gl, scene, controls]);
