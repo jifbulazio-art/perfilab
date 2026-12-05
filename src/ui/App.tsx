@@ -192,7 +192,6 @@ function ViewportTools() {
       <div className="grp">
         <span className="grp-l">Vista</span>
         {[
-          ['inicio', 'Inicio'],
           ['iso', 'Iso'],
           ['frente', 'Frente'],
           ['lateral', 'Lateral'],

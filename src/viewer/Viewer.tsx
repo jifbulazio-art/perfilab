@@ -381,23 +381,21 @@ function CameraRig({ center, size }: { center: Vec3; size: number }) {
   const lastPid = useRef(pid);
   const { camera, controls } = useThree() as unknown as { camera: THREE.Camera; controls: { target: THREE.Vector3; update: () => void } | null };
   useEffect(() => {
-    // al abrir otro diseño (o una tipología base) la cámara vuelve a la vista inicial
+    // al abrir otro diseño (o una tipología base) la cámara vuelve a la vista isométrica
     const switched = lastPid.current !== pid;
     lastPid.current = pid;
-    const name = switched ? 'inicio' : preset?.name ?? 'inicio';
+    const name = switched ? 'iso' : preset?.name ?? 'iso';
     // centro en coordenadas three (Y arriba)
     const c = new THREE.Vector3(center[0], center[2], -center[1]);
     const d = size * 1.6;
     const dirs: Record<string, [number, number, number]> = {
-      // de frente, un poco desde arriba y apenas girado (en perspectiva)
-      inicio: [0.4, 0.5, 1],
       iso: [0.85, 0.65, 1],
       frente: [0, 0, 1],
       lateral: [1, 0, 0],
       superior: [0, 1, 0.0001],
       posterior: [0, 0, -1],
     };
-    const dir = new THREE.Vector3(...(dirs[name] ?? dirs.inicio)).normalize();
+    const dir = new THREE.Vector3(...(dirs[name] ?? dirs.iso)).normalize();
     camera.position.copy(c.clone().add(dir.multiplyScalar(d)));
     camera.up.set(0, 1, 0);
     camera.lookAt(c);
