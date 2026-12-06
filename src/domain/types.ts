@@ -324,6 +324,9 @@ export interface Panel {
  */
 export interface DrawerDef {
   id: string;
+  /** terminación propia del frente y de la caja (cara, enchapado, color, cantos, laca) */
+  frontFinish?: PanelFinish;
+  boxFinish?: PanelFinish;
   name?: string;
   /** hueco disponible (caja libre entre costados, piso, techo y fondo) */
   min: Vec3;

@@ -102,8 +102,8 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   overlappingPanels(panels, gen.warnings);
   // cajones: piezas propias (no las recorta nada), agrupadas por cajón
   const slides: DrawerSlide[] = [];
-  const drawerLook = (id: string): PanelLook => panelLook({ ...project.params, topMaterial: id, topFace: 'fabrica', topEdge: 'visible' } as unknown as RectParams, catalog);
   (project.drawers ?? []).forEach((d, i) => {
+    const drawerLook = (id: string, part: 'frente' | 'caja' | 'fondo'): PanelLook => panelLook({ ...project.params, topMaterial: id, topFace: 'fabrica', topEdge: 'visible', topCoat: 'ninguno', ...((part === 'frente' ? d.frontFinish : part === 'caja' ? d.boxFinish ?? (d.boxMaterialId ? undefined : d.frontFinish) : undefined) ?? {}) } as unknown as RectParams, catalog);
     const r = buildDrawer(d, i, catalog, drawerLook, defMat, drawerWalls(d, raw as unknown as Member[], panels, catalog), extraHw, gen.warnings);
     for (const pn of r.panels) panels.push({ ...pn, id: `T${String(panels.length + 1).padStart(2, '0')}` });
     slides.push(...r.slides);

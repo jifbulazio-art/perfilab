@@ -955,6 +955,21 @@ function DrawerInspector({ id, model }: { id: string; model: Model }) {
   if (!d) return null;
   const o = drawerDefaults(d);
   const up = (patch: Partial<DrawerDef>) => useStore.getState().updateDrawer(d.id, patch);
+  // terminación propia: por defecto como viene de fábrica; la caja sigue al frente si es del mismo material
+  const drawerFinish = (key: 'frontFinish' | 'boxFinish', mat: string, title: string) => {
+    const inherit = key === 'boxFinish' && !d.boxMaterialId ? d.frontFinish : undefined;
+    const fin = d[key];
+    return (
+      <FinishFields
+        base={{ ...project.params, topEnabled: true, topMaterial: mat, topFace: 'fabrica', topEdge: 'visible', topCoat: 'ninguno', ...(inherit ?? {}) }}
+        finish={fin}
+        set={(k, v) => up({ [key]: { ...(useStore.getState().current().drawers?.find((x) => x.id === d.id)?.[key] ?? inherit ?? {}), [k]: v } })}
+        title={<>{title} {fin ? '(propia)' : inherit ? '(igual al frente)' : '(como viene de fábrica)'}</>}
+        onReset={fin ? () => up({ [key]: undefined }) : undefined}
+        resetLabel={key === 'boxFinish' && !d.boxMaterialId ? 'volver a igual al frente' : 'volver a como viene de fábrica'}
+      />
+    );
+  };
   const fa = d.front[0] === 'x' ? 0 : 1;
   const la = 1 - fa;
   const W = d.max[la] - d.min[la];
@@ -1058,6 +1073,7 @@ function DrawerInspector({ id, model }: { id: string; model: Model }) {
       <Field label="Material" wide>
         {matSel(d.frontMaterialId, 'frontMaterialId', 'Igual a la tabla principal')}
       </Field>
+      {drawerFinish('frontFinish', d.frontMaterialId || String(project.params.topMaterial ?? ''), 'Terminación del frente')}
       <div className="small muted" style={{ margin: '8px 0 2px' }}>Caja</div>
       <Field label="Espesor" help="12–15 mm es lo habitual (MDF, multilaminado o melamina). 15 mm aguanta bien tornillos de canto.">
         <NumInput value={o.boxT} onChange={(v) => v && up({ boxT: Math.max(9, v) })} unit="mm" step={1} />
@@ -1065,6 +1081,7 @@ function DrawerInspector({ id, model }: { id: string; model: Model }) {
       <Field label="Material" wide>
         {matSel(d.boxMaterialId, 'boxMaterialId', 'Igual al frente')}
       </Field>
+      {drawerFinish('boxFinish', d.boxMaterialId || d.frontMaterialId || String(project.params.topMaterial ?? ''), 'Terminación de la caja (costados, contrafrente, trasera)')}
       <Field label="Fondo" help="3 mm hasta ~50 cm de ancho; 5,5 mm en cajones grandes o con peso.">
         <NumInput value={o.bottomT ?? (W - 2 * SLIDES[o.slide].clear - 2 * o.boxT > 550 ? 5.5 : 3)} onChange={(v) => v && up({ bottomT: Math.max(2, v) })} unit="mm" step={0.5} />
       </Field>
@@ -1349,16 +1366,30 @@ const FINISH_KEYS = ['topFace', 'topFaceSpecies', 'topColor', 'topEdge', 'topEdg
 /** Terminación propia de una tabla: mismas opciones que las generales; lo que no se toca sigue a la general. */
 function PanelFinishFields({ def, keys }: { def: import('../domain/types').ExtraPanel; keys?: string[] }) {
   const project = useProject();
-  const fields = getTypology(project.typologyId)
-    .schema.flatMap((g) => g.fields)
-    .filter((f) => (FINISH_KEYS as readonly string[]).includes(f.path));
-  if (!fields.length) return null;
   const fin = (def.finish ?? {}) as Record<string, unknown>;
-  const eff: Record<string, unknown> = { ...project.params, topEnabled: true, topMaterial: def.materialId ?? project.params.topMaterial, ...fin };
   const own = FINISH_KEYS.some((k) => k !== 'topColor' && fin[k] !== undefined) || (fin.topColor !== undefined && fin.topColor !== project.params.topColor);
   // con varias tablas elegidas, se cambian todas (la principal sigue las opciones generales)
   const set = (k: string, v: unknown) =>
     keys ? forPanels(keys, (d) => ({ finish: { ...(d.finish ?? {}), [k]: v } }), () => useStore.getState().setParam(k, v)) : useStore.getState().updateExtraPanel(def.id, { finish: { ...(def.finish ?? {}), [k]: v } });
+  return (
+    <FinishFields
+      base={{ ...project.params, topEnabled: true, topMaterial: def.materialId ?? project.params.topMaterial }}
+      finish={def.finish}
+      set={set}
+      title={keys ? 'Terminación (se aplica a todas)' : <>Terminación de esta tabla {own ? '(propia)' : '(igual a la general)'}</>}
+      onReset={own && !keys ? () => useStore.getState().updateExtraPanel(def.id, { finish: undefined }) : undefined}
+    />
+  );
+}
+
+/** Campos de terminación (cara, enchapado, color, cantos, laca) sobre una base; lo que no se toca sigue a la base. */
+function FinishFields({ base, finish, set, title, onReset, resetLabel }: { base: Record<string, unknown>; finish?: object; set: (k: string, v: unknown) => void; title: React.ReactNode; onReset?: () => void; resetLabel?: string }) {
+  const project = useProject();
+  const fields = getTypology(project.typologyId)
+    .schema.flatMap((g) => g.fields)
+    .filter((f) => (FINISH_KEYS as readonly string[]).includes(f.path));
+  if (!fields.length) return null;
+  const eff: Record<string, unknown> = { ...base, ...(finish ?? {}) };
   const preview = (k: string, v: string | null) => {
     const st = useStore.getState();
     if (v === null) return st.setPreview(null);
@@ -1370,10 +1401,10 @@ function PanelFinishFields({ def, keys }: { def: import('../domain/types').Extra
   return (
     <div style={{ borderTop: '1px solid var(--line)', marginTop: 6, paddingTop: 6 }}>
       <div className="small muted" style={{ marginBottom: 4 }}>
-        {keys ? 'Terminación (se aplica a todas)' : <>Terminación de esta tabla {own ? '(propia)' : '(igual a la general)'}</>}
-        {own && (
-          <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), useStore.getState().updateExtraPanel(def.id, { finish: undefined }))}>
-            volver a la general
+        {title}
+        {onReset && (
+          <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), onReset())}>
+            {resetLabel ?? 'volver a la general'}
           </a>
         )}
       </div>

@@ -48,7 +48,7 @@ export interface DrawerResult {
  * Piezas del cajón. `lookFor(materialId)` da el aspecto de cada material; `walls`
  * dice si a cada costado del hueco hay tabla (se atornilla el riel) o perfil.
  */
-export function buildDrawer(d: DrawerDef, index: number, cat: Catalog, lookFor: (id: string) => PanelLook, defMat: string, walls: { lo: 'tabla' | 'perfil' | null; hi: 'tabla' | 'perfil' | null }, hardware: HardwareUse[], warnings: Warning[]): DrawerResult {
+export function buildDrawer(d: DrawerDef, index: number, cat: Catalog, lookFor: (id: string, part: 'frente' | 'caja' | 'fondo') => PanelLook, defMat: string, walls: { lo: 'tabla' | 'perfil' | null; hi: 'tabla' | 'perfil' | null }, hardware: HardwareUse[], warnings: Warning[]): DrawerResult {
   const o = drawerDefaults(d);
   const sl = SLIDES[o.slide];
   const name = d.name ?? `Cajón ${index + 1}`;
@@ -82,7 +82,7 @@ export function buildDrawer(d: DrawerDef, index: number, cat: Catalog, lookFor: 
   };
   const normalOf = (i: number): 'x' | 'y' | undefined => (i === 0 ? 'x' : i === 1 ? 'y' : undefined);
   const push = (part: string, label: string, b: Box, materialId: string, normal: 'x' | 'y' | undefined, works: string[], cut?: [number, number]) => {
-    const look = lookFor(materialId);
+    const look = lookFor(materialId, part === 'frente' ? 'frente' : part === 'fondo' ? 'fondo' : 'caja');
     const size: Vec3 = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
     out.push({
       id: '',
