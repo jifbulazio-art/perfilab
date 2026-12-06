@@ -20,6 +20,7 @@ import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
 import PolyPicker from './PolyPicker';
 import MoveGizmo from './MoveGizmo';
+import PanelHandles from './PanelHandles';
 import MeasureTool, { MeasureLine, fmt as fmtMm } from './MeasureTool';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
@@ -841,6 +842,7 @@ export default function Viewer({ model }: { model: Model }) {
           const sm = asm.members.find((x) => x.key === selection.key);
           return sm ? (useStore.getState().moveMode ? <MoveGizmo key={sm.key} m={sm} model={model} /> : <StretchHandle key={sm.key} m={sm} model={model} />) : null;
         })()}
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'panel' && selection.key.startsWith('tabla-extra-') && <PanelHandles key={selection.key} pkey={selection.key} model={model} />}
         {spot.points.map((pt, i) => (
           <WarnMarker key={i} p={pt.p} color={pt.severity === 'error' ? '#ff3b3b' : pt.severity === 'advertencia' ? '#ffa62b' : '#4aa3ff'} />
         ))}

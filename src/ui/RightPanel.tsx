@@ -860,10 +860,13 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         {def.outline && isRectOutline(def.outline)
           ? 'Tabla rectangular apoyada: medidas y posición propias (no sigue a los perfiles).'
           : def.outline
-          ? `Forma libre de ${def.outline.length} esquinas, apoyada sobre los perfiles. Para cambiar la forma, eliminala y marcala de nuevo (herramienta Tabla → Por puntos).`
+          ? `Forma libre de ${def.outline.length} esquinas, apoyada sobre los perfiles. Las manijas de los bordes la estiran o achican; para cambiar la forma, eliminala y marcala de nuevo (herramienta Tabla → Por puntos).`
           : def.bounds?.length
             ? `Limitada por ${def.bounds.map((k) => model.assembly.members.find((m) => m.key === k)?.id ?? '(eliminado)').join(', ')}. Si esos perfiles cambian, la tabla los sigue. Donde no hay perfil queda abierta hasta el final de los perfiles.`
             : 'Apoya sobre el rectángulo de perfiles horizontales conectados a esa altura. Si cambian los perfiles, la tabla los sigue.'}
+        {def.mount === 'calada' && !def.outline
+          ? ' Calada: la medida la dan los perfiles de las ranuras (para cambiarla, mové esos perfiles o pasala a apoyada).'
+          : ' Arrastrá las manijas naranjas de los 4 bordes para agrandarla o achicarla (se imantan a las caras de los perfiles)' + (def.outline ? '.' : '; al estirarla pasa a tener medidas propias y deja de seguir a los perfiles.')}
       </div>
       {(!def.outline || isRectOutline(def.outline)) && <Field label="Montaje" wide>
         <select
