@@ -250,3 +250,14 @@ html.compact .menu-pop { position: fixed; right: 6px; top: 46px; max-height: cal
   .splitter.v::after { inset: 0 -10px; }
   .splitter.h::after { inset: -10px 0; }
 }
+
+/* desplegable con vista previa */
+.pick-btn { display: flex; align-items: center; gap: 6px; text-align: left; cursor: pointer; padding: 3px 6px; min-height: 24px; }
+.pick-btn .pick-cur { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-btn .pick-arrow { color: var(--muted); font-size: 10px; }
+.pick-list { position: fixed; z-index: 200; overflow-y: auto; background: var(--panel); border: 1px solid var(--line2); border-radius: 6px; padding: 3px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+.pick-opt { padding: 5px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-opt.cur { color: var(--accent); }
+.pick-opt.hi { background: var(--panel2); color: #fff; }
+.pick-opt.dis { color: var(--dim); cursor: not-allowed; }
+html.compact .pick-opt { padding: 9px 10px; }

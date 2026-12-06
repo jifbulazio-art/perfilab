@@ -561,7 +561,7 @@ function clipAgainst(bx: Rng, by: Rng, z0: number, T: number, others: Panel[]) {
 }
 
 /** Tablas agregadas (estantes, bases): apoyadas sobre los perfiles límite o caladas en sus ranuras. */
-export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[], existing: Panel[] = [], defaultEdgeRadius = 2): Panel[] {
+export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[], existing: Panel[] = [], defaultEdgeRadius = 2, lookOf?: (d: ExtraPanel) => PanelLook): Panel[] {
   const out: Panel[] = [];
   /** redondeo de aristas: el de la tabla, o el general (Terminación); vidrio siempre 1 mm */
   const radius = (d: ExtraPanel, T: number, glass: boolean) => (glass ? 1 : Math.max(0, Math.min(d.edgeRadius ?? defaultEdgeRadius, T / 2 - 0.5)));
@@ -569,7 +569,8 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const materialId = d.materialId ?? defaultMaterial;
     const mat = cat.surfaces.find((x) => x.id === materialId);
     let lk = look;
-    if (d.materialId && mat) {
+    if (lookOf) lk = lookOf(d);
+    else if (d.materialId && mat) {
       const c = mat.color ?? look.coreColor;
       const face: PanelLook['face'] = mat.factoryFace === 'fenolico' ? { type: 'fenolico', species: null, color: '#5b3a24' } : mat.factoryFace === 'melamina' ? { type: 'melamina', species: null, color: c } : { type: 'natural', species: mat.species ?? null, color: c };
       lk = { core: mat.core ?? 'mdf', coreSpecies: mat.species ?? null, coreColor: c, plyThickness: mat.plyThickness ?? 1.5, face, edge: { type: 'visible', species: mat.species ?? null, color: c } };

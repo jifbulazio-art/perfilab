@@ -116,6 +116,9 @@ interface State {
   setTablaMode: (m: 'auto' | 'puntos' | 'entre') => void;
   setFreeLength: (n: number) => void;
   addHint: string | null;
+  /** vista previa pasajera (al pasar el mouse por una opción): no se guarda ni entra en el historial */
+  preview: ((p: Project) => Project) | null;
+  setPreview: (f: ((p: Project) => Project) | null) => void;
   setAddHint: (h: string | null) => void;
   setTool: (t: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla' | 'medir') => void;
   restoreMembers: () => void;
@@ -331,6 +334,8 @@ export const useStore = create<State>()(
       setCopyPick: (copyPick) => set({ copyPick }),
       setFreeLength: (freeLength) => set({ freeLength }),
       addHint: null,
+      preview: null,
+      setPreview: (preview) => set({ preview }),
       setAddHint: (addHint) => set({ addHint }),
       setTool: (tool) => set({ tool }),
       restoreMembers: () => get().updateProject({ removed: [] }),

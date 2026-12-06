@@ -9,7 +9,8 @@ import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
 import { contactAt, contactJoints } from './contacts';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx } from './extraMembers';
-import type { Panel, PanelLook } from '../domain/types';
+import type { ExtraPanel, Panel, PanelLook } from '../domain/types';
+import { panelLook, type RectParams } from '../typologies/rectFrame';
 import type { JointSpec } from '../domain/types';
 
 /**
@@ -68,13 +69,15 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   const defMat = String(project.params.topMaterial ?? genMat ?? catalog.surfaces[0]?.id ?? '');
   const extraPanelDefs = project.extraPanels ?? [];
   const edgeR = Number(project.params.topEdgeRadius ?? 2);
+  // aspecto de cada tabla agregada: opciones generales + su material y terminación propios
+  const lookOf = (d: ExtraPanel): PanelLook => panelLook({ ...project.params, topMaterial: d.materialId ?? defMat, ...(d.finish ?? {}) } as unknown as RectParams, catalog);
   const ctx: ExtraCtx = {
     panels: gen.panels,
     endCaps: gen.finishing.endCaps,
     floor,
     lookupPanel: (key, ms) => {
       const d = extraPanelDefs.find((x) => `tabla-extra-${x.id}` === key);
-      return d ? resolveExtraPanels(extraPanelDefs.slice(0, extraPanelDefs.indexOf(d) + 1), ms, catalog, look, defMat, [], gen.panels.length, undefined, gen.panels, edgeR).find((x) => x.key === key) : undefined;
+      return d ? resolveExtraPanels(extraPanelDefs.slice(0, extraPanelDefs.indexOf(d) + 1), ms, catalog, look, defMat, [], gen.panels.length, undefined, gen.panels, edgeR, lookOf).find((x) => x.key === key) : undefined;
     },
   };
   applyExtraMembers(project.extraMembers ?? [], raw, genJoints, catalog, extraSpec, gen.warnings, ctx);
@@ -92,7 +95,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     contactJoints(raw, genJoints, catalog, classify, (m, o) => fixed.has(m.key) || fixed.has(o.key));
   }
   const extraHw: { itemId: string; qty: number; jointId: null; reason: string }[] = [];
-  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels, edgeR);
+  const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels, edgeR, lookOf);
   // cualquier perfil que entre en una tabla la recorta (o la divide si la atraviesa)
   const panels: Panel[] = cutPanelsByMembers([...gen.panels, ...extraPanels], raw, catalog, gen.warnings);
   overlappingPanels(panels, gen.warnings);

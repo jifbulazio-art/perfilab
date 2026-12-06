@@ -2,8 +2,8 @@ import { Fragment } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import { getTypology, TYPOLOGIES } from '../typologies/registry';
-import { getPath, type ParamField, type ParamGroup } from '../typologies/types';
-import { ColorField, Field, NumInput, Section, Switch, ask, toast } from './widgets';
+import { getPath, setPath, type ParamField, type ParamGroup } from '../typologies/types';
+import { ColorField, Field, NumInput, PreviewSelect, Section, Switch, ask, toast } from './widgets';
 import type { Model } from '../engine/model';
 import { confirmLeave } from './leaveGuard';
 
@@ -25,6 +25,17 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
     }
     setParam(f.path, x);
   };
+  /** vista previa de un valor de este campo (sin aplicarlo) */
+  const preview = (x: unknown, extra?: Record<string, unknown>) =>
+    useStore.getState().setPreview(
+      x === null
+        ? null
+        : (p) => {
+            let params = setPath(p.params, f.path, x);
+            for (const [k, val] of Object.entries(extra ?? {})) params = setPath(params, k, val);
+            return { ...p, params };
+          },
+    );
   if (f.pending) {
     return (
       <Field label={<>{f.label}<span className="pending" title={f.pending}>pendiente</span></>} help={f.pending}>
@@ -64,39 +75,40 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
     case 'select':
       return (
         <Field label={f.label} help={f.help} wide>
-          <select className="inp" value={String(v)} onChange={(e) => set(typeof f.options?.[0]?.value === 'number' ? Number(e.target.value) : e.target.value)}>
-            {f.options?.map((o) => (
-              <option key={o.value} value={o.value} disabled={o.disabled}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          <PreviewSelect
+            value={String(v)}
+            options={(f.options ?? []).map((o) => ({ value: String(o.value), label: o.label, disabled: o.disabled }))}
+            onPreview={(x) => preview(x === null ? null : typeof f.options?.[0]?.value === 'number' ? Number(x) : x)}
+            onChange={(x) => set(typeof f.options?.[0]?.value === 'number' ? Number(x) : x)}
+          />
         </Field>
       );
     case 'profile': {
       const legs = catalog.profiles.find((p) => p.id === getPath(params, 'profiles.legs'));
       return (
         <Field label={f.label} wide>
-          <select className="inp" value={String(v)} onChange={(e) => set(e.target.value)}>
-            {catalog.profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.nominal} · {p.name}
-                {legs && f.path !== 'profiles.legs' && p.series !== legs.series ? '  ⚠ otra serie' : ''}
-              </option>
-            ))}
-          </select>
+          <PreviewSelect
+            value={String(v)}
+            options={catalog.profiles.map((p) => ({ value: p.id, label: `${p.nominal} · ${p.name}${legs && f.path !== 'profiles.legs' && p.series !== legs.series ? '  ⚠ otra serie' : ''}` }))}
+            onPreview={preview}
+            onChange={set}
+          />
         </Field>
       );
     }
     case 'surface':
       return (
         <Field label={f.label} wide>
-          <select
-            className="inp"
+          <PreviewSelect
             value={String(v)}
-            onChange={(e) => {
-              set(e.target.value);
-              const s = catalog.surfaces.find((x) => x.id === e.target.value);
+            options={catalog.surfaces.map((s) => ({ value: s.id, label: s.name }))}
+            onPreview={(x) => {
+              const s = x === null ? undefined : catalog.surfaces.find((q) => q.id === x);
+              preview(x, s ? { topColor: s.color } : undefined);
+            }}
+            onChange={(x) => {
+              set(x);
+              const s = catalog.surfaces.find((q) => q.id === x);
               if (s) setParam('topColor', s.color);
               // espesor coherente con el material (p. ej. 25 mm de MDF → 8 mm de vidrio)
               const T = Number(params.topThickness ?? 0);
@@ -107,13 +119,7 @@ function ParamInput({ f, params }: { f: ParamField; params: Record<string, unkno
                 toast(`Espesor ajustado a ${pick} mm (espesores habituales de ${s.name}: ${s.thicknesses.join(', ')} mm)`);
               }
             }}
-          >
-            {catalog.surfaces.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+          />
         </Field>
       );
     case 'color':

@@ -7,8 +7,17 @@ export function useModel(): Model {
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId) ?? s.projects[0]);
   const catalog = useStore((s) => s.catalog);
   const inventory = useStore((s) => s.inventory);
+  const preview = useStore((s) => s.preview);
   const last = useRef<Model | null>(null);
   return useMemo(() => {
+    if (preview) {
+      // vista previa: si falla, se sigue viendo el modelo real
+      try {
+        return buildModel(preview(project), catalog, inventory);
+      } catch {
+        /* sigue abajo */
+      }
+    }
     try {
       const m = buildModel(project, catalog, inventory);
       last.current = m;
@@ -19,7 +28,7 @@ export function useModel(): Model {
       if (!last.current) throw e;
       return { ...last.current, warnings: [{ severity: 'error', code: 'calculo-fallido', message: `El último cambio no se pudo calcular (${(e as Error).message}). Se muestra el estado anterior: deshacé el cambio (Ctrl+Z).`, refs: [] }, ...last.current.warnings] };
     }
-  }, [project, catalog, inventory]);
+  }, [project, catalog, inventory, preview]);
 }
 
 export function useProject() {

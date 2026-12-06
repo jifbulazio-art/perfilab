@@ -1,13 +1,14 @@
 import { Fragment, useState } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
+import { getTypology } from '../typologies/registry';
 import type { Model } from '../engine/model';
 import { markOf } from '../engine/cutlist';
 import { bendingProps } from '../engine/structural';
 import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
 import type { JointSpec, Member, Panel, ProfileModel } from '../domain/types';
-import { ColorField, Field, NumInput, Section, Switch, toast } from './widgets';
+import { ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
@@ -904,19 +905,64 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         <NumInput value={def.overhang} onChange={(v) => update(def.id, { overhang: v ?? 0 })} unit="mm" step={5} />
       </Field>}
       <Field label="Material" wide>
-        <select className="inp" value={def.materialId ?? ''} onChange={(e) => update(def.id, { materialId: e.target.value || null })}>
-          <option value="">Igual a la tabla principal</option>
-          {catalog.surfaces.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
+        <PreviewSelect
+          value={def.materialId ?? ''}
+          options={[{ value: '', label: 'Igual a la tabla principal' }, ...catalog.surfaces.map((m) => ({ value: m.id, label: m.name }))]}
+          onPreview={(x) => useStore.getState().setPreview(x === null ? null : (p) => ({ ...p, extraPanels: (p.extraPanels ?? []).map((e) => (e.id === def.id ? { ...e, materialId: x || null } : e)) }))}
+          onChange={(x) => {
+            // como en las opciones generales: el color de melamina pasa a ser el del material elegido
+            const s = catalog.surfaces.find((q) => q.id === x);
+            update(def.id, { materialId: x || null, ...(s ? { finish: { ...(def.finish ?? {}), topColor: s.color } } : {}) });
+          }}
+        />
       </Field>
+      <PanelFinishFields def={def} />
       <button className="btn sm" style={{ marginTop: 8 }} onClick={() => (remove(pkey.split('~')[0]), useStore.getState().select(null), toast('Tabla eliminada · Ctrl+Z para deshacer'))}>
         Eliminar tabla
       </button>
     </Section>
+  );
+}
+
+const FINISH_KEYS = ['topFace', 'topFaceSpecies', 'topColor', 'topEdge', 'topEdgeSpecies', 'topEdgeColor'] as const;
+
+/** Terminación propia de una tabla: mismas opciones que las generales; lo que no se toca sigue a la general. */
+function PanelFinishFields({ def }: { def: import('../domain/types').ExtraPanel }) {
+  const project = useProject();
+  const fields = getTypology(project.typologyId)
+    .schema.flatMap((g) => g.fields)
+    .filter((f) => (FINISH_KEYS as readonly string[]).includes(f.path));
+  if (!fields.length) return null;
+  const fin = (def.finish ?? {}) as Record<string, unknown>;
+  const eff: Record<string, unknown> = { ...project.params, topEnabled: true, topMaterial: def.materialId ?? project.params.topMaterial, ...fin };
+  const own = FINISH_KEYS.some((k) => k !== 'topColor' && fin[k] !== undefined) || (fin.topColor !== undefined && fin.topColor !== project.params.topColor);
+  const set = (k: string, v: unknown) => useStore.getState().updateExtraPanel(def.id, { finish: { ...(def.finish ?? {}), [k]: v } });
+  const preview = (k: string, v: string | null) =>
+    useStore.getState().setPreview(v === null ? null : (p) => ({ ...p, extraPanels: (p.extraPanels ?? []).map((e) => (e.id === def.id ? { ...e, finish: { ...(e.finish ?? {}), [k]: v } } : e)) }));
+  const visible = fields.filter((f) => !f.visible || f.visible(eff));
+  if (!visible.length) return null;
+  return (
+    <div style={{ borderTop: '1px solid var(--line)', marginTop: 6, paddingTop: 6 }}>
+      <div className="small muted" style={{ marginBottom: 4 }}>
+        Terminación de esta tabla {own ? '(propia)' : '(igual a la general)'}
+        {own && (
+          <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), useStore.getState().updateExtraPanel(def.id, { finish: undefined }))}>
+            volver a la general
+          </a>
+        )}
+      </div>
+      {visible.map((f) =>
+        f.type === 'select' ? (
+          <Field key={f.path} label={f.label} wide>
+            <PreviewSelect value={String(eff[f.path] ?? '')} options={(f.options ?? []).map((o) => ({ value: String(o.value), label: o.label, disabled: o.disabled }))} onPreview={(v) => preview(f.path, v)} onChange={(v) => set(f.path, v)} />
+          </Field>
+        ) : f.type === 'color' ? (
+          <Field key={f.path} label={f.label}>
+            <ColorField value={String(eff[f.path] ?? '')} onChange={(c) => set(f.path, c)} />
+          </Field>
+        ) : null,
+      )}
+    </div>
   );
 }
 

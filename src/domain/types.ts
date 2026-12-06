@@ -544,6 +544,18 @@ export interface ExtraPanel {
    * su canto). Medidas propias en coordenadas del mueble (no sigue a los perfiles).
    */
   plane?: PanelPlane;
+  /** terminación propia (mismas claves que las opciones generales); lo que falta sigue a la general */
+  finish?: PanelFinish;
+}
+
+/** Terminación de una tabla en particular: cara, enchapado, color, cantos. */
+export interface PanelFinish {
+  topFace?: 'fabrica' | 'chapa' | 'melamina';
+  topFaceSpecies?: string;
+  topColor?: string;
+  topEdge?: 'visible' | 'tapacanto-madera' | 'tapacanto-melamina';
+  topEdgeSpecies?: string;
+  topEdgeColor?: string;
 }
 
 /** Tabla ubicada en un plano: u y v son los dos ejes del plano (ver planeAxes). */

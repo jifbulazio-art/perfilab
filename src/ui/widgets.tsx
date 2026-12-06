@@ -316,3 +316,122 @@ export function ColorField({ value, onChange }: { value: string; onChange: (c: s
     </div>
   );
 }
+
+export interface PickOption {
+  value: string;
+  label: ReactNode;
+  disabled?: boolean;
+}
+
+/**
+ * Desplegable con vista previa: al pasar el mouse (o moverse con las flechas)
+ * por una opción, onPreview la muestra sin aplicarla; sólo el clic (o Enter)
+ * la aplica. Al cerrar sin elegir, vuelve todo como estaba.
+ */
+export function PreviewSelect({ value, options, onChange, onPreview, title }: { value: string; options: PickOption[]; onChange: (v: string) => void; onPreview?: (v: string | null) => void; title?: string }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxH: number; up: boolean } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const cur = options.find((o) => o.value === value);
+  const close = () => {
+    setOpen(false);
+    setHi(-1);
+    onPreview?.(null);
+  };
+  const choose = (o: PickOption) => {
+    if (o.disabled) return;
+    onPreview?.(null);
+    setOpen(false);
+    setHi(-1);
+    if (o.value !== value) onChange(o.value);
+  };
+  const show = (i: number) => {
+    setHi(i);
+    const o = options[i];
+    if (o && !o.disabled) onPreview?.(o.value === value ? null : o.value);
+  };
+  const openList = () => {
+    const r = btn.current!.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 8;
+    const above = r.top - 8;
+    const up = below < 220 && above > below;
+    setPos({ left: r.left, top: up ? r.top - 2 : r.bottom + 2, width: Math.max(r.width, 180), maxH: Math.min(360, up ? above : below), up });
+    setHi(options.findIndex((o) => o.value === value));
+    setOpen(true);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (btn.current?.contains(e.target as Node) || list.current?.contains(e.target as Node)) return;
+      close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const d = e.key === 'ArrowDown' ? 1 : -1;
+        let i = hi;
+        for (let k = 0; k < options.length; k++) {
+          i = (i + d + options.length) % options.length;
+          if (!options[i].disabled) break;
+        }
+        show(i);
+        list.current?.children[i]?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (options[hi]) choose(options[hi]);
+      }
+    };
+    const onScroll = (e: Event) => {
+      if (!list.current?.contains(e.target as Node)) close();
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', close);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, hi, options, value]);
+  // si el componente desaparece con la vista previa puesta, se limpia
+  useEffect(() => () => onPreview?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <button ref={btn} type="button" className="inp pick-btn" title={title} onClick={() => (open ? close() : openList())}>
+        <span className="pick-cur">{cur?.label ?? value}</span>
+        <span className="pick-arrow">▾</span>
+      </button>
+      {open && pos && (
+        <div
+          ref={list}
+          className="pick-list"
+          style={{ left: pos.left, width: pos.width, maxHeight: pos.maxH, ...(pos.up ? { bottom: window.innerHeight - pos.top } : { top: pos.top }) }}
+          onMouseLeave={() => {
+            setHi(-1);
+            onPreview?.(null);
+          }}
+        >
+          {options.map((o, i) => (
+            <div
+              key={o.value}
+              className={`pick-opt ${o.value === value ? 'cur' : ''} ${i === hi ? 'hi' : ''} ${o.disabled ? 'dis' : ''}`}
+              onMouseEnter={() => show(i)}
+              onClick={() => choose(o)}
+            >
+              {o.label}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
