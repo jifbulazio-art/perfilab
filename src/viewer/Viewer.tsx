@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Grid, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { Member, Panel, ProfileModel, Vec3 } from '../domain/types';
 import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
@@ -50,16 +51,23 @@ function brushedMap(strength: number): THREE.Texture | null {
 const MARK_COLORS = ['#4f9dff', '#ff9f43', '#2ecc71', '#e056fd', '#f9ca24', '#00cec9', '#ff6b6b', '#a29bfe', '#badc58', '#fd79a8'];
 
 function EnvLight() {
-  const { gl, scene } = useThree();
+  const { gl, scene, get } = useThree();
   useEffect(() => {
     const pm = new THREE.PMREMGenerator(gl);
     const tex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = tex;
+    // los espejos (cámara virtual del reflector) ven el mismo ambiente que ilumina la
+    // escena; la cámara principal mantiene el fondo transparente (degradé CSS)
+    scene.onBeforeRender = (_r, _s, cam) => {
+      scene.background = cam === get().camera ? null : tex;
+    };
     return () => {
+      scene.onBeforeRender = () => {};
+      scene.background = null;
       tex.dispose();
       pm.dispose();
     };
-  }, [gl, scene]);
+  }, [gl, scene, get]);
   return null;
 }
 
@@ -129,12 +137,66 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
         )}
       </mesh>
       {edges && (
-        <lineSegments geometry={edges}>
+      <lineSegments geometry={edges}>
           <lineBasicMaterial color={selected ? '#b35c00' : '#1b1e24'} clippingPlanes={clip} />
         </lineSegments>
       )}
     </group>
   );
+}
+
+/** Cara espejada: reflejo plano real de la escena (sin iluminar, como un espejo de verdad)
+ *  apoyado sobre la cara superior (+Z local) de la tabla. */
+function MirrorFace({ sx, sy, z, radius, outline, tint, onSelect }: { sx: number; sy: number; z: number; radius: number; outline?: [number, number][]; tint: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void }) {
+  const okey = JSON.stringify(outline ?? []);
+  const refl = useMemo(() => {
+    const sh = new THREE.Shape();
+    if (outline && outline.length >= 3) {
+      sh.moveTo(outline[0][0], outline[0][1]);
+      for (const q of outline.slice(1)) sh.lineTo(q[0], q[1]);
+    } else {
+      const r = Math.max(0, Math.min(radius, sx / 2 - 0.1, sy / 2 - 0.1));
+      const x = -sx / 2;
+      const y = -sy / 2;
+      sh.moveTo(x + r, y);
+      sh.lineTo(x + sx - r, y);
+      if (r) sh.quadraticCurveTo(x + sx, y, x + sx, y + r);
+      sh.lineTo(x + sx, y + sy - r);
+      if (r) sh.quadraticCurveTo(x + sx, y + sy, x + sx - r, y + sy);
+      sh.lineTo(x + r, y + sy);
+      if (r) sh.quadraticCurveTo(x, y + sy, x, y + sy - r);
+      sh.lineTo(x, y + r);
+      if (r) sh.quadraticCurveTo(x, y, x + r, y);
+    }
+    const g = new THREE.ShapeGeometry(sh, 6);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rf = new Reflector(g, { color: 0x8c9294, textureWidth: Math.round(1024 * dpr), textureHeight: Math.round(1024 * dpr), clipBias: 0.003 });
+    // la tabla misma queda pegada al plano del espejo: se oculta mientras se calcula el reflejo
+    const orig = rf.onBeforeRender.bind(rf);
+    rf.onBeforeRender = (...args) => {
+      const sibs = (rf.parent?.children ?? []).filter((c) => c !== rf && c.visible);
+      for (const c of sibs) c.visible = false;
+      try {
+        orig(...args);
+      } finally {
+        for (const c of sibs) c.visible = true;
+      }
+    };
+    const m = rf.material as THREE.ShaderMaterial;
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = -2;
+    m.polygonOffsetUnits = -2;
+    return rf;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sx, sy, radius, okey]);
+  useEffect(() => () => {
+    refl.geometry.dispose();
+    refl.dispose();
+  }, [refl]);
+  useEffect(() => {
+    (refl.material as THREE.ShaderMaterial).uniforms.color.value.set(tint ? '#c9a24a' : '#8c9294');
+  }, [refl, tint]);
+  return <primitive object={refl} position={[0, 0, z]} onClick={onSelect} />;
 }
 
 function Board({ min, size: wsize, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches: wnotches, outline: woutline, grain: wgrain, normal }: { grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline']; normal?: 'x' | 'y' }) {
@@ -178,6 +240,9 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
         </mesh>
       ) : (
         <mesh geometry={geo} material={mats!} onClick={onSelect} castShadow={look.core !== 'vidrio' && look.core !== 'acrilico'} receiveShadow renderOrder={look.core === 'vidrio' || look.core === 'acrilico' ? 2 : 0} />
+      )}
+      {!technical && look.core === 'vidrio' && look.coreSpecies === 'espejo' && clip.length === 0 && (
+        <MirrorFace sx={size[0]} sy={size[1]} z={size[2] / 2 + 0.3} radius={radius} outline={outline?.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number])} tint={tint} onSelect={onSelect} />
       )}
       <lineSegments geometry={edges}>
         <lineBasicMaterial color={technical ? '#1b1e24' : look.core === 'vidrio' ? '#5fa595' : look.core === 'acrilico' ? '#9fb8c0' : '#3d3126'} transparent opacity={technical ? 1 : look.core === 'vidrio' || look.core === 'acrilico' ? 0.7 : 0.25} clippingPlanes={clip} />
