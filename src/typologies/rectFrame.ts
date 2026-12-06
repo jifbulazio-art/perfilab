@@ -77,7 +77,8 @@ export interface RectParams {
 }
 
 /** Materiales transparentes (por id): vidrio y acrílico. */
-export const isGlassMaterial = (id: unknown) => /^vidrio|acrilico/.test(String(id ?? ''));
+/** vidrio, espejo o acrílico: sin opciones de madera / melamina / tapacanto */
+export const isGlassMaterial = (id: unknown) => /^vidrio|^espejo|acrilico/.test(String(id ?? ''));
 
 const P4040 = '4040-aluar-cncshop';
 /** muebles livianos (mesa ratona, auxiliar): con 20-20 alcanza */

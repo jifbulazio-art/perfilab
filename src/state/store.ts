@@ -488,7 +488,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 8,
+      version: 9,
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {
@@ -510,8 +510,8 @@ export const useStore = create<State>()(
           const hasC = new Set(st.catalog.components.map((x) => x.id));
           st.catalog = { ...st.catalog, version: 4, surfaces: [...st.catalog.surfaces, ...fresh.surfaces.filter((x) => !hasS.has(x.id))], components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
         }
-        if (version < 8 && st.catalog) {
-          // v7–v8: más tipos de vidrio y espejo (se agregan sin tocar lo editado)
+        if (version < 9 && st.catalog) {
+          // v7–v9: más tipos de vidrio y espejos (se agregan sin tocar lo editado)
           const fresh = createDefaultCatalog();
           const hasS = new Set(st.catalog.surfaces.map((x) => x.id));
           st.catalog = { ...st.catalog, surfaces: [...st.catalog.surfaces, ...fresh.surfaces.filter((x) => !hasS.has(x.id))] };

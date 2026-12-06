@@ -234,14 +234,16 @@ export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickn
       bronce: { face: '#5e4129', op: 0.45, rough: 0.03, edge: '#6b4d32', edgeOp: 0.85 },
       esmerilado: { face: '#eef4f3', op: 0.6, rough: 0.55, edge: '#a9d6cb', edgeOp: 0.85 },
       pintado: { face: '#0e0f10', op: 1, rough: 0.05, edge: '#2f4a43', edgeOp: 1 },
-      espejo: { face: '#e9eeef', op: 1, rough: 0.02, edge: '#6fae9f', edgeOp: 1 },
+      // espejo: la cara reflejante la dibuja el Reflector del visor; esta es la pintura gris del dorso
+      espejo: { face: '#5b5f62', op: 1, rough: 0.7, edge: '#6fae9f', edgeOp: 1 },
+      'espejo-bronce': { face: '#5b5f62', op: 1, rough: 0.7, edge: '#7a8f7f', edgeOp: 1 },
+      'espejo-fume': { face: '#5b5f62', op: 1, rough: 0.7, edge: '#5d7a72', edgeOp: 1 },
       acrilico: { face: '#f4fafc', op: 0.08, rough: 0.04, edge: '#e6f2f6', edgeOp: 0.45 },
     };
     const g = G[glass ? look.coreSpecies ?? 'incoloro' : 'acrilico'] ?? G.incoloro;
     const opaque = g.op >= 1;
     // cara: casi invisible con reflejo (o teñida / esmerilada / pintada); canto con el verde típico del vidrio
-    // espejo: metálico y pulido (refleja el entorno)
-    if (kind === 'face' && glass && look.coreSpecies === 'espejo') return new THREE.MeshStandardMaterial({ color: g.face, metalness: 1, roughness: g.rough, envMapIntensity: 1, side: THREE.DoubleSide });
+    if (kind === 'face' && glass && String(look.coreSpecies).startsWith('espejo')) return new THREE.MeshStandardMaterial({ color: g.face, metalness: 0, roughness: g.rough });
     if (kind === 'face') return new THREE.MeshPhysicalMaterial({ color: g.face, roughness: g.rough, metalness: 0, transparent: !opaque, opacity: g.op, depthWrite: opaque, clearcoat: g.rough < 0.2 ? 1 : 0, clearcoatRoughness: 0.03, side: THREE.DoubleSide, envMapIntensity: opaque ? 0.6 : 1 });
     return new THREE.MeshPhysicalMaterial({ color: g.edge, roughness: 0.1, metalness: 0, transparent: g.edgeOp < 1, opacity: g.edgeOp, depthWrite: g.edgeOp >= 1 });
   }

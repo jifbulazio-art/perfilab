@@ -1,3 +1,4 @@
+import { isGlassMaterial } from '../typologies/rectFrame';
 import { Fragment, useState } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
@@ -859,10 +860,14 @@ export default function RightPanel({ model }: { model: Model }) {
             <dd>{((panelFace(panel)[0] * panelFace(panel)[1]) / 1e6).toFixed(3)} m²</dd>
             <dt>Cota inferior</dt>
             <dd>{Math.round(panel.min[2] * 10) / 10} mm</dd>
-            <dt>Cara</dt>
-            <dd>{panel.look.face.type === 'chapa' ? `chapa ${panel.look.face.species}` : panel.look.face.type}</dd>
-            <dt>Cantos</dt>
-            <dd>{panel.look.edge.type === 'tapacanto-madera' ? `tapacanto ${panel.look.edge.species}` : panel.look.edge.type}</dd>
+            {!clearPanel(panel) && (
+              <>
+                <dt>Cara</dt>
+                <dd>{panel.look.face.type === 'chapa' ? `chapa ${panel.look.face.species}` : panel.look.face.type}</dd>
+                <dt>Cantos</dt>
+                <dd>{panel.look.edge.type === 'tapacanto-madera' ? `tapacanto ${panel.look.edge.species}` : panel.look.edge.type}</dd>
+              </>
+            )}
             {panel.inset && (
               <>
                 <dt>Medida de corte</dt>
@@ -881,7 +886,7 @@ export default function RightPanel({ model }: { model: Model }) {
             )}
           </dl>
           {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>Las esquinas de la lengüeta van recortadas. La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
-          {!panel.normal && <GrainControl panel={panel} />}
+          {!panel.normal && !clearPanel(panel) && <GrainControl panel={panel} />}
           {!panel.key.startsWith('tabla-extra-') && <div className="small muted" style={{ marginTop: 6 }}>Es la tabla del diseño base. Cualquier perfil que la atraviese la recorta (o la divide en partes). Si preferís armar vos las tablas, apagá "Superficie de apoyo" a la izquierda y usá + Tabla.</div>}
         </Section>
       )}
@@ -890,6 +895,9 @@ export default function RightPanel({ model }: { model: Model }) {
     </aside>
   );
 }
+
+/** vidrio / espejo / acrílico: no tienen veta, cara ni tapacanto */
+const clearPanel = (panel: Panel) => panel.look.core === 'vidrio' || panel.look.core === 'acrilico';
 
 /** Dirección de la veta de una tabla (por tabla, no general). */
 function GrainControl({ panel }: { panel: Panel }) {
@@ -975,12 +983,12 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       <Field label="Espesor">
         <NumInput value={def.thickness} onChange={(v) => update(def.id, planeThickness(def, Math.max(3, v ?? 18)))} unit="mm" step={1} />
       </Field>
-      <Field
+      {!isGlassMaterial(def.materialId ?? project.params.topMaterial) && <Field
         label={<>Redondeo de aristas{def.edgeRadius != null && <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), update(def.id, { edgeRadius: undefined }))}>usar el general</a>}</>}
         help="Sólo esta tabla. Sin cambiar, usa el de Terminación (panel izquierdo). 0 = canto vivo."
       >
         <NumInput value={def.edgeRadius ?? Number(project.params.topEdgeRadius ?? 2)} onChange={(v) => update(def.id, { edgeRadius: Math.max(0, v ?? 0) })} unit="mm" step={0.5} min={0} max={10} />
-      </Field>
+      </Field>}
       {(def.mount ?? 'apoyada') === 'apoyada' && !def.outline && !def.plane && <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
         <NumInput value={def.overhang} onChange={(v) => update(def.id, { overhang: v ?? 0 })} unit="mm" step={5} />
       </Field>}

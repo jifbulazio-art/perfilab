@@ -147,7 +147,9 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
 
 /** Cara espejada: reflejo plano real de la escena (sin iluminar, como un espejo de verdad)
  *  apoyado sobre la cara superior (+Z local) de la tabla. */
-function MirrorFace({ sx, sy, z, radius, outline, tint, onSelect }: { sx: number; sy: number; z: number; radius: number; outline?: [number, number][]; tint: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void }) {
+const MIRROR_TINT: Record<string, string> = { espejo: '#8c9294', 'espejo-bronce': '#a88a66', 'espejo-fume': '#454a4d' };
+
+function MirrorFace({ sx, sy, z, radius, outline, tint, kind, onSelect }: { sx: number; sy: number; z: number; radius: number; outline?: [number, number][]; tint: boolean; kind: string; onSelect: (e: ThreeEvent<MouseEvent>) => void }) {
   const okey = JSON.stringify(outline ?? []);
   const refl = useMemo(() => {
     const sh = new THREE.Shape();
@@ -194,8 +196,8 @@ function MirrorFace({ sx, sy, z, radius, outline, tint, onSelect }: { sx: number
     refl.dispose();
   }, [refl]);
   useEffect(() => {
-    (refl.material as THREE.ShaderMaterial).uniforms.color.value.set(tint ? '#c9a24a' : '#8c9294');
-  }, [refl, tint]);
+    (refl.material as THREE.ShaderMaterial).uniforms.color.value.set(tint ? '#c9a24a' : MIRROR_TINT[kind] ?? MIRROR_TINT.espejo);
+  }, [refl, tint, kind]);
   return <primitive object={refl} position={[0, 0, z]} onClick={onSelect} />;
 }
 
@@ -241,8 +243,8 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       ) : (
         <mesh geometry={geo} material={mats!} onClick={onSelect} castShadow={look.core !== 'vidrio' && look.core !== 'acrilico'} receiveShadow renderOrder={look.core === 'vidrio' || look.core === 'acrilico' ? 2 : 0} />
       )}
-      {!technical && look.core === 'vidrio' && look.coreSpecies === 'espejo' && clip.length === 0 && (
-        <MirrorFace sx={size[0]} sy={size[1]} z={size[2] / 2 + 0.3} radius={radius} outline={outline?.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number])} tint={tint} onSelect={onSelect} />
+      {!technical && look.core === 'vidrio' && String(look.coreSpecies).startsWith('espejo') && clip.length === 0 && (
+        <MirrorFace sx={size[0]} sy={size[1]} z={size[2] / 2 + 0.3} radius={radius} outline={outline?.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number])} tint={tint} kind={String(look.coreSpecies)} onSelect={onSelect} />
       )}
       <lineSegments geometry={edges}>
         <lineBasicMaterial color={technical ? '#1b1e24' : look.core === 'vidrio' ? '#5fa595' : look.core === 'acrilico' ? '#9fb8c0' : '#3d3126'} transparent opacity={technical ? 1 : look.core === 'vidrio' || look.core === 'acrilico' ? 0.7 : 0.25} clippingPlanes={clip} />
