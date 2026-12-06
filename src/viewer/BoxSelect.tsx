@@ -98,6 +98,13 @@ export default function BoxSelect({ model }: { model: Model }) {
         }
         if (hit) keys.push(m.key);
       }
+      // tablas: entra si su centro cae dentro del recuadro
+      if (useStore.getState().flags.showTop)
+        for (const pn of model.assembly.panels) {
+          if (hidden.has(pn.key)) continue;
+          const q = scr([pn.min[0] + pn.size[0] / 2, pn.min[1] + pn.size[1] / 2, pn.min[2] + pn.size[2] / 2]);
+          if (q && q[0] >= rect.x0 && q[0] <= rect.x1 && q[1] >= rect.y0 && q[1] <= rect.y1) keys.push(pn.key);
+        }
       const st = useStore.getState();
       if (keys.length) st.addMulti(keys);
       st.setAddHint(keys.length ? `${keys.length} pieza(s) sumadas a la selección · Shift + arrastrar suma más · Esc limpia` : 'El recuadro no tocó ninguna pieza');

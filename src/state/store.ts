@@ -97,8 +97,8 @@ interface State {
   setMoving: (m: State['moving']) => void;
   tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla' | 'medir';
   /** copiar de otra pieza: se espera el clic sobre la pieza origen */
-  copyPick: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' } | null;
-  setCopyPick: (c: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' } | null) => void;
+  copyPick: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' | 'tabla' } | null;
+  setCopyPick: (c: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' | 'tabla' } | null) => void;
   /** largo con el que se crean los perfiles libres (recuerda el último usado) */
   freeLength: number;
   /** herramienta tabla: automática (clic en un perfil) o forma libre por puntos */
@@ -160,6 +160,9 @@ interface State {
 const first = newProjectFromTypology('escritorio', 'Escritorio de referencia 1500×700');
 first.saved = snapshotOf(first);
 
+/** las claves de tablas empiezan con "tabla"; el resto de lo multi-seleccionable son perfiles */
+export const kindOfKey = (k: string): 'member' | 'panel' => (k.startsWith('tabla') ? 'panel' : 'member');
+
 const stamp = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString() });
 
 export const useStore = create<State>()(
@@ -181,17 +184,17 @@ export const useStore = create<State>()(
       multi: [],
       addMulti: (keys) =>
         set((s) => {
-          const base = s.multi.length ? s.multi : s.selection?.kind === 'member' ? [s.selection.key] : [];
+          const base = s.multi.length ? s.multi : s.selection?.kind === 'member' || s.selection?.kind === 'panel' ? [s.selection.key] : [];
           const multi = [...base, ...keys.filter((k) => !base.includes(k))];
           const last = multi[multi.length - 1];
-          return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: 'member', key: last } : null, moveMode: false };
+          return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: kindOfKey(last), key: last } : null, moveMode: false };
         }),
       toggleMulti: (key) =>
         set((s) => {
-          const base = s.multi.length ? s.multi : s.selection?.kind === 'member' ? [s.selection.key] : [];
+          const base = s.multi.length ? s.multi : s.selection?.kind === 'member' || s.selection?.kind === 'panel' ? [s.selection.key] : [];
           const multi = base.includes(key) ? base.filter((k) => k !== key) : [...base, key];
           const last = multi.includes(key) ? key : multi[multi.length - 1];
-          return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: 'member', key: last } : null, moveMode: false };
+          return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: kindOfKey(last), key: last } : null, moveMode: false };
         }),
       flags: { showTop: true, showJoints: false, showScrews: true, showDims: false, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true, xray: false },
       cameraPreset: null,

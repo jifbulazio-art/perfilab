@@ -8,13 +8,15 @@ export function applyCopy(model: Model, srcKey: string) {
   const st = useStore.getState();
   const pick = st.copyPick;
   if (!pick) return;
+  if (pick.what === 'tabla') return;
+  const what = pick.what;
   const targets = (Array.isArray(pick.target) ? pick.target : [pick.target]).filter((k) => k !== srcKey);
   if (!targets.length) return;
-  if (targets.length === 1) return copyOne(model, srcKey, targets[0], pick.what, false);
+  if (targets.length === 1) return copyOne(model, srcKey, targets[0], what, false);
   st.setCopyPick(null);
   const src = model.assembly.members.find((m) => m.key === srcKey);
   let ok = 0;
-  for (const t of targets) if (copyOne(model, srcKey, t, pick.what, true)) ok++;
+  for (const t of targets) if (copyOne(model, srcKey, t, what, true)) ok++;
   st.select(null);
   useStore.setState({ multi: targets, selection: { kind: 'member', key: targets[0] } });
   toast(ok ? `Copiado de ${src?.id} a ${ok} pieza(s)${ok < targets.length ? ` (${targets.length - ok} sin cambios)` : ''}` : 'Nada para copiar.');

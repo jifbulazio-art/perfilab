@@ -308,7 +308,11 @@ function ViewportTools() {
     )}
     {copyPick && (
       <div className="add-hint">
-        {copyPick.what === 'hasta' ? (
+        {copyPick.what === 'tabla' ? (
+          <>
+            <b>Copiar tabla</b>{Array.isArray(copyPick.target) && copyPick.target.length > 1 ? ` a ${copyPick.target.length} tablas` : ''} · hacé clic en la tabla de la que querés copiar espesor, material y terminación
+          </>
+        ) : copyPick.what === 'hasta' ? (
           <>
             <b>Estirar hasta</b> · hacé clic en la pieza contra la que tiene que llegar
           </>
@@ -504,7 +508,7 @@ export default function App() {
         return;
       }
       const multi = useStore.getState().multi;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'member' && multi.length > 1 && multi.includes(sel.key)) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && (sel?.kind === 'member' || sel?.kind === 'panel') && multi.length > 1 && multi.includes(sel.key)) {
         import('./RightPanel').then(({ removeMany }) => removeMany(multi));
         return;
       }

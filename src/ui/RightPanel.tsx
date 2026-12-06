@@ -1,6 +1,7 @@
 import { isGlassMaterial } from '../typologies/rectFrame';
 import { Fragment, useState } from 'react';
-import { useStore } from '../state/store';
+import { kindOfKey, useStore } from '../state/store';
+import { dryRunProject } from '../state/history';
 import { useProject } from '../state/useModel';
 import { getTypology } from '../typologies/registry';
 import type { Model } from '../engine/model';
@@ -223,6 +224,8 @@ function GroupLength({ ms }: { ms: Member[] }) {
 export function removeMany(keys: string[]) {
   const st = useStore.getState();
   // primero los agregados (pueden depender de piezas base)
+  // tablas: por tabla (no por parte); la principal no se borra desde acá
+  keys = [...new Set(keys.map((k) => k.split('~')[0]))].filter((k) => !k.startsWith('tabla') || k.startsWith('tabla-extra-'));
   for (const k of [...keys].sort((a, b) => Number(b.startsWith('extra-')) - Number(a.startsWith('extra-')))) st.removeMember(k);
   st.select(null);
   toast(`${keys.length} piezas eliminadas · Ctrl+Z para deshacer`);
@@ -830,6 +833,117 @@ function Overview({ model }: { model: Model }) {
   );
 }
 
+// ---------------------------------------------------------------- varias tablas
+type XP = import('../domain/types').ExtraPanel;
+const baseKey = (k: string) => k.split('~')[0];
+/** tablas seleccionadas (sin repetir partes de una misma tabla): agregadas por id; la principal como 'main' */
+function panelTargets(keys: string[]) {
+  const pr = useStore.getState().current();
+  const ids = [...new Set(keys.map(baseKey))];
+  const defs = ids.map((k) => (pr.extraPanels ?? []).find((d) => `tabla-extra-${d.id}` === k)).filter((d): d is XP => !!d);
+  return { defs, main: ids.some((k) => !k.startsWith('tabla-extra-')), count: ids.length };
+}
+/** cambia todas las tablas elegidas (las agregadas con `fn`, la principal con `mainFn`) */
+function forPanels(keys: string[], fn: (d: XP) => Partial<XP> | null, mainFn?: () => void) {
+  const { defs, main } = panelTargets(keys);
+  const st = useStore.getState();
+  for (const d of defs) {
+    const p = fn(d);
+    if (p) st.updateExtraPanel(d.id, p);
+  }
+  if (main && mainFn) mainFn();
+}
+const setPanelsThickness = (keys: string[], T: number) => forPanels(keys, (d) => planeThickness(d, T), () => useStore.getState().setParam('topThickness', T));
+function setPanelsMaterial(keys: string[], id: string) {
+  const st = useStore.getState();
+  const s = st.catalog.surfaces.find((q) => q.id === id);
+  forPanels(
+    keys,
+    (d) => ({ materialId: id || null, ...(s ? { finish: { ...(d.finish ?? {}), topColor: s.color } } : {}) }),
+    () => {
+      if (!id) return;
+      st.setParam('topMaterial', id);
+      if (s) st.setParam('topColor', s.color);
+    },
+  );
+}
+
+/** Copia espesor, material, terminación, redondeo y apoyos de la tabla `srcKey` a las tablas pendientes. */
+export function applyPanelCopy(srcKey: string) {
+  const st = useStore.getState();
+  const pick = st.copyPick;
+  st.setCopyPick(null);
+  if (!pick) return;
+  const targets = (Array.isArray(pick.target) ? pick.target : [pick.target]).filter((k) => baseKey(k) !== baseKey(srcKey));
+  if (!targets.length) return toast('Elegí otra tabla (no una de las que se copian).');
+  const pr = st.current();
+  const src = (pr.extraPanels ?? []).find((d) => `tabla-extra-${d.id}` === baseKey(srcKey));
+  const P = pr.params as Record<string, unknown>;
+  const T = src ? src.thickness : Number(P.topThickness ?? 18);
+  const mat = src ? src.materialId ?? null : String(P.topMaterial ?? '');
+  const fin = src?.finish;
+  forPanels(
+    targets,
+    (d) => ({ ...planeThickness(d, T), materialId: src ? mat : null, finish: fin ? structuredClone(fin) : undefined, edgeRadius: src?.edgeRadius, glass: src?.glass ? { ...src.glass } : d.glass }),
+    () => {
+      st.setParam('topThickness', T);
+      if (mat) st.setParam('topMaterial', mat);
+    },
+  );
+  useStore.setState({ multi: targets.length > 1 ? targets : [], selection: { kind: 'panel', key: targets[0] } });
+  toast(`Copiado a ${new Set(targets.map(baseKey)).size} tabla(s): espesor ${T} mm, material y terminación`);
+}
+
+function PanelMultiInspector({ keys, model }: { keys: string[]; model: Model }) {
+  const project = useProject();
+  const catalog = useStore((s) => s.catalog);
+  const { defs, main, count } = panelTargets(keys);
+  const P = project.params as Record<string, unknown>;
+  const thick = [...defs.map((d) => d.thickness), ...(main ? [Number(P.topThickness ?? 18)] : [])];
+  const mats = [...defs.map((d) => d.materialId ?? ''), ...(main ? [String(P.topMaterial ?? '')] : [])];
+  const radii = defs.map((d) => d.edgeRadius ?? Number(P.topEdgeRadius ?? 2));
+  const same = <T,>(a: T[]) => (a.length && a.every((x) => x === a[0]) ? a[0] : undefined);
+  const T0 = same(thick);
+  const M0 = same(mats);
+  const R0 = same(radii);
+  const panels = model.assembly.panels.filter((p) => keys.includes(p.key));
+  const allGlass = mats.every((m) => isGlassMaterial(m || P.topMaterial));
+  return (
+    <Section title={`${count} tablas seleccionadas`}>
+      <div className="small muted" style={{ marginBottom: 6 }}>
+        {[...new Set(panels.map((p) => p.id))].join(', ')} · Lo que cambies acá se aplica a todas. Las medidas de cada una no se tocan.
+      </div>
+      <Field label="Espesor" help={T0 === undefined ? `Distintos (${[...new Set(thick)].join(', ')} mm): al escribir, quedan todas iguales.` : undefined}>
+        <NumInput value={T0 ?? null} onChange={(v) => v != null && setPanelsThickness(keys, Math.max(3, v))} unit="mm" step={1} />
+      </Field>
+      <Field label="Material" wide>
+        <PreviewSelect
+          value={M0 ?? '__mix'}
+          options={[...(M0 === undefined ? [{ value: '__mix', label: 'Distintos materiales', disabled: true }] : []), ...(main ? [] : [{ value: '', label: 'Igual a la tabla principal' }]), ...catalog.surfaces.map((m) => ({ value: m.id, label: m.name }))]}
+          onPreview={(v) => {
+            const st = useStore.getState();
+            if (v === null) return st.setPreview(null);
+            const p = dryRunProject(() => setPanelsMaterial(keys, v));
+            st.setPreview(p ? () => p : null);
+          }}
+          onChange={(v) => setPanelsMaterial(keys, v)}
+        />
+      </Field>
+      {!allGlass && defs.length > 0 && (
+        <Field label="Redondeo de aristas" help={R0 === undefined ? 'Distintos: al escribir, quedan todas iguales.' : undefined}>
+          <NumInput value={R0 ?? null} onChange={(v) => v != null && forPanels(keys, () => ({ edgeRadius: Math.max(0, v) }))} unit="mm" step={0.5} min={0} max={10} />
+        </Field>
+      )}
+      {defs.length > 0 && <PanelFinishFields def={defs[defs.length - 1]} keys={keys} />}
+      <div className="row" style={{ gap: 6, marginTop: 8 }}>
+        <button className="btn sm" title="Después hacé clic en la tabla de la que se copia: espesor, material, terminación, redondeo y apoyos" onClick={() => (useStore.getState().setCopyPick({ target: keys, what: 'tabla' }), toast('Hacé clic en la tabla de la que querés copiar · Esc cancela'))}>
+          Copiar de otra tabla…
+        </button>
+      </div>
+    </Section>
+  );
+}
+
 export default function RightPanel({ model }: { model: Model }) {
   const sel = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
@@ -837,7 +951,12 @@ export default function RightPanel({ model }: { model: Model }) {
   const multiRaw = useStore((s) => s.multi);
   const multiSel = sel && multiRaw.includes(sel.key) ? multiRaw : [];
   const joint = sel?.kind === 'joint' && model.assembly.joints.some((j) => j.key === sel.key);
-  const panel = sel?.kind === 'panel' ? model.assembly.panels.find((p) => p.key === sel.key) : undefined;
+  const mKeys = multiSel.filter((k) => kindOfKey(k) === 'member');
+  const pKeys = multiSel.filter((k) => kindOfKey(k) === 'panel');
+  const mOne = mKeys.length === 1 ? model.assembly.members.find((m) => m.key === mKeys[0]) : undefined;
+  // varias tablas: el inspector de una sola sólo si son partes de la misma
+  const manyPanels = new Set(pKeys.map(baseKey)).size > 1;
+  const panel = sel?.kind === 'panel' && !manyPanels ? model.assembly.panels.find((p) => p.key === sel.key) : undefined;
   return (
     <aside className="side">
       <div className="sec-h" style={{ cursor: 'default', borderBottom: '1px solid var(--line)' }}>
@@ -848,7 +967,14 @@ export default function RightPanel({ model }: { model: Model }) {
           </button>
         )}
       </div>
-      {multiSel.length > 1 ? <MultiInspector keys={multiSel} model={model} /> : member && <MemberInspector m={member} model={model} />}
+      {multiSel.length > 1 ? (
+        <>
+          {mKeys.length > 1 ? <MultiInspector keys={mKeys} model={model} /> : mKeys.length === 1 && mOne && <MemberInspector m={mOne} model={model} />}
+          {pKeys.length > 0 && (new Set(pKeys.map(baseKey)).size > 1 ? <PanelMultiInspector keys={pKeys} model={model} /> : null)}
+        </>
+      ) : (
+        member && <MemberInspector m={member} model={model} />
+      )}
       {sel?.kind === 'accessory' && <AccessoryInspector id={sel.key} model={model} />}
       {joint && <JointInspector jKey={sel!.key} model={model} />}
       {panel && (
@@ -993,6 +1119,9 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         <button className="btn sm" title="Flechas para moverla en X, Y y Z (de a 5 mm, con imán a las caras de los perfiles)" onClick={() => { const st = useStore.getState(); st.setTool('seleccionar'); st.setMoveMode(true); toast('Arrastrá las flechas para mover la tabla · M o Esc para terminar'); }}>
           Mover (M)
         </button>
+        <button className="btn sm" title="Después hacé clic en la tabla de la que se copia: espesor, material, terminación, redondeo y apoyos (no las medidas)" onClick={() => (useStore.getState().setCopyPick({ target: pkey, what: 'tabla' }), toast('Hacé clic en la tabla de la que querés copiar · Esc cancela'))}>
+          Copiar de otra tabla…
+        </button>
       </div>
       {!def.plane && (!def.outline || isRectOutline(def.outline)) && <Field label="Montaje" wide>
         <ActSelect
@@ -1053,7 +1182,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
 const FINISH_KEYS = ['topFace', 'topFaceSpecies', 'topColor', 'topEdge', 'topEdgeSpecies', 'topEdgeColor', 'topCoat'] as const;
 
 /** Terminación propia de una tabla: mismas opciones que las generales; lo que no se toca sigue a la general. */
-function PanelFinishFields({ def }: { def: import('../domain/types').ExtraPanel }) {
+function PanelFinishFields({ def, keys }: { def: import('../domain/types').ExtraPanel; keys?: string[] }) {
   const project = useProject();
   const fields = getTypology(project.typologyId)
     .schema.flatMap((g) => g.fields)
@@ -1062,15 +1191,21 @@ function PanelFinishFields({ def }: { def: import('../domain/types').ExtraPanel 
   const fin = (def.finish ?? {}) as Record<string, unknown>;
   const eff: Record<string, unknown> = { ...project.params, topEnabled: true, topMaterial: def.materialId ?? project.params.topMaterial, ...fin };
   const own = FINISH_KEYS.some((k) => k !== 'topColor' && fin[k] !== undefined) || (fin.topColor !== undefined && fin.topColor !== project.params.topColor);
-  const set = (k: string, v: unknown) => useStore.getState().updateExtraPanel(def.id, { finish: { ...(def.finish ?? {}), [k]: v } });
-  const preview = (k: string, v: string | null) =>
-    useStore.getState().setPreview(v === null ? null : (p) => ({ ...p, extraPanels: (p.extraPanels ?? []).map((e) => (e.id === def.id ? { ...e, finish: { ...(e.finish ?? {}), [k]: v } } : e)) }));
+  // con varias tablas elegidas, se cambian todas (la principal sigue las opciones generales)
+  const set = (k: string, v: unknown) =>
+    keys ? forPanels(keys, (d) => ({ finish: { ...(d.finish ?? {}), [k]: v } }), () => useStore.getState().setParam(k, v)) : useStore.getState().updateExtraPanel(def.id, { finish: { ...(def.finish ?? {}), [k]: v } });
+  const preview = (k: string, v: string | null) => {
+    const st = useStore.getState();
+    if (v === null) return st.setPreview(null);
+    const p = dryRunProject(() => set(k, v));
+    st.setPreview(p ? () => p : null);
+  };
   const visible = fields.filter((f) => !f.visible || f.visible(eff));
   if (!visible.length) return null;
   return (
     <div style={{ borderTop: '1px solid var(--line)', marginTop: 6, paddingTop: 6 }}>
       <div className="small muted" style={{ marginBottom: 4 }}>
-        Terminación de esta tabla {own ? '(propia)' : '(igual a la general)'}
+        {keys ? 'Terminación (se aplica a todas)' : <>Terminación de esta tabla {own ? '(propia)' : '(igual a la general)'}</>}
         {own && (
           <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), useStore.getState().updateExtraPanel(def.id, { finish: undefined }))}>
             volver a la general

@@ -1049,7 +1049,7 @@ export default function Viewer({ model }: { model: Model }) {
                 explode={flags.explode}
                 technical={flags.technical}
                 clip={clipPlanes}
-                selected={selection?.kind === 'panel' && selection.key === pn.key}
+                selected={(selection?.kind === 'panel' && selection.key === pn.key) || multiSel.includes(pn.key)}
                 onSelect={(e) => {
                   // herramienta Tabla / Medir: el clic sigue hasta el perfil que está detrás de la tabla
                   if (tool === 'tabla' || tool === 'medir') return;
@@ -1063,6 +1063,9 @@ export default function Viewer({ model }: { model: Model }) {
                     }
                     return;
                   }
+                  if (useStore.getState().copyPick?.what === 'tabla') return void import('../ui/RightPanel').then(({ applyPanelCopy }) => applyPanelCopy(pn.key));
+                  if (useStore.getState().copyPick?.what === 'tabla') return void import('../ui/RightPanel').then(({ applyPanelCopy }) => applyPanelCopy(pn.key));
+                  if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(pn.key);
                   select({ kind: 'panel', key: pn.key });
                 }}
                 onMove={onPanelMove(pn)}
