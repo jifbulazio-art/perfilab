@@ -6,6 +6,7 @@ import { memberCenter } from '../engine/assembly';
 import { aggregateHardware } from '../engine/bom';
 import type { Cell, P2, Prim, Sheet, View } from './ir';
 import { PAPER } from './ir';
+import { boardSheets, drawerSheets } from './boardSheets';
 
 // ============================================================================
 // Generación de hojas de planos a partir del ensamble (fuente única).
@@ -92,6 +93,25 @@ export function assemblyView(model: Model, cat: Catalog, v: ViewDir, opts: DrawO
   const ex = opts.explode ?? 0;
   const offOf = (c: Vec3): Vec3 => [(c[0] - ctr[0]) * ex * 0.6, (c[1] - ctr[1]) * ex * 0.9, (c[2] - ctr[2]) * ex * 0.6];
   const isAxisView = v.N.filter((x) => Math.abs(x) > 0.999).length === 1;
+  const pc = (pn: Panel): Vec3 => [pn.min[0] + pn.size[0] / 2, pn.min[1] + pn.size[1] / 2, pn.min[2] + pn.size[2] / 2];
+  // explosionada: tablas del mueble suben; las piezas de cajón se separan entre sí y salen hacia adelante
+  const panelOffset = (pn: Panel): Vec3 => {
+    if (!ex) return [0, 0, 0];
+    if (!pn.group) return pn.normal ? offOf(pc(pn)) : [0, 0, ex * 350];
+    const parts = asm.panels.filter((q) => q.group === pn.group);
+    const gmin = [0, 1, 2].map((i) => Math.min(...parts.map((q) => q.min[i])));
+    const gmax = [0, 1, 2].map((i) => Math.max(...parts.map((q) => q.min[i] + q.size[i])));
+    const gc = gmin.map((v, i) => (v + gmax[i]) / 2);
+    const c = pc(pn);
+    const go = offOf(gc as Vec3);
+    const o: Vec3 = [go[0] + (c[0] - gc[0]) * ex * 0.9, go[1] - ex * 500 + (c[1] - gc[1]) * ex * 0.9, go[2] + (c[2] - gc[2]) * ex * 0.9];
+    if (pn.key.endsWith('-frente') && pn.normal) {
+      // el frente se separa del contrafrente, hacia afuera
+      const i = pn.normal === 'x' ? 0 : 1;
+      o[i] += Math.sign(c[i] - gc[i] || -1) * ex * 450;
+    }
+    return o;
+  };
 
   type Item = { depth: number; draw: () => void };
   const items: Item[] = [];
@@ -146,9 +166,9 @@ export function assemblyView(model: Model, cat: Catalog, v: ViewDir, opts: DrawO
 
   if (opts.panels !== false) {
     for (const pn of asm.panels) {
-      const lift = ex * 350;
-      const min: Vec3 = [pn.min[0], pn.min[1], pn.min[2] + lift];
-      const max: Vec3 = [pn.min[0] + pn.size[0], pn.min[1] + pn.size[1], pn.min[2] + pn.size[2] + lift];
+      const o = panelOffset(pn);
+      const min: Vec3 = [pn.min[0] + o[0], pn.min[1] + o[1], pn.min[2] + o[2]];
+      const max: Vec3 = [pn.min[0] + pn.size[0] + o[0], pn.min[1] + pn.size[1] + o[1], pn.min[2] + pn.size[2] + o[2]];
       const c: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
       items.push({
         depth: v.N[2] > 0.999 ? -1e9 : dot(c, v.N),
@@ -176,6 +196,13 @@ export function assemblyView(model: Model, cat: Catalog, v: ViewDir, opts: DrawO
       const c = memberCenter(m);
       const pp = proj(v, [c[0] + o[0], c[1] + o[1], c[2] + o[2]]);
       prims.push({ t: 'leader', p: pp, dx: 8, dy: -8, text: m.id });
+    }
+    if (ex) {
+      for (const pn of asm.panels) {
+        const o = panelOffset(pn);
+        const c = pc(pn);
+        prims.push({ t: 'leader', p: proj(v, [c[0] + o[0], c[1] + o[1], c[2] + o[2]]), dx: -8, dy: -6, text: pn.id });
+      }
     }
   }
   return prims;
@@ -433,6 +460,8 @@ function assemblySheet(model: Model, cat: Catalog, project: Project): Sheet {
     const t = caladas[0].inset!;
     steps.splice(Math.max(1, steps.length - 2), 0, `Calar las tablas (${caladas.map((p) => p.id).join(', ')}): lengüeta perimetral de ${t.tongueThickness.toFixed(1)} × ${t.tongueDepth.toFixed(1)} mm con esquinas recortadas. Insertarlas en las ranuras ANTES de cerrar el último lado del bastidor superior.`);
   } else if (asm.panels.length) steps.push('Apoyar la tabla, centrar voladizos y fijar desde abajo.');
+  const dg = [...new Set(asm.panels.map((p) => p.group).filter(Boolean))];
+  if (dg.length) steps.push(`Armar ${dg.length === 1 ? 'el cajón' : `los ${dg.length} cajones`} (ver hoja «Cajones»): caja con cola y tornillos, fondo en la ranura, rieles al cajón y al mueble, y por último el frente regulado desde adentro.`);
   steps.forEach((s, i) => row(`${i + 1}. ${s}`));
   ty += 3;
   row('HERRAJES', 3, 'title');
@@ -458,6 +487,6 @@ function assemblySheet(model: Model, cat: Catalog, project: Project): Sheet {
 }
 
 export function buildSheets(model: Model, cat: Catalog, project: Project): Sheet[] {
-  if (!model.assembly.members.length) return [];
-  return [generalSheet(model, cat), assemblySheet(model, cat, project), ...pieceSheets(model, cat)];
+  if (!model.assembly.members.length && !model.assembly.panels.length) return [];
+  return [generalSheet(model, cat), assemblySheet(model, cat, project), ...boardSheets(model, cat), ...drawerSheets(model, cat), ...pieceSheets(model, cat)];
 }
