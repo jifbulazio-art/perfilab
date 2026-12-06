@@ -17,7 +17,7 @@ import { borePositions } from '../engine/joints';
 import { buildAssembly } from '../engine/assembly';
 import { changeProfiles } from '../engine/refit';
 import { buildModel } from '../engine/model';
-import { betweenPanelDef, isRectOutline } from '../engine/extraMembers';
+import { betweenPanelDef, extraGlassGap, isRectOutline } from '../engine/extraMembers';
 import { panelFace, panelThickness, sectionExtents } from '../domain/geometry';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
@@ -931,6 +931,43 @@ function GrainControl({ panel }: { panel: Panel }) {
   );
 }
 
+/** Vidrio / espejo / acrílico apoyado: tipo de apoyo de goma y dónde van. */
+function GlassSupportFields({ def, model }: { def: import('../domain/types').ExtraPanel; model: Model }) {
+  const project = useProject();
+  const update = useStore((s) => s.updateExtraPanel);
+  if (!isGlassMaterial(def.materialId ?? project.params.topMaterial)) return null;
+  if (def.mount === 'calada' || (def.plane && def.plane.normal !== 'z')) return null;
+  const g = def.glass ?? {};
+  const kind = g.support ?? 'adhesivo';
+  const set = (patch: Partial<NonNullable<typeof def.glass>>) => update(def.id, { glass: { ...g, ...patch } });
+  const n = (model.assembly.pads ?? []).filter((p) => p.panel === `tabla-extra-${def.id}`).length;
+  return (
+    <div style={{ borderTop: '1px solid var(--line)', marginTop: 6, paddingTop: 6 }}>
+      <div className="small muted" style={{ marginBottom: 4 }}>
+        Apoyos del vidrio: no puede tocar el aluminio. {n ? `${n} apoyos, se ven en el 3D (Mostrar → Herrajes).` : 'No hay perfiles justo debajo para ponerlos.'}
+      </div>
+      <Field label="Apoyo" wide>
+        <select className="inp" value={kind} onChange={(e) => set({ support: e.target.value as 'adhesivo' | 'ranura' | 'acceso' })}>
+          <option value="adhesivo">Almohadilla autoadhesiva transparente (2 mm)</option>
+          <option value="ranura">Tope de goma roscado en la ranura (5 mm)</option>
+          <option value="acceso">Tope de goma en agujero Ø14</option>
+        </select>
+      </Field>
+      {kind === 'acceso' && (
+        <Field label="Altura del tope">
+          <NumInput value={g.gap ?? 3} onChange={(v) => set({ gap: Math.max(1, Math.min(10, v ?? 3)) })} unit="mm" step={0.5} min={1} max={10} />
+        </Field>
+      )}
+      <Field label="Desde las puntas" help="Distancia de cada apoyo al extremo del tramo de perfil que queda bajo la tabla.">
+        <NumInput value={g.inset ?? 50} onChange={(v) => set({ inset: Math.max(10, v ?? 50) })} unit="mm" step={5} min={10} />
+      </Field>
+      <Field label="Apoyos también en el medio" help="En los tramos de más de ~60 cm, uno más en el centro (recomendado en vidrios grandes o de poco espesor).">
+        <Switch on={!!g.mid} onChange={(v) => set({ mid: v })} />
+      </Field>
+    </div>
+  );
+}
+
 function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
   const project = useProject();
   const catalog = useStore((s) => s.catalog);
@@ -1005,6 +1042,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         />
       </Field>
       <PanelFinishFields def={def} />
+      <GlassSupportFields def={def} model={model} />
       <button className="btn sm" style={{ marginTop: 8 }} onClick={() => (remove(pkey.split('~')[0]), useStore.getState().select(null), toast('Tabla eliminada · Ctrl+Z para deshacer'))}>
         Eliminar tabla
       </button>
@@ -1122,6 +1160,9 @@ function RectFields({ def }: { def: import('../domain/types').ExtraPanel }) {
   const set = (a: number, b: number, c: number, d: number) =>
     useStore.getState().updateExtraPanel(def.id, { outline: [[a, c], [b, c], [b, d], [a, d]] });
   const r1 = (v: number) => Math.round(v * 10) / 10;
+  // vidrio: la cara de abajo queda sobre los topes de goma (la altura guardada es la del perfil)
+  const project = useProject();
+  const lift = isGlassMaterial(def.materialId ?? project.params.topMaterial) ? extraGlassGap(def) : 0;
   return (
     <>
       <Field label="Ancho (X)">
@@ -1138,7 +1179,7 @@ function RectFields({ def }: { def: import('../domain/types').ExtraPanel }) {
       </Field>
       {def.z != null && (
         <Field label="Altura (cara de abajo)">
-          <NumInput value={r1(def.z)} unit="mm" step={5} onChange={(v) => v != null && useStore.getState().updateExtraPanel(def.id, { z: v, a: '' })} />
+          <NumInput value={r1(def.z + lift)} unit="mm" step={5} onChange={(v) => v != null && useStore.getState().updateExtraPanel(def.id, { z: v - lift, a: '', ...(lift ? { glass: def.glass ?? {} } : {}) })} />
         </Field>
       )}
     </>

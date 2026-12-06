@@ -4,7 +4,7 @@ import { getTypology } from '../typologies/registry';
 import { ROLE_ORDER } from '../typologies/rectFrame';
 import { checkInterference, resolveJoints } from './joints';
 import { resolveFreeScrews } from './freeScrews';
-import { glassSupports } from './glass';
+import { extraGlassPads, glassSupports } from './glass';
 import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
 import { contactAt, contactJoints } from './contacts';
@@ -163,7 +163,8 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   res.warnings.push(...free.warnings);
   checkInterference(members, res.warnings);
   res.warnings.push(...unfixedContacts(members, joints, res, catalog));
-  const pads = gen.finishing.glass ? glassSupports(gen.finishing.glass, panels, members, res.screws, catalog, res.hardware, res.warnings, res.notes) : [];
+  const pads = gen.finishing.glass && !project.frozen ? glassSupports(gen.finishing.glass, panels, members, res.screws, catalog, res.hardware, res.warnings, res.notes) : [];
+  pads.push(...extraGlassPads(extraPanelDefs, panels, members, catalog, res.hardware, res.notes, pads.length));
 
   // perfiles parados sobre una tabla: extremo roscado + tornillo desde la otra cara
   for (const d of project.extraMembers ?? []) {

@@ -1,4 +1,5 @@
 import type { ExtraPanel, Panel } from '../domain/types';
+import { extraGlassGap } from './extraMembers';
 
 // ============================================================================
 // Tablas agregadas que dependen de los perfiles que las limitan (apoyadas o
@@ -46,7 +47,8 @@ export function ownGeometryPatch(d: ExtraPanel, parts: Panel[]): Partial<ExtraPa
     side: undefined,
     mount: 'apoyada',
     a: '',
-    z: lo[2] - (glass ? 2 : 0),
+    z: lo[2] - (glass ? extraGlassGap(d) : 0),
+    ...(glass ? { glass: d.glass ?? {} } : {}),
     outline: [
       [r1(lo[0]), r1(lo[1])],
       [r1(hi[0]), r1(lo[1])],
@@ -66,6 +68,7 @@ export function movePanelPatch(def: ExtraPanel, k: 0 | 1 | 2, d: number, z0: num
     const w = k === iu ? 'u' : 'v';
     return { plane: { ...P, [w]: [r1(P[w][0] + d), r1(P[w][1] + d)] } };
   }
-  if (k === 2) return { a: '', z: r1(z0 + d) };
+  // (glass: marca que la altura ya es la del usuario, no la de un proyecto viejo)
+  if (k === 2) return { a: '', z: r1(z0 + d), glass: def.glass ?? {} };
   return { outline: (def.outline ?? []).map((q) => (k === 0 ? [r1(q[0] + d), q[1]] : [q[0], r1(q[1] + d)]) as [number, number]) };
 }

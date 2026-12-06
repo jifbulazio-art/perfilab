@@ -1,6 +1,6 @@
 import type { Catalog, ExtraMember, ExtraPanel, FreeScrew, Member, Project } from '../domain/types';
 import { buildAssembly } from './assembly';
-import { isRectOutline } from './extraMembers';
+import { extraGlassGap, isRectOutline } from './extraMembers';
 
 // ============================================================================
 // "Comenzar": el diseño base pasa a ser piezas sueltas. Cada perfil (de la
@@ -110,7 +110,12 @@ export function freezeProject(project: Project, catalog: Catalog): FreezeResult 
       [pn.min[0], pn.min[1] + pn.size[1]],
     ];
     void isRectOutline;
-    panels.push({ id, name, a: '', thickness: pn.size[2], overhang: 0, materialId: matOf(pn.materialId), mount: 'apoyada', outline, z: pn.min[2] });
+    // vidrio apoyado: mismo tipo de apoyo que tenía; z es la cara del perfil (la separación se suma al resolver)
+    const isGlass = pn.look.core === 'vidrio' || pn.look.core === 'acrilico';
+    const pp = project.params as { glassSupport?: 'acceso' | 'ranura' | 'adhesivo'; glassGap?: number; glassMidSupports?: boolean };
+    const glass = isGlass ? { support: pp.glassSupport ?? 'acceso', gap: pp.glassGap ?? 3, mid: !!pp.glassMidSupports } : undefined;
+    const z = isGlass ? pn.min[2] - extraGlassGap({ glass }) : pn.min[2];
+    panels.push({ id, name, a: '', thickness: pn.size[2], overhang: 0, materialId: matOf(pn.materialId), mount: 'apoyada', outline, z, ...(glass ? { glass } : {}) });
   }
 
   // ----------------------------------------------------- datos por pieza

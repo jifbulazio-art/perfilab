@@ -365,6 +365,8 @@ export interface GlassPad {
   /** altura total hasta donde apoya el vidrio */
   top: number;
   d: number;
+  /** tabla agregada a la que pertenece (los de la tapa principal no lo llevan) */
+  panel?: string;
 }
 
 // ---------------------------------------------------------------- Proyecto --
@@ -548,6 +550,19 @@ export interface ExtraPanel {
   plane?: PanelPlane;
   /** terminación propia (mismas claves que las opciones generales); lo que falta sigue a la general */
   finish?: PanelFinish;
+  /** vidrio / espejo / acrílico apoyado: cómo y dónde apoya sobre los perfiles */
+  glass?: ExtraGlassSupport;
+}
+
+export interface ExtraGlassSupport {
+  /** almohadilla autoadhesiva (2 mm, por defecto), tope roscado en la ranura (5 mm) o tope en agujero Ø14 */
+  support?: 'adhesivo' | 'ranura' | 'acceso';
+  /** altura del tope sobre el perfil (sólo 'acceso') */
+  gap?: number;
+  /** distancia de los apoyos a las puntas del tramo de perfil que queda bajo la tabla (mm) */
+  inset?: number;
+  /** apoyos también en el medio de los tramos largos */
+  mid?: boolean;
 }
 
 /** Terminación de una tabla en particular: cara, enchapado, color, cantos. */

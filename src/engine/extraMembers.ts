@@ -561,6 +561,12 @@ function clipAgainst(bx: Rng, by: Rng, z0: number, T: number, others: Panel[]) {
 }
 
 /** Tablas agregadas (estantes, bases): apoyadas sobre los perfiles límite o caladas en sus ranuras. */
+/** separación vidrio–perfil según el apoyo elegido para la tabla */
+export function extraGlassGap(d: Pick<ExtraPanel, 'glass'>): number {
+  const s = d.glass?.support ?? 'adhesivo';
+  return s === 'ranura' ? 5 : s === 'acceso' ? Math.max(1, d.glass?.gap ?? 3) : 2;
+}
+
 export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[], existing: Panel[] = [], defaultEdgeRadius = 2, lookOf?: (d: ExtraPanel) => PanelLook): Panel[] {
   const out: Panel[] = [];
   /** redondeo de aristas: el de la tabla, o el general (Terminación); vidrio siempre 1 mm */
@@ -581,7 +587,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
   const freeShape = (d: ExtraPanel, i: number) => {
     const pts = d.outline!;
     const A = members.find((m) => m.key === d.a);
-    const zTop = A ? rangeOn(A, cat.profiles.find((p) => p.id === A.profileId)!, 'z')[1] : d.z;
+    let zTop = A ? rangeOn(A, cat.profiles.find((p) => p.id === A.profileId)!, 'z')[1] : d.z;
     if (zTop === undefined) {
       warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: no se sabe a qué altura va. No se incluye.`, refs: [] });
       return;
@@ -589,11 +595,27 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const { materialId, mat, lk } = lookFor(d);
     const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
     const T = Math.max(3, d.thickness);
-    const z0 = zTop + (isGlass ? 2 : 0);
+    if (isGlass && !A && !d.glass) {
+      // proyectos viejos: la altura guardada ya incluía la separación del vidrio → bajar a la cara del perfil
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const tops = members
+        .filter((m) => m.axis !== 'z')
+        .filter((m) => {
+          const pr = cat.profiles.find((p) => p.id === m.profileId);
+          if (!pr) return false;
+          const rx = rangeOn(m, pr, 'x');
+          const ry = rangeOn(m, pr, 'y');
+          return rx[1] > Math.min(...xs) && rx[0] < Math.max(...xs) && ry[1] > Math.min(...ys) && ry[0] < Math.max(...ys);
+        })
+        .map((m) => rangeOn(m, cat.profiles.find((p) => p.id === m.profileId)!, 'z')[1])
+        .filter((t) => t < zTop! - 0.01 && t >= zTop! - 12);
+      if (tops.length) zTop = Math.max(...tops);
+    }
+    const z0 = zTop + (isGlass ? extraGlassGap(d) : 0);
     const bx: Rng = [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];
     const by: Rng = [Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1]))];
     const notches = verticalNotches(members, cat, bx, by, z0, T).filter((n) => rectTouchesPolygon(n, pts));
-    if (isGlass && hardware) hardware.push({ itemId: 'almohadilla-vidrio', qty: Math.max(4, pts.length), jointId: null, reason: `Apoyos de la tabla agregada ${i + 1} (vidrio/acrílico)` });
     out.push({
       id: `T${String(firstIndex + out.length + 1).padStart(2, '0')}`,
       key: `tabla-extra-${d.id}`,
@@ -611,10 +633,13 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
   };
   /** Tabla entre dos perfiles (en cualquier plano, también parada): medidas propias. */
   const planePanel = (d: ExtraPanel, i: number) => {
-    const P = d.plane!;
     const T = Math.max(3, d.thickness);
     const { materialId, mat, lk } = lookFor(d);
     const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
+    // vidrio acostado apoyado: queda levantado sobre sus apoyos de goma
+    const P0 = d.plane!;
+    const lift = isGlass && P0.normal === 'z' && d.mount !== 'calada' && !P0.tongues ? extraGlassGap(d) : 0;
+    const P = lift ? { ...P0, n0: P0.n0 + lift } : P0;
     const [iu, iv] = planeAxes(P.normal);
     const ni = axisIndex(P.normal);
     const box = (u: Rng, v: Rng, n: Rng) => {
@@ -639,7 +664,6 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     if (tg.v0) strips.push(box(P.u, [P.v[0] - tg.v0, P.v[0]], tn));
     if (tg.v1) strips.push(box(P.u, [P.v[1], P.v[1] + tg.v1], tn));
     const face: [number, number] = [P.u[1] - P.u[0] + (tg.u0 ?? 0) + (tg.u1 ?? 0), P.v[1] - P.v[0] + (tg.v0 ?? 0) + (tg.v1 ?? 0)];
-    if (isGlass && hardware && d.mount !== 'calada') hardware.push({ itemId: 'almohadilla-vidrio', qty: 4, jointId: null, reason: `Apoyos de la tabla agregada ${i + 1} (vidrio/acrílico)` });
     out.push({
       id: `T${String(firstIndex + out.length + 1).padStart(2, '0')}`,
       key: `tabla-extra-${d.id}`,
@@ -737,10 +761,6 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       });
       return;
     }
-    if (isGlass && hardware) {
-      hardware.push({ itemId: 'almohadilla-vidrio', qty: 4, jointId: null, reason: `Apoyos de la tabla agregada ${i + 1} (vidrio/acrílico)` });
-      warnings.push({ severity: 'info', code: 'vidrio-almohadillas', message: `Tabla agregada ${i + 1}: apoyada sobre 4 almohadillas autoadhesivas (2 mm) para que no toque el aluminio.`, refs: [] });
-    }
     let bx: Rng;
     let by: Rng;
     let z: number;
@@ -756,7 +776,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       by = [r.min[1] - ov, r.max[1] + ov];
       z = r.z;
     }
-    const z0 = z + (isGlass ? 2 : 0);
+    const z0 = z + (isGlass ? extraGlassGap(d) : 0);
     if (reg) clipAgainst(bx, by, z0, T, others);
     if (bx[1] - bx[0] < 20 || by[1] - by[0] < 20) return fail('no queda lugar (otra tabla ocupa ese espacio)');
     const notches = verticalNotches(members, cat, bx, by, z0, T);

@@ -137,7 +137,9 @@ function frozenSchema(schema: ParamGroup[]): ParamGroup[] {
   const out: ParamGroup[] = [];
   const feet = schema.flatMap((g) => g.fields.filter((f) => FROZEN_FIELDS.has(f.path)));
   const aest = schema.find((g) => g.id === 'aesthetic');
-  if (aest) out.push(aest);
+  // los apoyos del vidrio pasan a ser de cada tabla (panel derecho)
+  const PER_PANEL = new Set(['glassSupport', 'glassGap', 'glassMidSupports', 'glassGasket']);
+  if (aest) out.push({ ...aest, fields: aest.fields.filter((f) => !PER_PANEL.has(f.path)) });
   if (feet.length) out.push({ id: 'pies', title: 'Pie de las patas', fields: feet });
   const j = schema.find((g) => g.id === 'joints');
   if (j) out.push({ ...j, title: 'Uniones (por defecto)' });

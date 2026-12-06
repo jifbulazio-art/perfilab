@@ -1,4 +1,4 @@
-import type { Catalog, GlassPad, HardwareUse, Member, Panel, Screw, Warning } from '../domain/types';
+import type { Catalog, ExtraPanel, GlassPad, HardwareUse, Member, Panel, Screw, Warning } from '../domain/types';
 import { axisIndex, sectionExtents } from '../domain/geometry';
 import type { GeneratedStructure } from '../typologies/types';
 
@@ -76,4 +76,79 @@ export function glassSupports(info: GlassInfo, panels: Panel[], members: Member[
   notes.length = 0;
   notes.push(...uniqNotes);
   return pads;
+}
+
+/**
+ * Apoyos de goma de las tablas agregadas de vidrio / espejo / acrílico apoyadas:
+ * sobre cada tramo de perfil horizontal que queda debajo de la tabla, cerca de
+ * las puntas del tramo (y opcionalmente en el medio de los tramos largos).
+ */
+export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Member[], cat: Catalog, hardware: HardwareUse[], notes: string[], start = 0): GlassPad[] {
+  const pads: GlassPad[] = [];
+  for (const d of defs) {
+    if (d.mount === 'calada') continue;
+    const pns = panels.filter((p) => p.key.split('~')[0] === `tabla-extra-${d.id}` && !p.inset && !p.normal && (p.look.core === 'vidrio' || p.look.core === 'acrilico'));
+    if (!pns.length) continue;
+    const kind = d.glass?.support ?? 'adhesivo';
+    const inset = Math.max(10, d.glass?.inset ?? 50);
+    const mine: GlassPad[] = [];
+    // en las esquinas se juntan las puntas de dos perfiles: un solo apoyo
+    const near = (x: number, y: number) => mine.some((p) => Math.hypot(p.base[0] - x, p.base[1] - y) < Math.max(40, inset * 2));
+    for (const pn of pns) {
+      const zb = pn.min[2];
+      const px: [number, number] = [pn.min[0], pn.min[0] + pn.size[0]];
+      const py: [number, number] = [pn.min[1], pn.min[1] + pn.size[1]];
+      const inside = (x: number, y: number) => x > px[0] + 3 && x < px[1] - 3 && y > py[0] + 3 && y < py[1] - 3 && (!pn.outline || pointInPolygon([x, y], pn.outline));
+      for (const m of members) {
+        if (m.axis === 'z') continue;
+        const prof = cat.profiles.find((p) => p.id === m.profileId);
+        if (!prof) continue;
+        const ext = sectionExtents(m, prof);
+        const top = m.start[2] + ext.z / 2;
+        if (top > zb + 0.01 || zb - top > 12) continue;
+        const i = axisIndex(m.axis);
+        const j = i === 0 ? 1 : 0;
+        const across = m.start[j];
+        const pa = i === 0 ? px : py;
+        const pc = j === 0 ? px : py;
+        if (across < pc[0] || across > pc[1]) continue;
+        const a0 = Math.max(m.start[i], pa[0]);
+        const a1 = Math.min(m.start[i] + m.length, pa[1]);
+        const len = a1 - a0;
+        if (len < 20) continue;
+        // perfiles del borde de la tabla: apoyos cerca de las puntas; los de adentro (travesaños) sólo con "en el medio"
+        const edge = Math.min(across - pc[0], pc[1] - across) < 60;
+        const at: number[] = [];
+        if (edge) at.push(...(len > 2 * inset + 30 ? [a0 + inset, a1 - inset] : [(a0 + a1) / 2]));
+        if (d.glass?.mid && (!edge || len > 900)) at.push((a0 + a1) / 2);
+        for (const t of at) {
+          const x = i === 0 ? t : across;
+          const y = i === 0 ? across : t;
+          if (!inside(x, y) || near(x, y)) continue;
+          const id = `tope-x${start + pads.length + mine.length + 1}`;
+          if (kind === 'acceso') mine.push({ id, kind, itemId: 'tope-goma-acceso-14', base: [x, y, top - 3], top: zb, d: 14, panel: `tabla-extra-${d.id}` });
+          else mine.push({ id, kind, itemId: kind === 'ranura' ? 'tope-goma-ranura-m6' : 'almohadilla-vidrio', base: [x, y, top], top: zb, d: kind === 'ranura' ? 15 : 12, panel: `tabla-extra-${d.id}` });
+        }
+      }
+    }
+    const name = d.name ?? pns[0].label.split(' ').slice(0, 3).join(' ');
+    if (!mine.length) {
+      notes.push(`${name}: no se encontraron perfiles justo debajo para poner los apoyos del vidrio.`);
+      continue;
+    }
+    hardware.push({ itemId: mine[0].itemId, qty: mine.length, jointId: null, reason: `Apoyos de goma de ${name}` });
+    if (kind === 'acceso') notes.push(`${name}: perforar Ø14 la pared superior del perfil en cada apoyo para alojar el tope.`);
+    pads.push(...mine);
+  }
+  return pads;
+}
+
+function pointInPolygon(p: [number, number], poly: [number, number][]): boolean {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
 }
