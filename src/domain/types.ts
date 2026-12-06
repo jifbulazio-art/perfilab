@@ -552,6 +552,11 @@ export interface ExtraPanel {
   finish?: PanelFinish;
   /** vidrio / espejo / acrílico apoyado: cómo y dónde apoya sobre los perfiles */
   glass?: ExtraGlassSupport;
+  /**
+   * calada: qué bordes se calan solos al quedar contra un perfil (al estirarla o moverla).
+   * auto = acostada todos, parada sólo los laterales; todos; manual = sólo los que tenía.
+   */
+  tongueEdges?: 'auto' | 'todos' | 'manual';
 }
 
 export interface ExtraGlassSupport {

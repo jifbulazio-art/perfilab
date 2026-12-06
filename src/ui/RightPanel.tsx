@@ -1275,6 +1275,15 @@ function PlaneInfo({ def, model }: { def: import('../domain/types').ExtraPanel; 
           <option value="ap+">Apoyada en la {SIDE_TXT[P.normal][1]}</option>
         </ActSelect>
       </Field>
+      {def.mount === 'calada' && (
+        <Field label="Bordes calados" wide help="Al estirarla o moverla contra un perfil, el borde que queda contra su ranura lleva lengüeta (y ruteado) solo. En tablas paradas alcanza con los laterales: la tabla queda trabada y es menos trabajo.">
+          <ActSelect value={def.tongueEdges ?? 'auto'} onChange={(e) => useStore.getState().updateExtraPanel(def.id, { tongueEdges: e.target.value as 'auto' | 'todos' | 'manual' })}>
+            <option value="auto">{P.normal === 'z' ? 'Todos los que tocan un perfil (recomendado)' : 'Sólo los laterales (recomendado)'}</option>
+            {P.normal !== 'z' && <option value="todos">Todos los que tocan un perfil (también arriba y abajo)</option>}
+            <option value="manual">Sólo los de los perfiles elegidos al crearla</option>
+          </ActSelect>
+        </Field>
+      )}
       <Field label={PLANE_AXES_TXT[P.normal][0]} help={P.tongues ? 'Cuerpo visible; la medida de corte suma las lengüetas.' : undefined}>
         <NumInput value={r1(P.u[1] - P.u[0])} unit="mm" step={10} min={20} onChange={(v) => v && setRange('u', v)} />
       </Field>

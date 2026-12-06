@@ -560,6 +560,51 @@ function clipAgainst(bx: Rng, by: Rng, z0: number, T: number, others: Panel[]) {
   }
 }
 
+
+/**
+ * Calado automático: un borde de una tabla calada que queda contra la cara de un
+ * perfil (al estirarla o moverla), con una ranura a la altura de la lengüeta,
+ * recibe su lengüeta. Acostada: todos los bordes; parada: sólo los laterales
+ * (los de arriba y abajo, si se pidió `tongueEdges: 'todos'`).
+ */
+function autoTongues(d: ExtraPanel, P: PanelPlane, iu: number, iv: number, ni: number, tn: Rng, members: RawMember[], cat: Catalog): NonNullable<PanelPlane['tongues']> {
+  const out: NonNullable<PanelPlane['tongues']> = {};
+  const mode = d.tongueEdges ?? 'auto';
+  if (mode === 'manual') return out;
+  const tc = (tn[0] + tn[1]) / 2;
+  const tw = tn[1] - tn[0];
+  const edges: { k: 'u0' | 'u1' | 'v0' | 'v1'; e: number; a: number; c: number; sgn: 1 | -1; along: Rng }[] = [
+    { k: 'u0', e: iu, a: iv, c: P.u[0], sgn: -1, along: P.v },
+    { k: 'u1', e: iu, a: iv, c: P.u[1], sgn: 1, along: P.v },
+    { k: 'v0', e: iv, a: iu, c: P.v[0], sgn: -1, along: P.u },
+    { k: 'v1', e: iv, a: iu, c: P.v[1], sgn: 1, along: P.u },
+  ];
+  for (const ed of edges) {
+    // parada: arriba / abajo (borde perpendicular a z) sólo si se pidió
+    if (P.normal !== 'z' && ed.e === 2 && mode !== 'todos') continue;
+    for (const m of members) {
+      if (axisIndex(m.axis) !== ed.a) continue;
+      const pr = cat.profiles.find((q) => q.id === m.profileId);
+      if (!pr) continue;
+      const re = rangeOn(m, pr, AXES[ed.e]);
+      const face = ed.sgn < 0 ? re[1] : re[0];
+      const gap = ed.sgn < 0 ? ed.c - face : face - ed.c;
+      if (gap < -0.05 || gap > 1.5) continue;
+      const ra = rangeOn(m, pr, AXES[ed.a]);
+      if (ra[0] > ed.along[0] + 1 || ra[1] < ed.along[1] - 1) continue;
+      // ranura de esa cara a la altura de la lengüeta
+      const w = extOf(m, pr)[AXES[ni]];
+      const cnt = Math.max(1, Math.round(w / pr.module));
+      const ok = Array.from({ length: cnt }, (_, q) => m.start[ni] + (q - (cnt - 1) / 2) * pr.module).some((sc) => Math.abs(sc - tc) <= Math.max(0.1, (pr.slot.opening - tw) / 2 + 0.05));
+      if (!ok || tw > pr.slot.opening + 0.01) continue;
+      const e = Math.max(2, Math.min(8, pr.slot.innerDepth - 1));
+      out[ed.k] = Math.round((gap + e) * 100) / 100;
+      break;
+    }
+  }
+  return out;
+}
+
 /** Tablas agregadas (estantes, bases): apoyadas sobre los perfiles límite o caladas en sus ranuras. */
 /** separación vidrio–perfil según el apoyo elegido para la tabla */
 export function extraGlassGap(d: Pick<ExtraPanel, 'glass'>): number {
@@ -654,10 +699,10 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       return { min, size };
     };
     const body = box(P.u, P.v, [P.n0, P.n0 + T]);
-    const tg = P.tongues ?? {};
     const t = Math.min(T, P.tongueT ?? T);
     const ta = P.tongueAt != null ? Math.max(P.n0, Math.min(P.n0 + T - t, P.tongueAt)) : P.n0 + (T - t) / 2;
     const tn: Rng = [ta, ta + t];
+    const tg = d.mount === 'calada' ? { ...autoTongues(d, P, iu, iv, ni, tn, members, cat), ...(P.tongues ?? {}) } : P.tongues ?? {};
     const strips: { min: Vec3; size: Vec3 }[] = [];
     if (tg.u0) strips.push(box([P.u[0] - tg.u0, P.u[0]], P.v, tn));
     if (tg.u1) strips.push(box([P.u[1], P.u[1] + tg.u1], P.v, tn));
