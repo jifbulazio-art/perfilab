@@ -28,6 +28,7 @@ import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
 import { markOf } from '../engine/cutlist';
 import { locateWarnings } from '../engine/warnLocate';
 import BoxSelect from './BoxSelect';
+import { toast } from '../ui/widgets';
 import PanelMoveGizmo from './PanelMoveGizmo';
 import { groupOthers, stretchPatches } from './group';
 
@@ -96,31 +97,23 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
 }) {
   const baseGeom = useMemo(() => profileGeometry(p, m.length), [p, m.length]);
   const geom = useMemo(() => (ghost ? baseGeom : drilledGeometry(baseGeom, m, p)), [baseGeom, m, p, ghost]);
-  // seleccionado: contorno naranja (sin teñir la pieza, así se ve el color real)
   const edges = useMemo(() => (technical ? new THREE.EdgesGeometry(geom, 25) : null), [geom, technical]);
-  // seleccionado (vista normal): caja naranja alrededor del perfil, sin teñirlo
-  const selBox = useMemo(() => {
-    if (!selected || technical) return null;
-    geom.computeBoundingBox();
-    const b = geom.boundingBox!;
-    const sz = b.getSize(new THREE.Vector3()).addScalar(3);
-    const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z));
-    g.translate(...b.getCenter(new THREE.Vector3()).toArray());
-    return g;
-  }, [geom, selected, technical]);
+  // mientras se prueba una opción con la vista previa no se tiñe (se ve el color real)
+  const previewing = useStore((s) => !!s.preview || s.pickOpen);
+  const tint = selected && !previewing;
   // ExtrudeGeometry: grupo 0 = cortes de los extremos, grupo 1 = caras a lo largo
   const mats = useMemo(() => {
-    const c = color;
+    const c = tint ? '#ffb02e' : color;
     const em = hovered && !selected ? '#2a4a7a' : '#000000';
     const see = ghost || xray;
     const common = { transparent: !!see, opacity: ghost ? 0.55 : xray ? 0.28 : 1, depthWrite: !see, clippingPlanes: clip, side: THREE.DoubleSide, emissive: new THREE.Color(em) };
-    const side = new THREE.MeshStandardMaterial({ ...common, color: c, map, metalness: metal.metalness, roughness: metal.roughness, envMapIntensity: 1.1 });
-    const bare = !!endColor;
+    const side = new THREE.MeshStandardMaterial({ ...common, color: c, map: tint ? null : map, metalness: metal.metalness, roughness: metal.roughness, envMapIntensity: 1.1 });
+    const bare = !!endColor && !tint;
     const cap = bare
       ? new THREE.MeshStandardMaterial({ ...common, color: endColor, metalness: 0.6, roughness: 0.6 })
       : new THREE.MeshStandardMaterial({ ...common, color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.08), metalness: Math.max(0, metal.metalness - 0.25), roughness: Math.min(1, metal.roughness + 0.25) });
     return [cap, side];
-  }, [color, endColor, selected, hovered, ghost, xray, clip, map, metal.metalness, metal.roughness]);
+  }, [color, endColor, selected, tint, hovered, ghost, xray, clip, map, metal.metalness, metal.roughness]);
   const mat = useMemo(() => {
     const off = explodeOffset(memberCenter(m), center, explode);
     const mm = memberMatrix({ ...m, start: [m.start[0] + off[0], m.start[1] + off[1], m.start[2] + off[2]] });
@@ -138,11 +131,6 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
       {edges && (
         <lineSegments geometry={edges}>
           <lineBasicMaterial color={selected ? '#b35c00' : '#1b1e24'} clippingPlanes={clip} />
-        </lineSegments>
-      )}
-      {selBox && (
-        <lineSegments geometry={selBox} renderOrder={4} raycast={() => null}>
-          <lineBasicMaterial color="#ffb02e" clippingPlanes={clip} depthTest={false} transparent opacity={0.95} />
         </lineSegments>
       )}
     </group>
@@ -170,24 +158,18 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
     return { geo: g, edges: new THREE.EdgesGeometry(g, 30) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size, radius, nkey, min, normal]);
-  // seleccionada: caja naranja alrededor (sin teñir la tabla, así se ve su terminación real)
-  const selBox = useMemo(() => {
-    if (!selected) return null;
-    geo.computeBoundingBox();
-    const b = geo.boundingBox!;
-    const sz = b.getSize(new THREE.Vector3()).addScalar(3);
-    const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z));
-    g.translate(...b.getCenter(new THREE.Vector3()).toArray());
-    return g;
-  }, [geo, selected]);
+  const previewing = useStore((s) => !!s.preview || s.pickOpen);
+  const tint = selected && !previewing;
   const mats = useMemo(() => {
     if (technical) return null;
     const m = [panelFaceMaterial(look, 'face', size[2], textured, seed), panelFaceMaterial(look, 'edge', size[2], textured, seed)];
     for (const x of m) {
       x.clippingPlanes = clip;
+      // seleccionada: tinte amarillo (no mientras se previsualiza una terminación)
+      if (tint) x.emissive = new THREE.Color('#5a3a00');
     }
     return m;
-  }, [look, size, textured, seed, technical, selected, clip]);
+  }, [look, size, textured, seed, technical, tint, clip]);
   return (
     <group position={pos} rotation={rot}>
       {technical ? (
@@ -200,11 +182,6 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       <lineSegments geometry={edges}>
         <lineBasicMaterial color={technical ? '#1b1e24' : look.core === 'vidrio' ? '#5fa595' : look.core === 'acrilico' ? '#9fb8c0' : '#3d3126'} transparent opacity={technical ? 1 : look.core === 'vidrio' || look.core === 'acrilico' ? 0.7 : 0.25} clippingPlanes={clip} />
       </lineSegments>
-      {selBox && (
-        <lineSegments geometry={selBox} renderOrder={4} raycast={() => null}>
-          <lineBasicMaterial color="#ffb02e" clippingPlanes={clip} depthTest={false} transparent opacity={0.95} />
-        </lineSegments>
-      )}
     </group>
   );
 }
@@ -496,7 +473,12 @@ function Accessories({ prims, groups, selectedId, onClick }: { prims: AccPrim[];
         .filter((p) => groups.has(p.group))
         .map((p) => (
           <group key={p.id} onDoubleClick={(e) => (e.stopPropagation(), focusPrim(p))}>
-            <HardwareMesh p={p} selected={p.id === selectedId} onClick={p.info || p.kind === 'bracket' ? (e) => (e.stopPropagation(), clickAllowed() && onClick(p)) : undefined} />
+            <HardwareMesh p={p} selected={p.id === selectedId} onClick={p.info || p.kind === 'bracket' ? (e) => {
+              // con otras herramientas (tabla, perfil, tornillo...) el clic sigue hasta el perfil de atrás
+              if (useStore.getState().tool !== 'seleccionar') return;
+              e.stopPropagation();
+              if (clickAllowed()) onClick(p);
+            } : undefined} />
           </group>
         ))}
     </group>
@@ -759,6 +741,7 @@ export default function Viewer({ model }: { model: Model }) {
     setCand({ ...c, fromKey: pn.key } as typeof cand);
   };
   const asm = model.assembly;
+  if (import.meta.env.DEV) (window as unknown as { __model: unknown }).__model = model;
   const warnMark = useStore((s) => s.warnMark);
   const measures = useStore((s) => s.measures);
   const multiRaw = useStore((s) => s.multi);
@@ -886,12 +869,20 @@ export default function Viewer({ model }: { model: Model }) {
                       setEcand(null);
                       return;
                     }
-                    if (ecand && !('error' in ecand) && ecand.fromKey === m.key) {
-                      const id = addPanel(ecand.def);
-                      setEpick(null);
-                      setEcand(null);
-                      select({ kind: 'panel', key: `tabla-extra-${id}` });
+                    // si no hubo vista previa (p. ej. en pantalla táctil) se calcula en el clic
+                    let def: Omit<ExtraPanel, 'id'> | { error: string } | null = ecand && ecand.fromKey === m.key ? ('error' in ecand ? { error: ecand.error } : ecand.def) : null;
+                    if (!def) {
+                      const nW = e.face ? e.face.normal.clone().transformDirection(e.object.matrixWorld) : new THREE.Vector3();
+                      def = entreDef(m.key, [nW.x, -nW.z, nW.y], e.camera);
                     }
+                    if ('error' in def) {
+                      toast(`No se puede poner la tabla entre esos dos perfiles: ${def.error}.`);
+                      return;
+                    }
+                    const id = addPanel(def);
+                    setEpick(null);
+                    setEcand(null);
+                    select({ kind: 'panel', key: `tabla-extra-${id}` });
                     return;
                   }
                   if (tablaMode === 'puntos') return;
@@ -993,6 +984,8 @@ export default function Viewer({ model }: { model: Model }) {
                 clip={clipPlanes}
                 selected={selection?.kind === 'panel' && selection.key === pn.key}
                 onSelect={(e) => {
+                  // herramienta Tabla / Medir: el clic sigue hasta el perfil que está detrás de la tabla
+                  if (tool === 'tabla' || tool === 'medir') return;
                   e.stopPropagation();
                   if (!clickAllowed()) return;
                   if (tool === 'agregar') {
@@ -1003,7 +996,6 @@ export default function Viewer({ model }: { model: Model }) {
                     }
                     return;
                   }
-                  if (tool === 'tabla' || tool === 'medir') return;
                   select({ kind: 'panel', key: pn.key });
                 }}
                 onMove={onPanelMove(pn)}

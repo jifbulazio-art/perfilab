@@ -155,18 +155,18 @@ export function brushedTexture(color: string, strength: number): THREE.CanvasTex
  * env: reflejo del entorno; tint: multiplica el color (la escena aclara mucho;
  * sin esto las maderas muy oscuras se ven grises).
  */
-export const WOOD_PHOTOS: Record<string, { file: string; size: number; env?: number; tint?: string }> = {
+export const WOOD_PHOTOS: Record<string, { file: string; size: number; env?: number; tint?: string; bump?: number }> = {
   roble: { file: 'roble', size: 1830 },
   nogal: { file: 'nogal', size: 1000 },
-  'roble-negro': { file: 'roble-negro', size: 1000, env: 0.3, tint: '#c4c4c4' },
-  'fresno-negro': { file: 'fresno-negro', size: 1000, env: 0.3, tint: '#c4c4c4' },
+  'roble-negro': { file: 'roble-negro', size: 1000, env: 0.3, tint: '#c4c4c4', bump: 5 },
+  'fresno-negro': { file: 'fresno-negro', size: 1000, env: 0.3, tint: '#c4c4c4', bump: 5 },
   fresno: { file: 'fresno', size: 1000 },
   pino: { file: 'pino', size: 740 },
   paraiso: { file: 'paraiso', size: 1000 },
   cerejeira: { file: 'cerejeira', size: 1000 },
   guatambu: { file: 'guatambu', size: 1000 },
   eucalipto: { file: 'eucalipto', size: 1000 },
-  wengue: { file: 'wengue', size: 1000, env: 0.4, tint: '#a8a8a8' },
+  wengue: { file: 'wengue', size: 1000, env: 0.4, tint: '#a8a8a8', bump: 4 },
   multilaminado: { file: 'multilaminado', size: 500 },
 };
 const PLY_EDGE = { file: 'canto-multilaminado', pliesInImage: 40, widthMm: 60 };
@@ -198,11 +198,12 @@ function photo(file: string): THREE.Texture {
 }
 
 /** Veta fotográfica de una especie, en UV de mm. vScale: para cantos con V normalizada al espesor. */
-function woodPhoto(species: string | null | undefined, seed: number, vScaleMm?: number): (THREE.Texture & { env?: number; tint?: string }) | null {
+function woodPhoto(species: string | null | undefined, seed: number, vScaleMm?: number): (THREE.Texture & { env?: number; tint?: string; bump?: number }) | null {
   const p = species ? WOOD_PHOTOS[species] : undefined;
   if (!p) return null;
-  const t = photo(p.file) as THREE.Texture & { env?: number; tint?: string };
+  const t = photo(p.file) as THREE.Texture & { env?: number; tint?: string; bump?: number };
   t.env = p.env;
+  t.bump = p.bump;
   t.tint = p.tint;
   t.repeat.set(1 / p.size, vScaleMm ? vScaleMm / p.size : 1 / p.size);
   t.offset.set((seed * 0.173) % 1, (seed * 0.311) % 1);
@@ -225,18 +226,33 @@ function tiled(tex: THREE.CanvasTexture, tileU: number, tileV: number, seed: num
 export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickness: number, textured: boolean, seed: number): THREE.MeshStandardMaterial {
   if (look.core === 'vidrio' || look.core === 'acrilico') {
     const glass = look.core === 'vidrio';
-    // cara casi invisible con reflejo; canto con el verde típico del vidrio (el acrílico es incoloro)
-    if (kind === 'face') return new THREE.MeshPhysicalMaterial({ color: glass ? '#dff2ee' : '#f4fafc', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false, clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide });
-    return new THREE.MeshPhysicalMaterial({ color: glass ? '#7fc4b2' : '#e6f2f6', roughness: 0.1, metalness: 0, transparent: true, opacity: glass ? 0.8 : 0.45, depthWrite: false });
+    // tipo de vidrio (en la especie de la superficie): incoloro por defecto
+    const G: Record<string, { face: string; op: number; rough: number; edge: string; edgeOp: number }> = {
+      incoloro: { face: '#e4f2ee', op: 0.07, rough: 0.03, edge: '#7fc4b2', edgeOp: 0.8 },
+      extraclaro: { face: '#f4f8f8', op: 0.05, rough: 0.03, edge: '#d2ebe6', edgeOp: 0.55 },
+      fume: { face: '#2f3438', op: 0.5, rough: 0.03, edge: '#3e4549', edgeOp: 0.85 },
+      bronce: { face: '#5e4129', op: 0.45, rough: 0.03, edge: '#6b4d32', edgeOp: 0.85 },
+      esmerilado: { face: '#eef4f3', op: 0.6, rough: 0.55, edge: '#a9d6cb', edgeOp: 0.85 },
+      pintado: { face: '#0e0f10', op: 1, rough: 0.05, edge: '#2f4a43', edgeOp: 1 },
+      acrilico: { face: '#f4fafc', op: 0.08, rough: 0.04, edge: '#e6f2f6', edgeOp: 0.45 },
+    };
+    const g = G[glass ? look.coreSpecies ?? 'incoloro' : 'acrilico'] ?? G.incoloro;
+    const opaque = g.op >= 1;
+    // cara: casi invisible con reflejo (o teñida / esmerilada / pintada); canto con el verde típico del vidrio
+    if (kind === 'face') return new THREE.MeshPhysicalMaterial({ color: g.face, roughness: g.rough, metalness: 0, transparent: !opaque, opacity: g.op, depthWrite: opaque, clearcoat: g.rough < 0.2 ? 1 : 0, clearcoatRoughness: 0.03, side: THREE.DoubleSide, envMapIntensity: opaque ? 0.6 : 1 });
+    return new THREE.MeshPhysicalMaterial({ color: g.edge, roughness: 0.1, metalness: 0, transparent: g.edgeOp < 1, opacity: g.edgeOp, depthWrite: g.edgeOp >= 1 });
   }
   // laca / barniz: menos rugosa y con una capa transparente (más reflejo cuanto más brillante)
   const woodMat = (o: THREE.MeshStandardMaterialParameters, darkWood = false) => {
     const c = look.coat;
     // maderas muy oscuras: menos brillo especular (si no, la luz las agrisa)
     const dark = darkWood ? { specularIntensity: 0.25 } : null;
+    // relieve de la veta: la misma foto como mapa de relieve (los poros, más oscuros, quedan hundidos)
+    if (o.map && (o.map as THREE.Texture & { bump?: number }).bump !== 0 && !o.bumpMap) Object.assign(o, { bumpMap: o.map, bumpScale: (o.map as THREE.Texture & { bump?: number }).bump ?? 1 });
     if (!c && !dark) return new THREE.MeshStandardMaterial(o);
     if (!c) return new THREE.MeshPhysicalMaterial({ ...o, ...dark });
-    const k = c === 'mate' ? { roughness: 0.5, clearcoat: 0.15, clearcoatRoughness: 0.6 } : c === 'satinado' ? { roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.28 } : { roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.04 };
+    // reflejos moderados: la escena tiene un entorno muy luminoso y con más se "lava" el color
+    const k = c === 'mate' ? { roughness: 0.6, clearcoat: 0.08, clearcoatRoughness: 0.7 } : c === 'satinado' ? { roughness: 0.55, clearcoat: 0.18, clearcoatRoughness: 0.45 } : { roughness: 0.4, clearcoat: 0.55, clearcoatRoughness: 0.12 };
     return new THREE.MeshPhysicalMaterial({ ...o, ...k, ...(dark ?? {}) });
   };
   if (!textured) {

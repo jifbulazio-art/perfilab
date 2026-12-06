@@ -36,6 +36,8 @@ function segHitsRect(a: [number, number], b: [number, number], r: { x0: number; 
  */
 export default function BoxSelect({ model }: { model: Model }) {
   const { camera, gl } = useThree();
+  // para pruebas automáticas (sólo en desarrollo)
+  if (import.meta.env.DEV) (window as unknown as { __cam: unknown }).__cam = { camera, el: gl.domElement };
   useEffect(() => {
     const el = gl.domElement;
     const host = el.parentElement ?? el;

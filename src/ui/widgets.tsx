@@ -409,6 +409,11 @@ export function PreviewSelect({ value, options, onChange, onPreview, title }: { 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, hi, options, value, pos]);
+  useEffect(() => {
+    if (!onPreview) return;
+    useAppStore.getState().setPickOpen(open);
+    return () => useAppStore.getState().setPickOpen(false);
+  }, [open, onPreview ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
   // si el componente desaparece con la vista previa puesta, se limpia
   useEffect(() => () => onPreview?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (

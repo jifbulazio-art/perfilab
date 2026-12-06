@@ -914,8 +914,14 @@ export function betweenPanelDef(aKey: string, bKey: string, mount: 'apoyada' | '
   const jj = Math.abs(diff[0]) >= Math.abs(diff[1]) ? 0 : 1;
   const j = others[jj];
   const n = others[1 - jj];
-  if (Math.abs(diff[1 - jj]) > 1) return { error: 'no están uno frente al otro (tienen que quedar alineados en el mismo plano)' };
   const r = (m: RawMember, p: ProfileModel, x: number) => rangeOn(m, p, AXES[x]);
+  // enfrentados: las secciones se tienen que superponer de costado (no hace falta que estén centrados igual:
+  // p. ej. un perfil 2020 y uno 4040 a ras de la cara de afuera)
+  {
+    const nn = others[1 - jj];
+    const ov = Math.min(r(A, pA, nn)[1], r(B, pB, nn)[1]) - Math.max(r(A, pA, nn)[0], r(B, pB, nn)[0]);
+    if (ov < 5) return { error: 'no están uno frente al otro (tienen que quedar enfrentados, en el mismo plano)' };
+  }
   const kr: Rng = [Math.max(r(A, pA, k)[0], r(B, pB, k)[0]), Math.min(r(A, pA, k)[1], r(B, pB, k)[1])];
   if (kr[1] - kr[0] < 20) return { error: 'a lo largo no se superponen: no hay dónde poner la tabla' };
   const [lo, plo, hi, phi] = A.start[j] < B.start[j] ? [A, pA, B, pB] : [B, pB, A, pA];

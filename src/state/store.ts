@@ -123,6 +123,9 @@ interface State {
   /** vista previa pasajera (al pasar el mouse por una opción): no se guarda ni entra en el historial */
   preview: ((p: Project) => Project) | null;
   setPreview: (f: ((p: Project) => Project) | null) => void;
+  /** hay una lista de opciones con vista previa abierta (no se tiñe lo seleccionado) */
+  pickOpen: boolean;
+  setPickOpen: (on: boolean) => void;
   setAddHint: (h: string | null) => void;
   setTool: (t: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla' | 'medir') => void;
   restoreMembers: () => void;
@@ -349,6 +352,8 @@ export const useStore = create<State>()(
       addHint: null,
       preview: null,
       setPreview: (preview) => set({ preview }),
+      pickOpen: false,
+      setPickOpen: (pickOpen) => set({ pickOpen }),
       setAddHint: (addHint) => set({ addHint }),
       setTool: (tool) => set({ tool }),
       restoreMembers: () => get().updateProject({ removed: [] }),
@@ -483,7 +488,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 6,
+      version: 7,
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {
@@ -504,6 +509,12 @@ export const useStore = create<State>()(
           const hasS = new Set(st.catalog.surfaces.map((x) => x.id));
           const hasC = new Set(st.catalog.components.map((x) => x.id));
           st.catalog = { ...st.catalog, version: 4, surfaces: [...st.catalog.surfaces, ...fresh.surfaces.filter((x) => !hasS.has(x.id))], components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
+        }
+        if (version < 7 && st.catalog) {
+          // v7: más tipos de vidrio (se agregan sin tocar lo editado)
+          const fresh = createDefaultCatalog();
+          const hasS = new Set(st.catalog.surfaces.map((x) => x.id));
+          st.catalog = { ...st.catalog, surfaces: [...st.catalog.surfaces, ...fresh.surfaces.filter((x) => !hasS.has(x.id))] };
         }
         if (version < 4 && st.templates) {
           // v4: diseños con el mismo nombre se sobrescriben → quedarse con el más nuevo de cada nombre

@@ -589,7 +589,7 @@ export function panelLook(p: RectParams, catalog: Catalog): PanelLook {
   const core = mat?.core ?? 'mdf';
   if (core === 'vidrio' || core === 'acrilico') {
     const c = mat?.color ?? '#dff2ee';
-    return { core, coreSpecies: null, coreColor: c, plyThickness: 1.5, face: { type: 'natural', species: null, color: c }, edge: { type: 'visible', species: null, color: c } };
+    return { core, coreSpecies: mat?.species ?? null, coreColor: c, plyThickness: 1.5, face: { type: 'natural', species: null, color: c }, edge: { type: 'visible', species: null, color: c } };
   }
   const coreSpecies = mat?.species ?? null;
   const coreColor = mat?.color ?? '#c9b79c';
