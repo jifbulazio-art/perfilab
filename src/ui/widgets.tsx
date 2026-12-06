@@ -334,6 +334,8 @@ export function PreviewSelect({ value, options, onChange, onPreview, title }: { 
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxH: number; up: boolean } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  // valor real al abrir la lista (mientras se previsualiza, `value` puede venir del modelo de vista previa)
+  const openVal = useRef(value);
   const cur = options.find((o) => o.value === value);
   const close = () => {
     setOpen(false);
@@ -345,12 +347,12 @@ export function PreviewSelect({ value, options, onChange, onPreview, title }: { 
     onPreview?.(null);
     setOpen(false);
     setHi(-1);
-    if (o.value !== value) onChange(o.value);
+    if (o.value !== openVal.current) onChange(o.value);
   };
   const show = (i: number) => {
     setHi(i);
     const o = options[i];
-    if (o && !o.disabled) onPreview?.(o.value === value ? null : o.value);
+    if (o && !o.disabled) onPreview?.(o.value === openVal.current ? null : o.value);
   };
   const openList = () => {
     const r = btn.current!.getBoundingClientRect();
@@ -358,6 +360,7 @@ export function PreviewSelect({ value, options, onChange, onPreview, title }: { 
     const above = r.top - 8;
     const up = below < 220 && above > below;
     setPos({ left: r.left, top: up ? r.top - 2 : r.bottom + 2, width: Math.max(r.width, 180), maxH: Math.min(360, up ? above : below), up });
+    openVal.current = value;
     setHi(options.findIndex((o) => o.value === value));
     setOpen(true);
   };
@@ -388,7 +391,11 @@ export function PreviewSelect({ value, options, onChange, onPreview, title }: { 
       }
     };
     const onScroll = (e: Event) => {
-      if (!list.current?.contains(e.target as Node)) close();
+      // sólo si el botón se movió de lugar (la lista quedaría desfasada); la vista
+      // previa puede provocar desplazamientos en otros paneles que no importan
+      if (list.current?.contains(e.target as Node) || !btn.current || !pos) return;
+      const r = btn.current.getBoundingClientRect();
+      if (Math.abs((pos.up ? r.top - 2 : r.bottom + 2) - pos.top) > 3 || Math.abs(r.left - pos.left) > 3) close();
     };
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('keydown', onKey, true);
@@ -401,7 +408,7 @@ export function PreviewSelect({ value, options, onChange, onPreview, title }: { 
       window.removeEventListener('resize', close);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, hi, options, value]);
+  }, [open, hi, options, value, pos]);
   // si el componente desaparece con la vista previa puesta, se limpia
   useEffect(() => () => onPreview?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (

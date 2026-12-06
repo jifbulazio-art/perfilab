@@ -56,6 +56,8 @@ interface State {
   /** selección múltiple de piezas (Ctrl/Shift+clic); la `selection` es la última tocada */
   multi: string[];
   toggleMulti: (key: string) => void;
+  /** suma varias piezas a la selección (recuadro) */
+  addMulti: (keys: string[]) => void;
   flags: ViewFlags;
   cameraPreset: { name: string; n: number } | null;
   /** enfocar la cámara en un punto (coordenadas del mueble) */
@@ -82,6 +84,8 @@ interface State {
   /** "Comenzar": el diseño base pasa a piezas sueltas */
   freeze: () => void;
   updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
+  /** varios cambios de una vez (un solo paso de deshacer) */
+  updateExtraMembers: (patches: Record<string, Partial<ExtraMember>>) => void;
   addExtraPanel: (def: Omit<ExtraPanel, 'id'>) => string;
   updateExtraPanel: (id: string, patch: Partial<ExtraPanel>) => void;
   setMemberColor: (key: string, color: string | null) => void;
@@ -172,6 +176,13 @@ export const useStore = create<State>()(
       bottomOpen: true,
       selection: null,
       multi: [],
+      addMulti: (keys) =>
+        set((s) => {
+          const base = s.multi.length ? s.multi : s.selection?.kind === 'member' ? [s.selection.key] : [];
+          const multi = [...base, ...keys.filter((k) => !base.includes(k))];
+          const last = multi[multi.length - 1];
+          return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: 'member', key: last } : null, moveMode: false };
+        }),
       toggleMulti: (key) =>
         set((s) => {
           const base = s.multi.length ? s.multi : s.selection?.kind === 'member' ? [s.selection.key] : [];
@@ -295,6 +306,8 @@ export const useStore = create<State>()(
         get().updateProject(patch);
         get().setFlags({ hidden: fl.hidden.map((k) => keyMap.get(k) ?? k) });
       },
+      updateExtraMembers: (patches) =>
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (patches[e.id] ? { ...e, ...patches[e.id] } : e)) }) : p)) })),
       updateExtraMember: (id, patch) =>
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
       setMemberColor: (key, color) =>

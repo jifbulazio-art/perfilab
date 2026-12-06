@@ -27,6 +27,8 @@ import { toggleBracketSide } from '../ui/bracketActions';
 import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
 import { markOf } from '../engine/cutlist';
 import { locateWarnings } from '../engine/warnLocate';
+import BoxSelect from './BoxSelect';
+import { groupOthers, stretchPatches } from './group';
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
   natural: { color: '#c9cdd2', metalness: 0.82, roughness: 0.38, brushed: 1 },
@@ -210,7 +212,9 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
       const g = geom(sign, length);
       if (def.kind === 'fijo') {
         const keepFloor = def.to === '@piso' && sign > 0;
-        st.updateExtraMember(def.id, { ...g, to: to === '@piso' ? '@piso' : keepFloor ? '@piso' : undefined, ...(to === '@piso' ? { role: 'pata' as const } : {}) });
+        // selección múltiple: las demás piezas paralelas se estiran lo mismo del mismo lado
+        const others = stretchPatches(groupOthers(project, model, m.key), m.axis, sign, length - m.length);
+        st.updateExtraMembers({ ...others, [def.id]: { ...g, to: to === '@piso' ? '@piso' : keepFloor ? '@piso' : undefined, ...(to === '@piso' ? { role: 'pata' as const } : {}) } });
       } else {
         st.updateExtraMember(def.id, { ...memberToFixed({ ...m, start: g.start, length: g.length }, def.id), ...(to === '@piso' ? { to: '@piso', role: 'pata' as const } : {}) });
       }
@@ -799,6 +803,7 @@ export default function Viewer({ model }: { model: Model }) {
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
       <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} enablePan={false} />
       <CadControls />
+      {tool === 'seleccionar' && <BoxSelect model={model} />}
       <CameraRig center={center} size={size} />
       <ClipSetup on={flags.clip} />
       {!flags.technical && <EnvLight />}

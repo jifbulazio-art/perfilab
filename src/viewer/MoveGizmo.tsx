@@ -6,6 +6,7 @@ import { otherAxis, sectionExtents } from '../domain/geometry';
 import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { cadBlock, dragGuard } from './CadControls';
+import { groupOthers, movePatches } from './group';
 
 // ============================================================================
 // Mover un perfil agregado (tecla M): flechas sobre los dos ejes en los que se
@@ -113,6 +114,8 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     const start = field === 'abs' ? m.start[kk] : def[field];
     const w0 = c[kk]; // coordenada del centro del perfil al empezar
     const tg = targets(axis, field);
+    // selección múltiple: las demás piezas sueltas se corren lo mismo
+    const group = field === 'abs' ? groupOthers(project, model, m.key) : [];
     // tolerancia del imán: ~12 px en pantalla, expresada en mm
     const dist = camera.position.distanceTo(toW(c));
     const tol = Math.max(4, Math.min(40, dist * 0.012));
@@ -155,10 +158,10 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
           if (field === 'abs') {
             const st = [...m.start] as Vec3;
             st[kk] = pending;
-            useStore.getState().updateExtraMember(def.id, { start: st, length: m.length });
+            useStore.getState().updateExtraMembers({ ...movePatches(group, kk, pending - start), [def.id]: { start: st, length: m.length } });
           } else useStore.getState().updateExtraMember(def.id, { [field]: pending });
           setSnapAt(snapPt);
-          useStore.getState().setAddHint(`Moviendo ${m.id} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label}` : ''}`);
+          useStore.getState().setAddHint(`Moviendo ${group.length ? `${group.length + 1} piezas` : m.id} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label}` : ''}`);
         });
     };
     const up = () => {

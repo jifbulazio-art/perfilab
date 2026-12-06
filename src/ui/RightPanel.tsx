@@ -14,6 +14,8 @@ import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
 import { borePositions } from '../engine/joints';
 import { buildAssembly } from '../engine/assembly';
+import { changeProfiles } from '../engine/refit';
+import { buildModel } from '../engine/model';
 import { betweenPanelDef, isRectOutline } from '../engine/extraMembers';
 import { panelFace, panelThickness, sectionExtents } from '../domain/geometry';
 
@@ -106,9 +108,46 @@ function BaseLength({ m }: { m: Member }) {
 }
 
 /** Varias piezas seleccionadas (Ctrl/Shift+clic): acciones en grupo. */
+/** Elegir perfil para una o varias piezas, con vista previa al pasar el mouse. */
+function ProfilePicker({ keys, model }: { keys: string[]; model: Model }) {
+  const catalog = useStore((s) => s.catalog);
+  const ms = keys.map((k) => model.assembly.members.find((m) => m.key === k)).filter((m): m is Member => !!m);
+  const ids = new Set(ms.map((m) => m.profileId));
+  const value = ids.size === 1 ? [...ids][0] : '';
+  const base = ms.some((m) => !m.key.startsWith('extra-'));
+  // el cálculo parte siempre del modelo real (no del de la vista previa)
+  const real = () => {
+    const st = useStore.getState();
+    return buildModel(st.current(), st.catalog, st.inventory);
+  };
+  return (
+    <>
+      <PreviewSelect
+        value={value}
+        options={[...(value ? [] : [{ value: '', label: 'Varios', disabled: true }]), ...catalog.profiles.map((p) => ({ value: p.id, label: `${p.nominal} · ${p.name}` }))]}
+        onPreview={(v) => {
+          if (v === null || !v) return useStore.getState().setPreview(null);
+          const m0 = real();
+          useStore.getState().setPreview((p) => changeProfiles(p, m0, keys, v, catalog));
+        }}
+        onChange={(v) => {
+          if (!v) return;
+          const st = useStore.getState();
+          const next = changeProfiles(st.current(), real(), keys, v, catalog);
+          st.updateProject({ extraMembers: next.extraMembers, params: next.params });
+          const p = catalog.profiles.find((x) => x.id === v);
+          toast(`${keys.length > 1 ? `${keys.length} piezas` : 'Pieza'} con perfil ${p?.nominal ?? v}`);
+        }}
+      />
+      {base && <div className="small muted" style={{ marginTop: 3 }}>Las piezas del diseño base cambian junto con su grupo (patas, largueros, travesaños) en las opciones generales.</div>}
+    </>
+  );
+}
+
 function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
   const ms = keys.map((k) => model.assembly.members.find((m) => m.key === k)).filter((m): m is Member => !!m);
   const st = useStore.getState();
+  const project = useProject();
   return (
     <Section title={`${ms.length} piezas seleccionadas`}>
       <div className="small" style={{ marginBottom: 8, lineHeight: 1.6 }}>
@@ -119,11 +158,24 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
         ))}
       </div>
       <div className="small muted" style={{ marginBottom: 8 }}>Ctrl+clic (o Shift+clic) suma o saca piezas. Esc o clic en el vacío limpia la selección.</div>
+      <Field label="Perfil" wide help="Para todas las seleccionadas. Se conservan las caras de afuera del mueble y las piezas que llegan a ellas se ajustan para seguir unidas.">
+        <ProfilePicker keys={ms.map((m) => m.key)} model={model} />
+      </Field>
+      <Field label={<>Color{ms.some((m) => project.memberColors?.[m.key]) && <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), ms.forEach((m) => st.setMemberColor(m.key, null)))}>usar el general</a>}</>}>
+        <ColorField value={(() => { const cs = new Set(ms.map((m) => project.memberColors?.[m.key] ?? '')); return cs.size === 1 ? [...cs][0] : ''; })()} onChange={(c) => ms.forEach((m) => st.setMemberColor(m.key, c))} />
+      </Field>
+      <GroupLength ms={ms} />
+      <div className="small muted" style={{ margin: '4px 0 8px' }}>
+        Mover todas juntas: <b>M</b> (o el botón) y arrastrá las flechas. Estirar: tirá de la punta de cualquiera y las paralelas se estiran lo mismo.
+      </div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <button className="btn sm" disabled={!ms.some((m) => fijoDef(project, m.key))} onClick={() => (st.setTool('seleccionar'), st.setMoveMode(true), toast('Arrastrá las flechas: se mueven todas las seleccionadas · M o Esc para terminar'))}>
+          Mover (M)
+        </button>
         <button className="btn sm" title="Hacé clic después en la pieza de la que querés copiar el largo (p. ej. una pata). En las piezas base sólo cambia esa pieza." onClick={() => st.setCopyPick({ target: ms.map((m) => m.key), what: 'largo' })}>
           Copiar largo de…
         </button>
-        <button className="btn sm" title="Hacé clic después en la pieza modelo: todas toman su largo, perfil, color y tapas" onClick={() => st.setCopyPick({ target: ms.map((m) => m.key), what: 'todo' })}>
+        <button className="btn sm" title="Hacé clic después en la pieza modelo: todas toman su largo, perfil, color y tapas (para cambiar sólo el perfil usá el campo Perfil de arriba)" onClick={() => st.setCopyPick({ target: ms.map((m) => m.key), what: 'todo' })}>
           Copiar diseño de…
         </button>
         <button className="btn sm" onClick={() => (st.setFlags({ hidden: [...st.flags.hidden, ...keys] }), st.select(null), toast(`${keys.length} piezas ocultas · Shift+O muestra todo`))}>
@@ -134,6 +186,36 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
         </button>
       </div>
     </Section>
+  );
+}
+
+function fijoDef(project: ReturnType<typeof useProject>, key: string) {
+  const d = (project.extraMembers ?? []).find((x) => `extra-${x.id}` === key);
+  return d?.kind === 'fijo' ? d : undefined;
+}
+
+/** Largo de todas las seleccionadas (piezas sueltas): crecen hacia el final; las patas, hacia arriba. */
+function GroupLength({ ms }: { ms: Member[] }) {
+  const project = useProject();
+  const items = ms.map((m) => ({ m, d: fijoDef(project, m.key) })).filter((x) => x.d);
+  if (!items.length) return null;
+  const ls = new Set(items.map((x) => Math.round(x.m.length * 10) / 10));
+  const value = ls.size === 1 ? [...ls][0] : null;
+  return (
+    <Field label="Largo" help={`Para ${items.length === ms.length ? 'todas' : `las ${items.length} piezas sueltas`}${value === null ? ' (hoy tienen largos distintos)' : ''}. Queda fijo el inicio (abajo, adelante o a la izquierda).`}>
+      <NumInput
+        value={value}
+        allowNull
+        unit="mm"
+        min={10}
+        onChange={(v) => {
+          if (v === null || v < 10) return;
+          const patches: Record<string, { length: number }> = {};
+          for (const x of items) patches[x.d!.id] = { length: v };
+          useStore.getState().updateExtraMembers(patches);
+        }}
+      />
+    </Field>
   );
 }
 
@@ -399,7 +481,7 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
   const update = useStore((s) => s.updateExtraMember);
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
   if (!def) return null;
-  if (def.kind === 'fijo') return <FixedEditor m={m} def={def} />;
+  if (def.kind === 'fijo') return <FixedEditor m={m} def={def} model={model} />;
   const idOf = (k: string) => model.assembly.members.find((x) => x.key === k)?.id ?? model.assembly.panels.find((x) => x.key === k)?.id ?? '?';
   const libre = def.kind === 'libre' || def.kind === 'extremo';
   const setFree = useStore.getState().setFreeLength;
@@ -496,8 +578,7 @@ const AX_NAMES: Record<'x' | 'y' | 'z', string> = { x: 'izquierda → derecha', 
 const ROLE_NAMES: Record<string, string> = { pata: 'Pata', 'larguero-superior': 'Larguero superior', 'travesano-superior': 'Travesaño superior', 'larguero-inferior': 'Larguero inferior', 'travesano-inferior': 'Travesaño inferior', refuerzo: 'Refuerzo / otro' };
 
 /** Pieza suelta: todo lo suyo se edita acá (no depende de ninguna otra). */
-function FixedEditor({ m, def }: { m: Member; def: import('../domain/types').ExtraMember }) {
-  const catalog = useStore((s) => s.catalog);
+function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/types').ExtraMember; model: Model }) {
   const update = useStore((s) => s.updateExtraMember);
   const [side, setSide] = useState<'1' | '0' | 'ambos'>('1');
   const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
@@ -565,14 +646,8 @@ function FixedEditor({ m, def }: { m: Member; def: import('../domain/types').Ext
           />
         </Field>
       ))}
-      <Field label="Perfil" wide>
-        <select className="inp" value={def.profileId ?? ''} onChange={(e) => update(def.id, { profileId: e.target.value })}>
-          {catalog.profiles.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.nominal} · {p.name}
-            </option>
-          ))}
-        </select>
+      <Field label="Perfil" wide help="Conserva las caras de afuera del mueble; lo que llega a esta pieza se alarga o acorta para seguir tocándola.">
+        <ProfilePicker keys={[m.key]} model={model} />
       </Field>
       <Field label="Ancho del perfil" wide help="Para perfiles rectangulares (40×80, etc.): en qué dirección queda el lado ancho.">
         <select className="inp" value={m.widthAxis} onChange={(e) => update(def.id, { widthAxis: e.target.value as 'x' | 'y' | 'z' })}>

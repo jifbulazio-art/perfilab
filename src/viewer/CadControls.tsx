@@ -249,6 +249,8 @@ export default function CadControls() {
         }
         if (touches.size > 2) return;
       }
+      // Shift + arrastrar con el izquierdo: recuadro de selección (lo maneja BoxSelect)
+      if (e.button === 0 && e.shiftKey && useStore.getState().tool === 'seleccionar') return;
       if (e.button === 0) drag = { mode: 'orbit', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: 0 };
       else if (e.button === 2 && (e.altKey || e.shiftKey)) {
         e.preventDefault();

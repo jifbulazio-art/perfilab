@@ -78,6 +78,9 @@ export interface RectParams {
 export const isGlassMaterial = (id: unknown) => /^vidrio|acrilico/.test(String(id ?? ''));
 
 const P4040 = '4040-aluar-cncshop';
+/** muebles livianos (mesa ratona, auxiliar): con 20-20 alcanza */
+const P2020 = '2020-generico';
+const LIGHT = { profiles: { legs: P2020, rails: P2020, cross: P2020, lower: P2020 } };
 
 export function rectDefaults(over: Partial<RectParams> = {}): RectParams {
   const base: RectParams = {
@@ -822,15 +825,15 @@ const PRESETS: Preset[] = [
   {
     id: 'mesa-ratona',
     name: 'Mesa ratona',
-    description: 'Mesa baja de living.',
-    params: { width: 1000, depth: 550, height: 420, topThickness: 25, crossIntermediate: 0, lower: { rear: false, rearHeight: 80, front: false, frontHeight: 80, sides: false, sidesHeight: 80 } },
+    description: 'Mesa baja de living, perfil 2020.',
+    params: { ...LIGHT, width: 1000, depth: 550, height: 420, topThickness: 25, crossIntermediate: 0, lower: { rear: false, rearHeight: 80, front: false, frontHeight: 80, sides: false, sidesHeight: 80 } },
     loads: () => ({ distributedKg: 20, pointKg: 20 }),
   },
   {
     id: 'mesa-auxiliar',
     name: 'Mesa auxiliar',
-    description: 'Mesa auxiliar pequeña.',
-    params: { width: 500, depth: 450, height: 550, topThickness: 18, crossIntermediate: 0 },
+    description: 'Mesa auxiliar pequeña, perfil 2020.',
+    params: { ...LIGHT, width: 500, depth: 450, height: 550, topThickness: 18, crossIntermediate: 0 },
     loads: () => ({ distributedKg: 10, pointKg: 10 }),
   },
   {
