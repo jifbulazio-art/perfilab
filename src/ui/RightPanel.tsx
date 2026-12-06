@@ -941,9 +941,14 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
             ? `Limitada por ${def.bounds.map((k) => model.assembly.members.find((m) => m.key === k)?.id ?? '(eliminado)').join(', ')}. Si esos perfiles cambian, la tabla los sigue. Donde no hay perfil queda abierta hasta el final de los perfiles.`
             : 'Apoya sobre el rectángulo de perfiles horizontales conectados a esa altura. Si cambian los perfiles, la tabla los sigue.'}
         {def.mount === 'calada' && !def.outline
-          ? ' Calada: la medida la dan los perfiles de las ranuras (para cambiarla, mové esos perfiles o pasala a apoyada).'
+          ? ' Calada: la medida la dan los perfiles de las ranuras. Si la estirás con las manijas naranjas o la movés (M), pasa a tener medidas propias (sigue calada, con sus lengüetas) y deja de seguir a los perfiles.'
           : ' Arrastrá las manijas naranjas de los 4 bordes para agrandarla o achicarla (se imantan a las caras de los perfiles)' + (def.outline ? '.' : '; al estirarla pasa a tener medidas propias y deja de seguir a los perfiles.')}
       </div>}
+      <div className="row" style={{ gap: 6, margin: '2px 0 8px' }}>
+        <button className="btn sm" title="Flechas para moverla en X, Y y Z (de a 5 mm, con imán a las caras de los perfiles)" onClick={() => { const st = useStore.getState(); st.setTool('seleccionar'); st.setMoveMode(true); toast('Arrastrá las flechas para mover la tabla · M o Esc para terminar'); }}>
+          Mover (M)
+        </button>
+      </div>
       {!def.plane && (!def.outline || isRectOutline(def.outline)) && <Field label="Montaje" wide>
         <select
           className="inp"
@@ -999,7 +1004,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
   );
 }
 
-const FINISH_KEYS = ['topFace', 'topFaceSpecies', 'topColor', 'topEdge', 'topEdgeSpecies', 'topEdgeColor'] as const;
+const FINISH_KEYS = ['topFace', 'topFaceSpecies', 'topColor', 'topEdge', 'topEdgeSpecies', 'topEdgeColor', 'topCoat'] as const;
 
 /** Terminación propia de una tabla: mismas opciones que las generales; lo que no se toca sigue a la general. */
 function PanelFinishFields({ def }: { def: import('../domain/types').ExtraPanel }) {
@@ -1046,6 +1051,8 @@ function planeThickness(def: import('../domain/types').ExtraPanel, T: number): P
   const P = def.plane;
   if (!P) return { thickness: T };
   const old = Math.max(3, def.thickness);
+  // calada con la lengüeta a una altura dada (venía de un vano): queda fija la cara de arriba
+  if (def.mount === 'calada' && P.tongueAt != null) return { thickness: T, plane: { ...P, n0: P.n0 + old - T, tongueT: P.tongueMax != null ? Math.min(T, P.tongueMax) : T } };
   if (def.mount === 'calada') return { thickness: T, plane: { ...P, n0: P.n0 + (old - T) / 2, tongueT: P.tongueMax != null ? Math.min(T, P.tongueMax) : T } };
   return { thickness: T, plane: { ...P, n0: (P.side ?? 1) > 0 ? P.n0 : P.n0 + old - T } };
 }
@@ -1078,7 +1085,7 @@ function PlaneInfo({ def, model }: { def: import('../domain/types').ExtraPanel; 
   return (
     <>
       <div className="small muted" style={{ marginBottom: 6 }}>
-        Tabla {P.normal === 'z' ? 'acostada' : 'parada'} entre {names.join(' y ')}: medidas propias (si movés los perfiles no los sigue). Arrastrá las manijas naranjas de los bordes para agrandarla o achicarla.
+        Tabla {P.normal === 'z' ? 'acostada' : 'parada'}{names.length ? ` entre ${names.join(names.length === 2 ? ' y ' : ', ')}` : ''}: medidas propias (si movés los perfiles no los sigue). Arrastrá las manijas naranjas de los bordes para agrandarla o achicarla.
       </div>
       <Field label="Montaje" wide>
         <select className="inp" value={value} onChange={(e) => setMount(e.target.value)}>

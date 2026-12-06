@@ -631,7 +631,8 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const body = box(P.u, P.v, [P.n0, P.n0 + T]);
     const tg = P.tongues ?? {};
     const t = Math.min(T, P.tongueT ?? T);
-    const tn: Rng = [P.n0 + (T - t) / 2, P.n0 + (T + t) / 2];
+    const ta = P.tongueAt != null ? Math.max(P.n0, Math.min(P.n0 + T - t, P.tongueAt)) : P.n0 + (T - t) / 2;
+    const tn: Rng = [ta, ta + t];
     const strips: { min: Vec3; size: Vec3 }[] = [];
     if (tg.u0) strips.push(box([P.u[0] - tg.u0, P.u[0]], P.v, tn));
     if (tg.u1) strips.push(box([P.u[1], P.u[1] + tg.u1], P.v, tn));
@@ -649,8 +650,13 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       color: lk.face.color,
       look: lk,
       edgeRadius: radius(d, T, isGlass),
-      inset: strips.length ? { tongueThickness: t, tongueDepth: Math.max(tg.u0 ?? 0, tg.u1 ?? 0, tg.v0 ?? 0, tg.v1 ?? 0), tongueBottom: (T - t) / 2, rebateTop: (T - t) / 2, rebateBottom: (T - t) / 2, cutSize: face, strips } : null,
+      inset: strips.length ? { tongueThickness: t, tongueDepth: Math.max(tg.u0 ?? 0, tg.u1 ?? 0, tg.v0 ?? 0, tg.v1 ?? 0), tongueBottom: ta - P.n0, rebateTop: P.n0 + T - ta - t, rebateBottom: ta - P.n0, cutSize: face, strips } : null,
       ...(P.normal === 'z' ? {} : { normal: P.normal }),
+      ...(P.normal === 'z' ? (() => {
+        // acostada: recortes para los perfiles verticales que la atraviesan
+        const nt = verticalNotches(members, cat, P.u, P.v, P.n0, T);
+        return nt.length ? { notches: nt } : {};
+      })() : {}),
     });
   };
   defs.forEach((d, i) => {

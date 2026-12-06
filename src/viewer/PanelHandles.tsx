@@ -6,6 +6,8 @@ import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { axisIndex, planeAxes, sectionExtents } from '../domain/geometry';
 import { cadBlock, dragGuard } from './CadControls';
+import { ownGeometryPatch } from '../engine/panelEdit';
+import type { Panel } from '../domain/types';
 
 type Rng = [number, number];
 type Box = [Rng, Rng, Rng];
@@ -26,25 +28,23 @@ export default function PanelHandles({ pkey, model }: { pkey: string; model: Mod
   const def = (project.extraPanels ?? []).find((d) => `tabla-extra-${d.id}` === baseKey);
   const parts = model.assembly.panels.filter((p) => p.key.split('~')[0] === baseKey);
   if (!def || !parts.length) return null;
-  if (def.mount === 'calada' && !def.plane) return null;
   // caja de toda la tabla (si un perfil la divide, todas sus partes)
   const box: Box = [0, 1, 2].map((i) => [Math.min(...parts.map((p) => p.min[i])), Math.max(...parts.map((p) => p.min[i] + p.size[i]))] as Rng) as Box;
   const normal = def.plane?.normal ?? 'z';
   const axes = planeAxes(normal);
   const ni = axisIndex(normal) as 0 | 1 | 2;
-  const glass = parts[0].look.core === 'vidrio' || parts[0].look.core === 'acrilico';
   return (
     <>
       {(axes as (0 | 1 | 2)[]).flatMap((a) =>
         ([0, 1] as const).map((side) => (
-          <EdgeHandle key={`${a}${side}`} axis={a} side={side} box={box} ni={ni} other={axes[0] === a ? axes[1] : axes[0]} def={def} glass={glass} model={model} />
+          <EdgeHandle key={`${a}${side}`} axis={a} side={side} box={box} ni={ni} other={axes[0] === a ? axes[1] : axes[0]} def={def} parts={parts} model={model} />
         )),
       )}
     </>
   );
 }
 
-function EdgeHandle({ axis, side, box, ni, other, def, glass, model }: { axis: 0 | 1 | 2; side: 0 | 1; box: Box; ni: 0 | 1 | 2; other: 0 | 1 | 2; def: ExtraPanel; glass: boolean; model: Model }) {
+function EdgeHandle({ axis, side, box, ni, other, def, parts, model }: { axis: 0 | 1 | 2; side: 0 | 1; box: Box; ni: 0 | 1 | 2; other: 0 | 1 | 2; def: ExtraPanel; parts: Panel[]; model: Model }) {
   const { camera, gl } = useThree();
   const catalog = useStore((s) => s.catalog);
   const [hot, setHot] = useState(false);
@@ -60,8 +60,16 @@ function EdgeHandle({ axis, side, box, ni, other, def, glass, model }: { axis: 0
     ev.stopPropagation();
     cadBlock.active = true;
     const st = useStore.getState();
-    const d0 = (st.current().extraPanels ?? []).find((d) => d.id === def.id);
-    if (!d0) return;
+    const dcur = (st.current().extraPanels ?? []).find((d) => d.id === def.id);
+    if (!dcur) return;
+    // si dependía de los perfiles que la limitan, pasa a tener medidas propias (se ve igual)
+    const own = ownGeometryPatch(dcur, parts);
+    if (own) st.updateExtraPanel(def.id, own);
+    const d0: ExtraPanel = { ...dcur, ...(own ?? {}) };
+    if (!d0.plane && !(d0.outline && d0.outline.length >= 3)) {
+      cadBlock.active = false;
+      return;
+    }
     const fixed = box[axis][1 - side];
     const start = box[axis][side];
     const minSize = 20;
@@ -79,17 +87,7 @@ function EdgeHandle({ axis, side, box, ni, other, def, glass, model }: { axis: 0
         useStore.getState().updateExtraPanel(def.id, { plane: { ...P0, [which]: rg } });
       };
     } else {
-      // contorno de partida: el propio, o el rectángulo actual si la tabla estaba limitada por perfiles
-      const convert = !(d0.outline && d0.outline.length >= 3);
-      const outline0: [number, number][] = convert
-        ? [
-            [box[0][0], box[1][0]],
-            [box[0][1], box[1][0]],
-            [box[0][1], box[1][1]],
-            [box[0][0], box[1][1]],
-          ]
-        : d0.outline!.map((q) => [q[0], q[1]] as [number, number]);
-      let first = true;
+      const outline0: [number, number][] = d0.outline!.map((q) => [q[0], q[1]] as [number, number]);
       apply = (at) => {
         const k = (at - fixed) / (start - fixed);
         const outline = outline0.map((q) => {
@@ -97,13 +95,7 @@ function EdgeHandle({ axis, side, box, ni, other, def, glass, model }: { axis: 0
           n[axis as 0 | 1] = fixed + (q[axis as 0 | 1] - fixed) * k;
           return [Math.round(n[0] * 10) / 10, Math.round(n[1] * 10) / 10] as [number, number];
         });
-        const patch: Partial<ExtraPanel> = { outline };
-        if (convert && first) {
-          // deja de depender de los perfiles que la limitaban: queda a la misma altura
-          Object.assign(patch, { bounds: undefined, hint: undefined, side: undefined, mount: 'apoyada', z: box[2][0] - (glass ? 2 : 0) });
-        }
-        first = false;
-        useStore.getState().updateExtraPanel(def.id, patch);
+        useStore.getState().updateExtraPanel(def.id, { outline });
       };
     }
     // imán: caras (y ejes) de los perfiles que pasan cerca de la tabla

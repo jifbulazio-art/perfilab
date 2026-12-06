@@ -273,6 +273,8 @@ export interface PanelLook {
   plyThickness: number;
   face: { type: 'natural' | 'fenolico' | 'chapa' | 'melamina'; species: string | null; color: string };
   edge: { type: 'visible' | 'tapacanto-madera' | 'tapacanto-melamina'; species: string | null; color: string };
+  /** laca / barniz sobre la madera a la vista */
+  coat?: 'mate' | 'satinado' | 'brillante';
 }
 
 /** Tabla calada: encastrada en las ranuras con una lengüeta perimetral. */
@@ -556,6 +558,7 @@ export interface PanelFinish {
   topEdge?: 'visible' | 'tapacanto-madera' | 'tapacanto-melamina';
   topEdgeSpecies?: string;
   topEdgeColor?: string;
+  topCoat?: 'ninguno' | 'mate' | 'satinado' | 'brillante';
 }
 
 /** Tabla ubicada en un plano: u y v son los dos ejes del plano (ver planeAxes). */
@@ -576,6 +579,8 @@ export interface PanelPlane {
   tongueT?: number;
   /** calada: espesor máximo que entra en la ranura (para recalcular la lengüeta al cambiar el espesor) */
   tongueMax?: number;
+  /** altura (coordenada sobre la normal) de la cara inferior de la lengüeta; sin definir = centrada en el espesor */
+  tongueAt?: number;
 }
 
 /** Tornillo ubicado a mano: atraviesa la pieza A entrando por la cara (dir, sign). */

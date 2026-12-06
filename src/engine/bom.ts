@@ -217,7 +217,8 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
     const finishTxt = [
       lk.face.type === 'chapa' ? `enchapado ${lk.face.species}` : lk.face.type === 'melamina' ? 'melamina' : lk.face.type === 'fenolico' ? 'film fenólico' : null,
       lk.edge.type === 'tapacanto-madera' ? `tapacanto ${lk.edge.species}` : lk.edge.type === 'tapacanto-melamina' ? 'tapacanto melamínico' : 'cantos a la vista',
-    ].filter(Boolean).join(', ');
+      lk.coat ? `laca/barniz ${lk.coat}` : null,
+    ].filter(Boolean).join(', ').replace(/-negro/g, ' teñido negro');
     const insetTxt = pn.inset ? `Calado perimetral: lengüeta ${r1(pn.inset.tongueThickness)} × ${r1(pn.inset.tongueDepth)} mm (rebaje ${r1(pn.inset.rebateTop)} arriba / ${r1(pn.inset.rebateBottom)} abajo), esquinas de la lengüeta recortadas.` : '';
     lines.push({
       ref: pn.id,

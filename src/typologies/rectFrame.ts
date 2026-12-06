@@ -29,6 +29,8 @@ export interface RectParams {
   topEdge: 'visible' | 'tapacanto-madera' | 'tapacanto-melamina';
   topEdgeSpecies: string;
   topEdgeColor: string;
+  /** acabado superficial de la madera (laca / barniz) */
+  topCoat?: 'ninguno' | 'mate' | 'satinado' | 'brillante';
   /** redondeo de las aristas de la tabla (mm); 0 = canto vivo */
   topEdgeRadius: number;
   overhangSides: number;
@@ -101,6 +103,7 @@ export function rectDefaults(over: Partial<RectParams> = {}): RectParams {
     topEdge: 'visible',
     topEdgeSpecies: 'roble',
     topEdgeColor: '#1e1f22',
+    topCoat: 'ninguno',
     topEdgeRadius: 2,
     overhangSides: 0,
     overhangFront: 0,
@@ -573,8 +576,12 @@ export const SPECIES: { value: string; label: string; color: string }[] = [
   { value: 'guatambu', label: 'Guatambú', color: '#e6d3ad' },
   { value: 'eucalipto', label: 'Eucalipto', color: '#b9855f' },
   { value: 'cerejeira', label: 'Cerejeira', color: '#b8774b' },
-  { value: 'wengue', label: 'Wengue', color: '#3e2c22' },
+  { value: 'wengue', label: 'Wengue', color: '#2e1f17' },
+  { value: 'roble-negro', label: 'Roble teñido negro', color: '#1c1b1a' },
+  { value: 'fresno-negro', label: 'Fresno teñido negro', color: '#1a1a1a' },
 ];
+/** Maderas de tablero con la cara de madera a la vista (para ofrecer el acabado). */
+const WOOD_FACE_MATERIALS = ['pino', 'paraiso', 'multilaminado-natural'];
 export const speciesColor = (s: string | null | undefined) => SPECIES.find((x) => x.value === s)?.color ?? '#c49a6c';
 
 export function panelLook(p: RectParams, catalog: Catalog): PanelLook {
@@ -598,7 +605,10 @@ export function panelLook(p: RectParams, catalog: Catalog): PanelLook {
       : p.topEdge === 'tapacanto-melamina'
         ? { type: 'tapacanto-melamina', species: null, color: p.topEdgeColor }
         : { type: 'visible', species: coreSpecies, color: coreColor };
-  return { core, coreSpecies, coreColor, plyThickness: mat?.plyThickness ?? 1.5, face, edge };
+  // acabado: sólo donde se ve madera (enchapado, madera maciza, multilaminado sin film, tapacanto de madera)
+  const woodVisible = face.type === 'chapa' || (face.type === 'natural' && (core === 'macizo' || core === 'multilaminado')) || edge.type === 'tapacanto-madera';
+  const coat = woodVisible && p.topCoat && p.topCoat !== 'ninguno' ? p.topCoat : undefined;
+  return { core, coreSpecies, coreColor, plyThickness: mat?.plyThickness ?? 1.5, face, edge, ...(coat ? { coat } : {}) };
 }
 
 // ------------------------------------------------------------ esquema de UI
@@ -779,6 +789,19 @@ export const RECT_SCHEMA: ParamGroup[] = [
       },
       { path: 'topEdgeSpecies', label: 'Especie del tapacanto', type: 'select', options: SPECIES.map((x) => ({ value: x.value, label: x.label })), visible: (p) => (!!p.topEnabled && p.topEdge === 'tapacanto-madera') && !isGlassMaterial(p.topMaterial) },
       { path: 'topEdgeColor', label: 'Color del tapacanto', type: 'color', visible: (p) => (!!p.topEnabled && p.topEdge === 'tapacanto-melamina') && !isGlassMaterial(p.topMaterial) },
+      {
+        path: 'topCoat',
+        label: 'Acabado de la madera',
+        type: 'select',
+        options: [
+          { value: 'ninguno', label: 'Sin acabado (madera cruda)' },
+          { value: 'mate', label: 'Laca / barniz mate' },
+          { value: 'satinado', label: 'Laca / barniz satinado' },
+          { value: 'brillante', label: 'Laca / barniz brillante' },
+        ],
+        visible: (p) => !!p.topEnabled && !isGlassMaterial(p.topMaterial) && (p.topFace === 'chapa' || p.topEdge === 'tapacanto-madera' || (p.topFace === 'fabrica' && WOOD_FACE_MATERIALS.includes(String(p.topMaterial)))),
+        help: 'Terminación superficial sobre la madera (enchapado, maciza o tapacanto de madera). No cambia en melamina ni fenólico.',
+      },
       {
         path: 'glassSupport',
         label: 'Apoyo del vidrio',

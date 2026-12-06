@@ -28,6 +28,7 @@ import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
 import { markOf } from '../engine/cutlist';
 import { locateWarnings } from '../engine/warnLocate';
 import BoxSelect from './BoxSelect';
+import PanelMoveGizmo from './PanelMoveGizmo';
 import { groupOthers, stretchPatches } from './group';
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
@@ -921,7 +922,7 @@ export default function Viewer({ model }: { model: Model }) {
           const sm = asm.members.find((x) => x.key === selection.key);
           return sm ? (useStore.getState().moveMode ? <MoveGizmo key={sm.key} m={sm} model={model} /> : <StretchHandle key={sm.key} m={sm} model={model} />) : null;
         })()}
-        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'panel' && selection.key.startsWith('tabla-extra-') && <PanelHandles key={selection.key} pkey={selection.key} model={model} />}
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'panel' && selection.key.startsWith('tabla-extra-') && (useStore.getState().moveMode ? <PanelMoveGizmo key={selection.key} pkey={selection.key} model={model} /> : <PanelHandles key={selection.key} pkey={selection.key} model={model} />)}
         {spot.points.map((pt, i) => (
           <WarnMarker key={i} p={pt.p} color={pt.severity === 'error' ? '#ff3b3b' : pt.severity === 'advertencia' ? '#ffa62b' : '#4aa3ff'} />
         ))}

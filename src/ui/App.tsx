@@ -464,8 +464,13 @@ export default function App() {
           st.setTool('seleccionar');
           st.setMoveMode(true);
           toast('Arrastrá las flechas para mover · M o Esc para terminar');
-        } else if (sel?.kind === 'member') toast('Es una pieza del diseño base: se mueve con las medidas de la izquierda. Con "Comenzar a editar pieza por pieza" (panel izquierdo) todas pasan a moverse solas.');
-        else toast('Seleccioná un perfil para moverlo.');
+        } else if (sel?.kind === 'panel' && sel.key.startsWith('tabla-extra-')) {
+          st.setTool('seleccionar');
+          st.setMoveMode(true);
+          toast('Arrastrá las flechas para mover la tabla · M o Esc para terminar');
+        } else if (sel?.kind === 'panel') toast('Es la tabla del diseño base: se mueve con las medidas de la izquierda. Las tablas agregadas sí se mueven con M.');
+        else if (sel?.kind === 'member') toast('Es una pieza del diseño base: se mueve con las medidas de la izquierda. Con "Comenzar a editar pieza por pieza" (panel izquierdo) todas pasan a moverse solas.');
+        else toast('Seleccioná un perfil o una tabla para moverlo.');
         return;
       }
       if (e.key === 'Escape' && useStore.getState().moveMode) {
