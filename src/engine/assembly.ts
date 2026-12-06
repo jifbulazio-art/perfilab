@@ -5,11 +5,12 @@ import { ROLE_ORDER } from '../typologies/rectFrame';
 import { checkInterference, resolveJoints } from './joints';
 import { resolveFreeScrews } from './freeScrews';
 import { extraGlassPads, glassSupports } from './glass';
+import { buildDrawer, drawerWalls } from './drawers';
 import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
 import { contactAt, contactJoints } from './contacts';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx } from './extraMembers';
-import type { ExtraPanel, Panel, PanelLook } from '../domain/types';
+import type { DrawerSlide, ExtraPanel, Panel, PanelLook } from '../domain/types';
 import { panelLook, type RectParams } from '../typologies/rectFrame';
 import type { JointSpec } from '../domain/types';
 
@@ -99,6 +100,14 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   // cualquier perfil que entre en una tabla la recorta (o la divide si la atraviesa)
   const panels: Panel[] = cutPanelsByMembers([...gen.panels, ...extraPanels], raw, catalog, gen.warnings);
   overlappingPanels(panels, gen.warnings);
+  // cajones: piezas propias (no las recorta nada), agrupadas por cajón
+  const slides: DrawerSlide[] = [];
+  const drawerLook = (id: string): PanelLook => panelLook({ ...project.params, topMaterial: id, topFace: 'fabrica', topEdge: 'visible' } as unknown as RectParams, catalog);
+  (project.drawers ?? []).forEach((d, i) => {
+    const r = buildDrawer(d, i, catalog, drawerLook, defMat, drawerWalls(d, raw as unknown as Member[], panels, catalog), extraHw, gen.warnings);
+    for (const pn of r.panels) panels.push({ ...pn, id: `T${String(panels.length + 1).padStart(2, '0')}` });
+    slides.push(...r.slides);
+  });
   for (const pn of panels) {
     const g = project.panelGrain?.[pn.key] ?? project.panelGrain?.[pn.key.split('~')[0]];
     if (g) pn.grain = g;
@@ -212,6 +221,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     bbox: { min, max },
     notes: [...gen.notes, ...res.notes],
     pads,
+    slides,
   };
 }
 

@@ -73,6 +73,7 @@ export type ComponentCategory =
   | 'fijacion-tablero'
   | 'apoyo-vidrio'
   | 'burlete'
+  | 'riel-cajon'
   | 'otro';
 
 export interface ComponentItem {
@@ -309,6 +310,51 @@ export interface Panel {
   grain?: 'x' | 'y';
   /** tabla parada: eje perpendicular a sus caras (sin dato = z, acostada) */
   normal?: 'x' | 'y';
+  /** conjunto al que pertenece (p. ej. "Cajón 1"): se lista agrupado */
+  group?: string;
+  /** trabajos además del corte (ranuras, agujeros, ruteado) para planos y lista de materiales */
+  works?: string[];
+  /** medida de corte si no es la cara visible (p. ej. fondo de cajón que entra en ranuras) */
+  cut?: [number, number];
+}
+
+/**
+ * Cajón automático: se arma solo (frente, costados, contrafrente, trasera, fondo,
+ * rieles y tornillos) dentro del hueco `min`–`max` (coordenadas del mueble, mm).
+ */
+export interface DrawerDef {
+  id: string;
+  name?: string;
+  /** hueco disponible (caja libre entre costados, piso, techo y fondo) */
+  min: Vec3;
+  max: Vec3;
+  /** cara por donde se abre */
+  front: 'y-' | 'y+' | 'x-' | 'x+';
+  /** frente dentro del hueco (al ras) o por delante, tapándolo */
+  mount?: 'embutido' | 'superpuesto';
+  /** luz entre el frente embutido y el hueco (mm por lado) */
+  gap?: number;
+  /** superpuesto: cuánto pasa el frente más allá del hueco en cada lado (mm) */
+  overlap?: number;
+  frontT?: number;
+  frontMaterialId?: string | null;
+  boxT?: number;
+  boxMaterialId?: string | null;
+  bottomT?: number;
+  bottomMaterialId?: string | null;
+  /** riel (componente del catálogo, categoría riel-cajon) */
+  slide?: string;
+  /** largo del riel; sin dato = el mayor que entra */
+  slideLen?: number;
+}
+
+export interface DrawerSlide {
+  id: string;
+  drawer: string;
+  itemId: string;
+  min: Vec3;
+  max: Vec3;
+  length: number;
 }
 
 export interface HardwareUse {
@@ -354,6 +400,7 @@ export interface Assembly {
   notes: string[];
   /** apoyos de goma de una tabla de vidrio/acrílico */
   pads?: GlassPad[];
+  slides?: DrawerSlide[];
 }
 
 export interface GlassPad {
@@ -383,6 +430,8 @@ export interface Project {
   /** perfiles agregados a mano, definidos entre dos perfiles existentes */
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];
+  /** cajones automáticos */
+  drawers?: DrawerDef[];
   /** color individual por pieza (clave → color); tiene prioridad sobre el acabado general */
   memberColors?: Record<string, string>;
   /** tornillos ubicados a mano */
@@ -443,6 +492,8 @@ export interface Template {
   createdAt: string;
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];
+  /** cajones automáticos */
+  drawers?: DrawerDef[];
   endCaps?: Record<string, boolean>;
   panelGrain?: Record<string, 'x' | 'y'>;
   /** piezas base estiradas/acortadas una por una: key → [mm en el extremo 0, mm en el extremo 1] (+ alarga) */
@@ -509,6 +560,7 @@ export interface ProjectSnapshot {
   jointOverrides: Project['jointOverrides'];
   extraMembers: ExtraMember[];
   extraPanels: ExtraPanel[];
+  drawers?: DrawerDef[];
   memberColors: Record<string, string>;
   freeScrews: FreeScrew[];
   endCaps: Record<string, boolean>;

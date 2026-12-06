@@ -275,7 +275,7 @@ export default function CatalogView() {
             cols={[
               { path: 'id', label: 'ID', type: 'ro' },
               { path: 'name', label: 'Nombre', type: 'text', w: 240 },
-              { path: 'category', label: 'Categoría', type: 'select', options: ['escuadra', 'tornillo', 'tuerca', 'conector', 'nivelador', 'tapa', 'cubreranura', 'fijacion-tablero', 'apoyo-vidrio', 'burlete', 'otro'].map((x) => ({ value: x, label: x })) },
+              { path: 'category', label: 'Categoría', type: 'select', options: ['escuadra', 'tornillo', 'tuerca', 'conector', 'nivelador', 'tapa', 'cubreranura', 'fijacion-tablero', 'apoyo-vidrio', 'burlete', 'riel-cajon', 'otro'].map((x) => ({ value: x, label: x })) },
               { path: 'series', label: 'Series', type: 'list', w: 60 },
               { path: 'slotSystem', label: 'Ranura', type: 'text', w: 80 },
               { path: 'thread', label: 'Rosca', type: 'text', w: 50 },

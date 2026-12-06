@@ -4,7 +4,7 @@ import { Grid, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import type { Member, Panel, ProfileModel, Vec3 } from '../domain/types';
+import type { DrawerDef, Member, Panel, ProfileModel, Vec3 } from '../domain/types';
 import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
@@ -16,6 +16,7 @@ import { setExportRoot } from '../export/exportRoot';
 import { brushedTexture, panelFaceMaterial, roundedBoardGeometry } from './textures';
 import { applyCopy } from '../ui/copyActions';
 import { autoBounds, betweenPanelDef, findBridgeCandidate, findPanelPostCandidate, resolveExtraPanels, type BridgeCandidate } from '../engine/extraMembers';
+import { findDrawerOpening } from '../engine/drawers';
 import { buildAccessories, type AccPrim } from '../engine/accessories';
 import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
@@ -602,6 +603,7 @@ export default function Viewer({ model }: { model: Model }) {
   const tool = useStore((s) => s.tool);
   const addExtra = useStore((s) => s.addExtraMember);
   const [cand, setCand] = useState<(BridgeCandidate & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
+  const [dcand, setDcand] = useState<Omit<DrawerDef, 'id'> | { error: string } | null>(null);
   const [tcand, setTcand] = useState<{ def: Omit<ExtraPanel, 'id'>; panel: Panel; fromKey: string } | { error: string; fromKey: string } | null>(null);
   const [tpick, setTpick] = useState<{ keys: string[]; mount: 'apoyada' | 'calada'; hint: [number, number] } | null>(null);
   const tablaMode = useStore((s) => s.tablaMode);
@@ -757,6 +759,13 @@ export default function Viewer({ model }: { model: Model }) {
       if ('error' in tcand) return setAddHint(`No se puede: ${tcand.error}.`);
       return setAddHint(`Nueva tabla ${tcand.def.mount} de ${Math.round(tcand.panel.size[0])} × ${Math.round(tcand.panel.size[1])} mm · clic para agregar · Shift+clic: elegir los perfiles límite`);
     }
+    if (tool === 'cajon') {
+      if (!dcand) return setAddHint('Cajón: pasá el mouse por el piso del hueco donde va (la tabla o el perfil de abajo). Se arma solo: frente, caja, fondo y rieles. Esc sale.');
+      if ('error' in dcand) return setAddHint(`Cajón: ${dcand.error}.`);
+      const fa = dcand.front[0] === 'x' ? 0 : 1;
+      const la = 1 - fa;
+      return setAddHint(`Cajón en un hueco de ${Math.round(dcand.max[la] - dcand.min[la])} × ${Math.round(dcand.max[2] - dcand.min[2])} mm, ${Math.round(dcand.max[fa] - dcand.min[fa])} de profundidad · se abre hacia ${({ 'y-': 'adelante', 'y+': 'atrás', 'x-': 'la izquierda', 'x+': 'la derecha' } as const)[dcand.front]} · clic para agregarlo`);
+    }
     if (tool !== 'agregar') return;
     if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla). Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Shift: forzar libre. Sobre la cara cortada (extremo): el nuevo sale perpendicular hacia el lado que apuntes.');
     if ('error' in cand) return setAddHint(`No se puede: ${cand.error}.`);
@@ -765,12 +774,34 @@ export default function Viewer({ model }: { model: Model }) {
     if (cand.def.kind === 'extremo') setAddHint(`Nuevo perfil de ${Math.round(g.length)} mm cerrando el extremo de ${from}, hacia ${({ x: ['la izquierda', 'la derecha'], y: ['adelante', 'atrás'], z: ['abajo', 'arriba'] } as const)[g.axis][(cand.def.sign ?? 1) > 0 ? 1 : 0]} · apuntá a otra parte de la cara cortada para cambiar la dirección · clic para agregar`);
     else if (cand.def.kind === 'libre') setAddHint(`Nuevo perfil libre de ${Math.round(g.length)} mm desde ${from} · posición ${Math.round(cand.def.pos)} mm · clic para agregar (el largo se cambia después en el panel derecho)`);
     else setAddHint(`Nuevo perfil de ${Math.round(g.length * 10) / 10} mm entre ${from} y ${model.assembly.members.find((m) => m.key === cand.targetKey)?.id} · posición ${Math.round(cand.def.pos)} mm · clic para agregar (Shift: perfil libre)`);
-  }, [tool, cand, tcand, tpick, pickPanel, tablaMode, epick, ecand, entreMount, model.assembly.members, model.assembly.panels, setAddHint]);
+  }, [tool, cand, tcand, dcand, tpick, pickPanel, tablaMode, epick, ecand, entreMount, model.assembly.members, model.assembly.panels, setAddHint]);
   // al cambiar de herramienta se limpia el cartel (los arrastres ponen el suyo)
   useEffect(() => {
     if (tool === 'seleccionar') setAddHint(null);
   }, [tool, setAddHint]);
+  /** herramienta Cajón: el hueco que hay arriba de la cara (de arriba) que se apunta */
+  const drawerAt = (e: ThreeEvent<PointerEvent | MouseEvent>) => {
+    if (!e.face) return null;
+    const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
+    if (nW.y < 0.7) return { error: 'apuntá al piso del hueco (una cara de arriba: tabla o perfil)' };
+    const P = e.point;
+    return findDrawerOpening([P.x, -P.z, P.y], model.assembly.members, model.assembly.panels, catalog);
+  };
+  const createDrawer = (e: ThreeEvent<MouseEvent>) => {
+    const d = drawerAt(e);
+    if (!d) return;
+    if ('error' in d) return toast(`Cajón: ${d.error}`);
+    const id = useStore.getState().addDrawer(d);
+    setDcand(null);
+    useStore.getState().setTool('seleccionar');
+    select({ kind: 'panel', key: `cajon-${id}-frente` });
+    toast('Cajón agregado: elegí riel, espesores y materiales a la derecha · Ctrl+Z para deshacer');
+  };
   const onMemberMove = (key: string) => (e: ThreeEvent<PointerEvent>) => {
+    if (tool === 'cajon' && flags.explode === 0) {
+      e.stopPropagation();
+      return setDcand(drawerAt(e));
+    }
     if ((tool !== 'agregar' && tool !== 'tornillo' && tool !== 'tabla') || flags.explode > 0 || !e.face) return;
     e.stopPropagation();
     const P = e.point;
@@ -800,6 +831,10 @@ export default function Viewer({ model }: { model: Model }) {
     setCand({ ...c, fromKey: key } as typeof cand);
   };
   const onPanelMove = (pn: Panel) => (e: ThreeEvent<PointerEvent>) => {
+    if (tool === 'cajon' && flags.explode === 0) {
+      e.stopPropagation();
+      return setDcand(drawerAt(e));
+    }
     if (tool !== 'agregar' || flags.explode > 0 || !e.face) return;
     e.stopPropagation();
     const P = e.point;
@@ -808,6 +843,19 @@ export default function Viewer({ model }: { model: Model }) {
     setCand({ ...c, fromKey: pn.key } as typeof cand);
   };
   const asm = model.assembly;
+  // cajones abiertos (sólo vista): las piezas salen ~3/4 del largo del riel hacia el frente
+  const drawersOpen = useStore((s) => s.drawersOpen);
+  const drawerDefs = useStore((s) => s.current().drawers);
+  const drawerShift = (key: string): [number, number, number] => {
+    if (!key.startsWith('cajon-')) return [0, 0, 0];
+    const id = key.split('-')[1];
+    const d = drawersOpen[id] ? drawerDefs?.find((x) => x.id === id) : undefined;
+    if (!d) return [0, 0, 0];
+    const len = asm.slides?.find((s) => s.id === `${id}-izq`)?.length ?? 300;
+    const v: [number, number, number] = [0, 0, 0];
+    v[d.front[0] === 'x' ? 0 : 1] = (d.front[1] === '-' ? -1 : 1) * len * 0.75;
+    return v;
+  };
   if (import.meta.env.DEV) (window as unknown as { __model: unknown }).__model = model;
   const warnMark = useStore((s) => s.warnMark);
   const measures = useStore((s) => s.measures);
@@ -926,6 +974,7 @@ export default function Viewer({ model }: { model: Model }) {
                 e.stopPropagation();
                 if (!clickAllowed()) return;
                 if (useStore.getState().copyPick) return applyCopy(model, m.key);
+                if (tool === 'cajon') return createDrawer(e);
                 if (tool === 'medir') return;
                 if (tool === 'tornillo') return placeScrew(m.key);
                 if (tool === 'tabla') {
@@ -1015,6 +1064,7 @@ export default function Viewer({ model }: { model: Model }) {
           <WarnMarker key={i} p={pt.p} color={pt.severity === 'error' ? '#ff3b3b' : pt.severity === 'advertencia' ? '#ffa62b' : '#4aa3ff'} />
         ))}
         {tool === 'tabla' && tablaMode === 'auto' && !tpick && tcand && !('error' in tcand) && <GhostPanel pn={tcand.panel} />}
+        {tool === 'cajon' && dcand && !('error' in dcand) && <GhostPanel pn={{ id: '', key: 'cajon-vista', label: '', materialId: '', min: dcand.min, size: [dcand.max[0] - dcand.min[0], dcand.max[1] - dcand.min[1], dcand.max[2] - dcand.min[2]], color: '', look: model.assembly.panels[0]?.look as Panel['look'], inset: null }} />}
         {tool === 'tabla' && tablaMode === 'auto' && pickPanel && !('error' in pickPanel) && <GhostPanel pn={pickPanel} />}
         {tool === 'tabla' && tablaMode === 'entre' && ecand && !('error' in ecand) && <GhostPanel pn={ecand.panel} />}
         {tool === 'tabla' && tablaMode === 'puntos' && flags.explode === 0 && <PolyPicker model={model} thickness={boardT} />}
@@ -1042,6 +1092,7 @@ export default function Viewer({ model }: { model: Model }) {
           asm.panels
             .filter((pn) => !hidden.has(pn.key))
             .map((pn) => (
+              <group key={pn.key} position={drawerShift(pn.key)}>
               <PanelMesh
                 textured={flags.textures}
                 key={pn.key}
@@ -1049,12 +1100,13 @@ export default function Viewer({ model }: { model: Model }) {
                 explode={flags.explode}
                 technical={flags.technical}
                 clip={clipPlanes}
-                selected={(selection?.kind === 'panel' && selection.key === pn.key) || multiSel.includes(pn.key)}
+                selected={(selection?.kind === 'panel' && (selection.key === pn.key || (selection.key.startsWith('cajon-') && pn.key.startsWith(selection.key.split('-').slice(0, 2).join('-') + '-')))) || multiSel.includes(pn.key)}
                 onSelect={(e) => {
                   // herramienta Tabla / Medir: el clic sigue hasta el perfil que está detrás de la tabla
                   if (tool === 'tabla' || tool === 'medir') return;
                   e.stopPropagation();
                   if (!clickAllowed()) return;
+                  if (tool === 'cajon') return createDrawer(e);
                   if (tool === 'agregar') {
                     if (cand && !('error' in cand) && cand.fromKey === pn.key) {
                       const id = addExtra(cand.def);
@@ -1071,6 +1123,7 @@ export default function Viewer({ model }: { model: Model }) {
                 onMove={onPanelMove(pn)}
                 onOut={() => tool === 'agregar' && setCand((c) => (c && c.fromKey === pn.key ? null : c))}
               />
+              </group>
             ))}
         {flags.explode === 0 && <Accessories prims={accPrims} groups={accGroups} selectedId={selection?.kind === 'accessory' ? selection.key : null} onClick={onAccClick} />}
         </group>

@@ -184,6 +184,9 @@ function ViewportTools() {
         <button className={`btn ${tool === 'tornillo' ? 'on' : ''}`} title="Colocar un tornillo: se imanta a los orificios de la pieza de atrás (Esc para salir)" onClick={() => (useStore.getState().setMoving(null), setTool(tool === 'tornillo' ? 'seleccionar' : 'tornillo'))}>
           ＋ Tornillo
         </button>
+        <button className={`btn ${tool === 'cajon' ? 'on' : ''}`} title="Agregar un cajón armado en un hueco: clic en el piso del hueco (frente, caja, fondo, rieles y tornillos se arman solos) · Esc para salir" onClick={() => setTool(tool === 'cajon' ? 'seleccionar' : 'cajon')}>
+          ＋ Cajón
+        </button>
         <button className={`btn ${tool === 'medir' ? 'on' : ''}`} title="Medir entre dos puntos: se imanta a esquinas, aristas y caras de las piezas (R)" onClick={() => setTool(tool === 'medir' ? 'seleccionar' : 'medir')}>
           Medir
         </button>
@@ -472,7 +475,8 @@ export default function App() {
           st.setTool('seleccionar');
           st.setMoveMode(true);
           toast('Arrastrá las flechas para mover la tabla · M o Esc para terminar');
-        } else if (sel?.kind === 'panel') toast('Es la tabla del diseño base: se mueve con las medidas de la izquierda. Las tablas agregadas sí se mueven con M.');
+        } else if (sel?.kind === 'panel' && sel.key.startsWith('cajon-')) toast('El cajón se ubica con las medidas del hueco (panel derecho).');
+        else if (sel?.kind === 'panel') toast('Es la tabla del diseño base: se mueve con las medidas de la izquierda. Las tablas agregadas sí se mueven con M.');
         else if (sel?.kind === 'member') toast('Es una pieza del diseño base: se mueve con las medidas de la izquierda. Con "Comenzar a editar pieza por pieza" (panel izquierdo) todas pasan a moverse solas.');
         else toast('Seleccioná un perfil o una tabla para moverlo.');
         return;
@@ -521,6 +525,10 @@ export default function App() {
         removeMember(sel.key.split('~')[0]);
         select(null);
         toast('Tabla eliminada · Ctrl+Z para deshacer');
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel?.kind === 'panel' && sel.key.startsWith('cajon-')) {
+        useStore.getState().removeDrawer(sel.key.split('-')[1]);
+        toast('Cajón eliminado · Ctrl+Z para deshacer');
       }
     };
     window.addEventListener('keydown', h);

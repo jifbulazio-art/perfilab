@@ -2,6 +2,7 @@ import { isGlassMaterial } from '../typologies/rectFrame';
 import { Fragment, useState } from 'react';
 import { kindOfKey, useStore } from '../state/store';
 import { dryRunProject } from '../state/history';
+import { SLIDES, drawerDefaults } from '../engine/drawers';
 import { useProject } from '../state/useModel';
 import { getTypology } from '../typologies/registry';
 import type { Model } from '../engine/model';
@@ -9,7 +10,7 @@ import { markOf } from '../engine/cutlist';
 import { bendingProps } from '../engine/structural';
 import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
-import type { JointSpec, Member, Panel, ProfileModel } from '../domain/types';
+import type { DrawerDef, JointSpec, Member, Panel, ProfileModel, Vec3 } from '../domain/types';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
@@ -225,7 +226,8 @@ export function removeMany(keys: string[]) {
   const st = useStore.getState();
   // primero los agregados (pueden depender de piezas base)
   // tablas: por tabla (no por parte); la principal no se borra desde acá
-  keys = [...new Set(keys.map((k) => k.split('~')[0]))].filter((k) => !k.startsWith('tabla') || k.startsWith('tabla-extra-'));
+  for (const id of new Set(keys.filter((k) => k.startsWith('cajon-')).map((k) => k.split('-')[1]))) st.removeDrawer(id);
+  keys = [...new Set(keys.map((k) => k.split('~')[0]))].filter((k) => !k.startsWith('cajon-') && (!k.startsWith('tabla') || k.startsWith('tabla-extra-')));
   for (const k of [...keys].sort((a, b) => Number(b.startsWith('extra-')) - Number(a.startsWith('extra-')))) st.removeMember(k);
   st.select(null);
   toast(`${keys.length} piezas eliminadas · Ctrl+Z para deshacer`);
@@ -944,6 +946,167 @@ function PanelMultiInspector({ keys, model }: { keys: string[]; model: Model }) 
   );
 }
 
+// ---------------------------------------------------------------- cajones
+function DrawerInspector({ id, model }: { id: string; model: Model }) {
+  const project = useProject();
+  const catalog = useStore((s) => s.catalog);
+  const open = useStore((s) => !!s.drawersOpen[id]);
+  const d = (project.drawers ?? []).find((x) => x.id === id);
+  if (!d) return null;
+  const o = drawerDefaults(d);
+  const up = (patch: Partial<DrawerDef>) => useStore.getState().updateDrawer(d.id, patch);
+  const fa = d.front[0] === 'x' ? 0 : 1;
+  const la = 1 - fa;
+  const W = d.max[la] - d.min[la];
+  const H = d.max[2] - d.min[2];
+  const D = d.max[fa] - d.min[fa];
+  const parts = model.assembly.panels.filter((p) => p.key.startsWith(`cajon-${d.id}-`));
+  const name = parts[0]?.group ?? d.name ?? 'Cajón';
+  const sl = SLIDES[o.slide];
+  const avail = D - (o.mount === 'embutido' ? o.frontT : 0) - 10;
+  const lens = sl.lengths.filter((x) => x <= avail);
+  const hw = model.assembly.hardware.filter((h) => h.reason.startsWith(`${name}:`));
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const matSel = (value: string | null | undefined, key: 'frontMaterialId' | 'boxMaterialId' | 'bottomMaterialId', first: string) => (
+    <PreviewSelect
+      value={value ?? ''}
+      options={[{ value: '', label: first }, ...catalog.surfaces.map((m) => ({ value: m.id, label: m.name }))]}
+      onPreview={(v) => {
+        const st = useStore.getState();
+        if (v === null) return st.setPreview(null);
+        const p = dryRunProject(() => up({ [key]: v || null }));
+        st.setPreview(p ? () => p : null);
+      }}
+      onChange={(v) => up({ [key]: v || null })}
+    />
+  );
+  // medidas del hueco: el frente queda fijo; ancho crece hacia la derecha / atrás, alto hacia arriba, profundidad hacia adentro
+  const setW = (v: number) => {
+    const max = [...d.max] as Vec3;
+    max[la] = d.min[la] + v;
+    up({ max });
+  };
+  const setH = (v: number) => up({ max: [d.max[0], d.max[1], d.min[2] + v] });
+  const setD = (v: number) => {
+    const min = [...d.min] as Vec3;
+    const max = [...d.max] as Vec3;
+    if (d.front[1] === '-') max[fa] = d.min[fa] + v;
+    else min[fa] = d.max[fa] - v;
+    up({ min, max });
+  };
+  return (
+    <Section title={`${name} (armado automático)`}>
+      <div className="small muted" style={{ marginBottom: 6 }}>
+        Se arma solo dentro del hueco: frente, 2 costados, contrafrente, trasera, fondo en ranura, par de rieles y tornillos. Cambiá lo que quieras: todo se recalcula.
+      </div>
+      <Field label="Riel" wide help={catalog.components.find((c) => c.id === o.slide)?.notes}>
+        <ActSelect value={o.slide} onChange={(e) => up({ slide: e.target.value, slideLen: undefined })}>
+          {Object.entries(SLIDES).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v.label} (luz {v.clear} mm por lado)
+            </option>
+          ))}
+        </ActSelect>
+      </Field>
+      <Field label="Largo del riel" wide>
+        <ActSelect value={d.slideLen ? String(d.slideLen) : ''} onChange={(e) => up({ slideLen: e.target.value ? Number(e.target.value) : undefined })}>
+          <option value="">El mayor que entra{lens.length ? ` (${lens[lens.length - 1]} mm)` : ''}</option>
+          {lens.map((x) => (
+            <option key={x} value={String(x)}>
+              {x} mm
+            </option>
+          ))}
+        </ActSelect>
+      </Field>
+      <div className="small muted" style={{ margin: '8px 0 2px' }}>Hueco (medidas máximas)</div>
+      <Field label="Ancho">
+        <NumInput value={r1(W)} onChange={(v) => v && setW(Math.max(80, v))} unit="mm" step={5} />
+      </Field>
+      <Field label="Alto">
+        <NumInput value={r1(H)} onChange={(v) => v && setH(Math.max(40, v))} unit="mm" step={5} />
+      </Field>
+      <Field label="Profundidad">
+        <NumInput value={r1(D)} onChange={(v) => v && setD(Math.max(150, v))} unit="mm" step={5} />
+      </Field>
+      <Field label="Se abre hacia" wide>
+        <ActSelect value={d.front} onChange={(e) => up({ front: e.target.value as DrawerDef['front'] })}>
+          <option value="y-">Adelante</option>
+          <option value="y+">Atrás</option>
+          <option value="x-">La izquierda</option>
+          <option value="x+">La derecha</option>
+        </ActSelect>
+      </Field>
+      <div className="small muted" style={{ margin: '8px 0 2px' }}>Frente (tapa)</div>
+      <Field label="Montaje" wide>
+        <ActSelect value={o.mount} onChange={(e) => up({ mount: e.target.value as 'embutido' | 'superpuesto' })}>
+          <option value="embutido">Embutido: dentro del hueco, al ras</option>
+          <option value="superpuesto">Superpuesto: por delante, tapa el hueco</option>
+        </ActSelect>
+      </Field>
+      {o.mount === 'embutido' ? (
+        <Field label="Luz alrededor" help="Separación entre el frente y el hueco, en cada lado.">
+          <NumInput value={o.gap} onChange={(v) => v != null && up({ gap: Math.max(0, v) })} unit="mm" step={0.5} />
+        </Field>
+      ) : (
+        <Field label="Pasa del hueco" help="Cuánto sobresale el frente más allá del hueco en cada lado (tapa el canto de los costados).">
+          <NumInput value={o.overlap} onChange={(v) => v != null && up({ overlap: v })} unit="mm" step={1} />
+        </Field>
+      )}
+      <Field label="Espesor">
+        <NumInput value={o.frontT} onChange={(v) => v && up({ frontT: Math.max(6, v) })} unit="mm" step={1} />
+      </Field>
+      <Field label="Material" wide>
+        {matSel(d.frontMaterialId, 'frontMaterialId', 'Igual a la tabla principal')}
+      </Field>
+      <div className="small muted" style={{ margin: '8px 0 2px' }}>Caja</div>
+      <Field label="Espesor" help="12–15 mm es lo habitual (MDF, multilaminado o melamina). 15 mm aguanta bien tornillos de canto.">
+        <NumInput value={o.boxT} onChange={(v) => v && up({ boxT: Math.max(9, v) })} unit="mm" step={1} />
+      </Field>
+      <Field label="Material" wide>
+        {matSel(d.boxMaterialId, 'boxMaterialId', 'Igual al frente')}
+      </Field>
+      <Field label="Fondo" help="3 mm hasta ~50 cm de ancho; 5,5 mm en cajones grandes o con peso.">
+        <NumInput value={o.bottomT ?? (W - 2 * SLIDES[o.slide].clear - 2 * o.boxT > 550 ? 5.5 : 3)} onChange={(v) => v && up({ bottomT: Math.max(2, v) })} unit="mm" step={0.5} />
+      </Field>
+      <Field label="Material del fondo" wide>
+        {matSel(d.bottomMaterialId, 'bottomMaterialId', 'Fibroplus blanco (habitual)')}
+      </Field>
+      <div className="small muted" style={{ margin: '10px 0 4px' }}>Piezas</div>
+      <table className="small" style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <tbody>
+          {parts.map((p) => {
+            const f = p.cut ?? panelFace(p);
+            return (
+              <tr key={p.key} style={{ cursor: 'pointer' }} onClick={() => useStore.getState().select({ kind: 'panel', key: p.key })} title={(p.works ?? []).join(' · ')}>
+                <td style={{ padding: '1px 4px 1px 0' }}><span className="pid">{p.id}</span></td>
+                <td>{p.label.split(' · ')[1]}</td>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{r1(f[0])} × {r1(f[1])} × {r1(panelThickness(p))}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {hw.length > 0 && (
+        <div className="small" style={{ marginTop: 6 }}>
+          {hw.map((h, i) => (
+            <div key={i}>
+              {h.qty} × {catalog.components.find((c) => c.id === h.itemId)?.name ?? h.itemId}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="row" style={{ gap: 6, marginTop: 8 }}>
+        <button className={`btn sm ${open ? 'on' : ''}`} title="Sólo para ver: abre o cierra el cajón en el 3D" onClick={() => useStore.getState().toggleDrawerOpen(d.id)}>
+          {open ? 'Cerrar cajón' : 'Abrir cajón'}
+        </button>
+        <button className="btn sm" onClick={() => (useStore.getState().removeDrawer(d.id), toast('Cajón eliminado · Ctrl+Z para deshacer'))}>
+          Eliminar cajón
+        </button>
+      </div>
+    </Section>
+  );
+}
+
 export default function RightPanel({ model }: { model: Model }) {
   const sel = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
@@ -1013,10 +1176,12 @@ export default function RightPanel({ model }: { model: Model }) {
           </dl>
           {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>Las esquinas de la lengüeta van recortadas. La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
           {!panel.normal && !clearPanel(panel) && <GrainControl panel={panel} />}
-          {!panel.key.startsWith('tabla-extra-') && <div className="small muted" style={{ marginTop: 6 }}>Es la tabla del diseño base. Cualquier perfil que la atraviese la recorta (o la divide en partes). Si preferís armar vos las tablas, apagá "Superficie de apoyo" a la izquierda y usá + Tabla.</div>}
+          {panel.works?.length ? <div className="small" style={{ marginTop: 6 }}><b>Trabajos:</b> {panel.works.join(' · ')}</div> : null}
+          {!panel.key.startsWith('tabla-extra-') && !panel.key.startsWith('cajon-') && <div className="small muted" style={{ marginTop: 6 }}>Es la tabla del diseño base. Cualquier perfil que la atraviese la recorta (o la divide en partes). Si preferís armar vos las tablas, apagá "Superficie de apoyo" a la izquierda y usá + Tabla.</div>}
         </Section>
       )}
       {panel && panel.key.startsWith('tabla-extra-') && <ExtraPanelEditor pkey={panel.key} model={model} />}
+      {panel && panel.key.startsWith('cajon-') && <DrawerInspector id={panel.key.split('-')[1]} model={model} />}
       {!sel && <Overview model={model} />}
     </aside>
   );

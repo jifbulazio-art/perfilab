@@ -243,6 +243,20 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
       info: { title: it?.name ?? 'Tope de goma', lines: [['Medida', `Ø${pd.d} × ${Math.round((pd.top - pd.base[2]) * 10) / 10} mm`], ['Material', it?.material ?? 'goma'], ['Nota', it?.notes ?? '']], ref: { type: 'pad' } },
     });
   }
+  // ------------------------------------------------------- rieles de cajones
+  for (const sl of asm.slides ?? []) {
+    const it = comp(sl.itemId);
+    out.push({
+      id: `riel-${sl.id}`,
+      kind: 'box',
+      group: 'herrajes',
+      center: [(sl.min[0] + sl.max[0]) / 2, (sl.min[1] + sl.max[1]) / 2, (sl.min[2] + sl.max[2]) / 2],
+      size: [sl.max[0] - sl.min[0], sl.max[1] - sl.min[1], sl.max[2] - sl.min[2]],
+      color: sl.itemId === 'riel-epoxi' ? '#e9e7e1' : '#9da3aa',
+      metal: sl.itemId === 'riel-epoxi' ? 0 : 0.7,
+      info: { title: it?.name ?? 'Riel de cajón', lines: [['Cajón', sl.drawer], ['Largo', `${sl.length} mm`], ['Nota', it?.notes ?? '']], ref: { type: 'pad' } },
+    });
+  }
   return out;
 }
 

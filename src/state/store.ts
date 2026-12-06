@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Catalog, ExtraMember, ExtraPanel, FreeScrew, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
+import type { Catalog, DrawerDef, ExtraMember, ExtraPanel, FreeScrew, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
@@ -88,6 +88,12 @@ interface State {
   updateExtraMembers: (patches: Record<string, Partial<ExtraMember>>) => void;
   addExtraPanel: (def: Omit<ExtraPanel, 'id'>) => string;
   updateExtraPanel: (id: string, patch: Partial<ExtraPanel>) => void;
+  addDrawer: (def: Omit<DrawerDef, 'id'>) => string;
+  /** sólo vista: cajones abiertos en el 3D */
+  drawersOpen: Record<string, boolean>;
+  toggleDrawerOpen: (id: string) => void;
+  updateDrawer: (id: string, patch: Partial<DrawerDef>) => void;
+  removeDrawer: (id: string) => void;
   setMemberColor: (key: string, color: string | null) => void;
   addFreeScrew: (def: Omit<FreeScrew, 'id'>) => string;
   updateFreeScrew: (id: string, def: Partial<FreeScrew>) => void;
@@ -95,7 +101,7 @@ interface State {
   /** tornillo que se está moviendo con la herramienta (de una unión o libre) */
   moving: { jointKey: string; uv: [number, number] } | { freeId: string } | null;
   setMoving: (m: State['moving']) => void;
-  tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla' | 'medir';
+  tool: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla' | 'medir' | 'cajon';
   /** copiar de otra pieza: se espera el clic sobre la pieza origen */
   copyPick: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' | 'tabla' } | null;
   setCopyPick: (c: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' | 'tabla' } | null) => void;
@@ -127,7 +133,7 @@ interface State {
   pickOpen: boolean;
   setPickOpen: (on: boolean) => void;
   setAddHint: (h: string | null) => void;
-  setTool: (t: 'seleccionar' | 'agregar' | 'escuadras' | 'tornillo' | 'tabla' | 'medir') => void;
+  setTool: (t: State['tool']) => void;
   restoreMembers: () => void;
 
   newProject: (typologyId: string) => void;
@@ -161,7 +167,7 @@ const first = newProjectFromTypology('escritorio', 'Escritorio de referencia 150
 first.saved = snapshotOf(first);
 
 /** las claves de tablas empiezan con "tabla"; el resto de lo multi-seleccionable son perfiles */
-export const kindOfKey = (k: string): 'member' | 'panel' => (k.startsWith('tabla') ? 'panel' : 'member');
+export const kindOfKey = (k: string): 'member' | 'panel' => (k.startsWith('tabla') || k.startsWith('cajon-') ? 'panel' : 'member');
 
 const stamp = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString() });
 
@@ -271,6 +277,15 @@ export const useStore = create<State>()(
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: [...(p.extraPanels ?? []), { ...def, id }] }) : p)) }));
         return id;
       },
+      drawersOpen: {},
+      toggleDrawerOpen: (id) => set((s) => ({ drawersOpen: { ...s.drawersOpen, [id]: !s.drawersOpen[id] } })),
+      addDrawer: (def) => {
+        const id = Math.random().toString(36).slice(2, 7);
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, drawers: [...(p.drawers ?? []), { ...def, id }] }) : p)) }));
+        return id;
+      },
+      updateDrawer: (id, patch) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, drawers: (p.drawers ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
+      removeDrawer: (id) => set((s) => ({ selection: null, multi: [], projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, drawers: (p.drawers ?? []).filter((e) => e.id !== id) }) : p)) })),
       updateExtraPanel: (id, patch) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: (p.extraPanels ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
       addExtraMember: (def) => {
         const id = Math.random().toString(36).slice(2, 8);
@@ -447,7 +462,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen };
+          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -463,6 +478,7 @@ export const useStore = create<State>()(
         p.params = structuredClone(t.params);
         p.extraMembers = structuredClone(t.extraMembers ?? []);
         p.extraPanels = structuredClone(t.extraPanels ?? []);
+        p.drawers = structuredClone(t.drawers ?? []);
         p.removed = [...(t.removed ?? [])];
         p.jointOverrides = structuredClone(t.jointOverrides ?? {});
         p.memberColors = { ...(t.memberColors ?? {}) };
@@ -491,7 +507,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 9,
+      version: 10,
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {
@@ -513,11 +529,12 @@ export const useStore = create<State>()(
           const hasC = new Set(st.catalog.components.map((x) => x.id));
           st.catalog = { ...st.catalog, version: 4, surfaces: [...st.catalog.surfaces, ...fresh.surfaces.filter((x) => !hasS.has(x.id))], components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
         }
-        if (version < 9 && st.catalog) {
-          // v7–v9: más tipos de vidrio y espejos (se agregan sin tocar lo editado)
+        if (version < 10 && st.catalog) {
+          // v7–v10: más vidrios, espejos, fondo de cajón, rieles y tornillos para madera (se agregan sin tocar lo editado)
           const fresh = createDefaultCatalog();
           const hasS = new Set(st.catalog.surfaces.map((x) => x.id));
-          st.catalog = { ...st.catalog, surfaces: [...st.catalog.surfaces, ...fresh.surfaces.filter((x) => !hasS.has(x.id))] };
+          const hasC = new Set(st.catalog.components.map((x) => x.id));
+          st.catalog = { ...st.catalog, surfaces: [...st.catalog.surfaces, ...fresh.surfaces.filter((x) => !hasS.has(x.id))], components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
         }
         if (version < 4 && st.templates) {
           // v4: diseños con el mismo nombre se sobrescriben → quedarse con el más nuevo de cada nombre
@@ -532,7 +549,7 @@ export const useStore = create<State>()(
         return st as State;
       },
       // los cambios sin guardar NO se escriben: al recargar, cada proyecto vuelve a su último "Guardar"
-      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects.map((p) => (p.saved ? { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, ...p.saved } : p)), currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
+      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects.map((p) => (p.saved ? { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, drawers: undefined, ...p.saved } : p)), currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
     },
   ),
 );
@@ -546,6 +563,7 @@ export function snapshotOf(p: Project): ProjectSnapshot {
     jointOverrides: p.jointOverrides,
     extraMembers: p.extraMembers ?? [],
     extraPanels: p.extraPanels ?? [],
+    ...(p.drawers?.length ? { drawers: p.drawers } : {}),
     memberColors: p.memberColors ?? {},
     freeScrews: p.freeScrews ?? [],
     endCaps: p.endCaps ?? {},
