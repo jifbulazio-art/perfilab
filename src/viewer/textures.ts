@@ -151,18 +151,22 @@ export function brushedTexture(color: string, strength: number): THREE.CanvasTex
 // ---------------------------------------------------------------- fotos reales
 // Texturas fotográficas CC0 (Poly Haven / ambientCG) en public/texturas,
 // graduadas a madera terminada. size = lado real que representa la foto (mm).
-export const WOOD_PHOTOS: Record<string, { file: string; size: number }> = {
+/**
+ * env: reflejo del entorno; tint: multiplica el color (la escena aclara mucho;
+ * sin esto las maderas muy oscuras se ven grises).
+ */
+export const WOOD_PHOTOS: Record<string, { file: string; size: number; env?: number; tint?: string }> = {
   roble: { file: 'roble', size: 1830 },
   nogal: { file: 'nogal', size: 1000 },
-  'roble-negro': { file: 'roble-negro', size: 1000 },
-  'fresno-negro': { file: 'fresno-negro', size: 1000 },
+  'roble-negro': { file: 'roble-negro', size: 1000, env: 0.3, tint: '#c4c4c4' },
+  'fresno-negro': { file: 'fresno-negro', size: 1000, env: 0.3, tint: '#c4c4c4' },
   fresno: { file: 'fresno', size: 1000 },
   pino: { file: 'pino', size: 740 },
   paraiso: { file: 'paraiso', size: 1000 },
   cerejeira: { file: 'cerejeira', size: 1000 },
   guatambu: { file: 'guatambu', size: 1000 },
   eucalipto: { file: 'eucalipto', size: 1000 },
-  wengue: { file: 'wengue', size: 1000 },
+  wengue: { file: 'wengue', size: 1000, env: 0.4, tint: '#a8a8a8' },
   multilaminado: { file: 'multilaminado', size: 500 },
 };
 const PLY_EDGE = { file: 'canto-multilaminado', pliesInImage: 40, widthMm: 60 };
@@ -194,10 +198,12 @@ function photo(file: string): THREE.Texture {
 }
 
 /** Veta fotográfica de una especie, en UV de mm. vScale: para cantos con V normalizada al espesor. */
-function woodPhoto(species: string | null | undefined, seed: number, vScaleMm?: number): THREE.Texture | null {
+function woodPhoto(species: string | null | undefined, seed: number, vScaleMm?: number): (THREE.Texture & { env?: number; tint?: string }) | null {
   const p = species ? WOOD_PHOTOS[species] : undefined;
   if (!p) return null;
-  const t = photo(p.file);
+  const t = photo(p.file) as THREE.Texture & { env?: number; tint?: string };
+  t.env = p.env;
+  t.tint = p.tint;
   t.repeat.set(1 / p.size, vScaleMm ? vScaleMm / p.size : 1 / p.size);
   t.offset.set((seed * 0.173) % 1, (seed * 0.311) % 1);
   return t;
@@ -224,11 +230,14 @@ export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickn
     return new THREE.MeshPhysicalMaterial({ color: glass ? '#7fc4b2' : '#e6f2f6', roughness: 0.1, metalness: 0, transparent: true, opacity: glass ? 0.8 : 0.45, depthWrite: false });
   }
   // laca / barniz: menos rugosa y con una capa transparente (más reflejo cuanto más brillante)
-  const woodMat = (o: THREE.MeshStandardMaterialParameters) => {
+  const woodMat = (o: THREE.MeshStandardMaterialParameters, darkWood = false) => {
     const c = look.coat;
-    if (!c) return new THREE.MeshStandardMaterial(o);
+    // maderas muy oscuras: menos brillo especular (si no, la luz las agrisa)
+    const dark = darkWood ? { specularIntensity: 0.25 } : null;
+    if (!c && !dark) return new THREE.MeshStandardMaterial(o);
+    if (!c) return new THREE.MeshPhysicalMaterial({ ...o, ...dark });
     const k = c === 'mate' ? { roughness: 0.5, clearcoat: 0.15, clearcoatRoughness: 0.6 } : c === 'satinado' ? { roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.28 } : { roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.04 };
-    return new THREE.MeshPhysicalMaterial({ ...o, ...k });
+    return new THREE.MeshPhysicalMaterial({ ...o, ...k, ...(dark ?? {}) });
   };
   if (!textured) {
     const c = kind === 'face' ? look.face.color : look.edge.type === 'visible' ? (look.face.type === 'fenolico' ? '#8a5a3a' : look.coreColor) : look.edge.color;
@@ -242,14 +251,14 @@ export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickn
     if (look.core === 'aglomerado' && f.type === 'natural') return new THREE.MeshStandardMaterial({ map: tiled(particleTexture(look.coreColor, true), 300, 300, seed), roughness: 0.85 });
     const sp = f.type === 'chapa' ? f.species : look.core === 'multilaminado' ? 'multilaminado' : f.species ?? look.coreSpecies;
     const ph = woodPhoto(sp, seed);
-    if (ph) return woodMat({ map: ph, roughness: 0.55, metalness: 0 });
+    if (ph) return woodMat({ map: ph, roughness: ph.env ? 0.8 : 0.55, metalness: 0, envMapIntensity: ph.env ?? 1, ...(ph.tint ? { color: ph.tint } : {}) }, !!ph.tint);
     return woodMat({ map: tiled(woodTexture(f.color, (f.species?.length ?? 3) + 1), WOOD_TILE_U, WOOD_TILE_V, seed), roughness: 0.6 });
   }
   const e = look.edge;
   if (e.type === 'tapacanto-melamina') return new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.45 });
   if (e.type === 'tapacanto-madera') {
     const ph = woodPhoto(e.species, seed + 3, thickness);
-    if (ph) return woodMat({ map: ph, roughness: 0.55 });
+    if (ph) return woodMat({ map: ph, roughness: ph.env ? 0.8 : 0.55, envMapIntensity: ph.env ?? 1, ...(ph.tint ? { color: ph.tint } : {}) }, !!ph.tint);
     const t = tiled(woodTexture(e.color, (e.species?.length ?? 5) + 7), WOOD_TILE_U, 1, seed);
     t.repeat.set(1 / WOOD_TILE_U, thickness / WOOD_TILE_V);
     return woodMat({ map: t, roughness: 0.6 });
@@ -264,7 +273,7 @@ export function panelFaceMaterial(look: PanelLook, kind: 'face' | 'edge', thickn
   }
   if (look.core === 'macizo') {
     const ph = woodPhoto(look.coreSpecies, seed + 5, thickness);
-    if (ph) return woodMat({ map: ph, roughness: 0.65 });
+    if (ph) return woodMat({ map: ph, roughness: ph.env ? 0.8 : 0.65, envMapIntensity: ph.env ?? 1, ...(ph.tint ? { color: ph.tint } : {}) }, !!ph.tint);
     const t = tiled(woodTexture(look.face.color, 9), WOOD_TILE_U, 1, seed);
     t.repeat.set(1 / WOOD_TILE_U, thickness / WOOD_TILE_V);
     return woodMat({ map: t, roughness: 0.7 });

@@ -96,15 +96,26 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
 }) {
   const baseGeom = useMemo(() => profileGeometry(p, m.length), [p, m.length]);
   const geom = useMemo(() => (ghost ? baseGeom : drilledGeometry(baseGeom, m, p)), [baseGeom, m, p, ghost]);
+  // seleccionado: contorno naranja (sin teñir la pieza, así se ve el color real)
   const edges = useMemo(() => (technical ? new THREE.EdgesGeometry(geom, 25) : null), [geom, technical]);
+  // seleccionado (vista normal): caja naranja alrededor del perfil, sin teñirlo
+  const selBox = useMemo(() => {
+    if (!selected || technical) return null;
+    geom.computeBoundingBox();
+    const b = geom.boundingBox!;
+    const sz = b.getSize(new THREE.Vector3()).addScalar(3);
+    const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z));
+    g.translate(...b.getCenter(new THREE.Vector3()).toArray());
+    return g;
+  }, [geom, selected, technical]);
   // ExtrudeGeometry: grupo 0 = cortes de los extremos, grupo 1 = caras a lo largo
   const mats = useMemo(() => {
-    const c = selected ? '#ffb02e' : color;
+    const c = color;
     const em = hovered && !selected ? '#2a4a7a' : '#000000';
     const see = ghost || xray;
     const common = { transparent: !!see, opacity: ghost ? 0.55 : xray ? 0.28 : 1, depthWrite: !see, clippingPlanes: clip, side: THREE.DoubleSide, emissive: new THREE.Color(em) };
-    const side = new THREE.MeshStandardMaterial({ ...common, color: c, map: selected ? null : map, metalness: metal.metalness, roughness: metal.roughness, envMapIntensity: 1.1 });
-    const bare = !!endColor && !selected;
+    const side = new THREE.MeshStandardMaterial({ ...common, color: c, map, metalness: metal.metalness, roughness: metal.roughness, envMapIntensity: 1.1 });
+    const bare = !!endColor;
     const cap = bare
       ? new THREE.MeshStandardMaterial({ ...common, color: endColor, metalness: 0.6, roughness: 0.6 })
       : new THREE.MeshStandardMaterial({ ...common, color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.08), metalness: Math.max(0, metal.metalness - 0.25), roughness: Math.min(1, metal.roughness + 0.25) });
@@ -127,6 +138,11 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
       {edges && (
         <lineSegments geometry={edges}>
           <lineBasicMaterial color={selected ? '#b35c00' : '#1b1e24'} clippingPlanes={clip} />
+        </lineSegments>
+      )}
+      {selBox && (
+        <lineSegments geometry={selBox} renderOrder={4} raycast={() => null}>
+          <lineBasicMaterial color="#ffb02e" clippingPlanes={clip} depthTest={false} transparent opacity={0.95} />
         </lineSegments>
       )}
     </group>
@@ -154,12 +170,21 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
     return { geo: g, edges: new THREE.EdgesGeometry(g, 30) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size, radius, nkey, min, normal]);
+  // seleccionada: caja naranja alrededor (sin teñir la tabla, así se ve su terminación real)
+  const selBox = useMemo(() => {
+    if (!selected) return null;
+    geo.computeBoundingBox();
+    const b = geo.boundingBox!;
+    const sz = b.getSize(new THREE.Vector3()).addScalar(3);
+    const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(sz.x, sz.y, sz.z));
+    g.translate(...b.getCenter(new THREE.Vector3()).toArray());
+    return g;
+  }, [geo, selected]);
   const mats = useMemo(() => {
     if (technical) return null;
     const m = [panelFaceMaterial(look, 'face', size[2], textured, seed), panelFaceMaterial(look, 'edge', size[2], textured, seed)];
     for (const x of m) {
       x.clippingPlanes = clip;
-      if (selected) x.emissive = new THREE.Color('#5a3a00');
     }
     return m;
   }, [look, size, textured, seed, technical, selected, clip]);
@@ -175,6 +200,11 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       <lineSegments geometry={edges}>
         <lineBasicMaterial color={technical ? '#1b1e24' : look.core === 'vidrio' ? '#5fa595' : look.core === 'acrilico' ? '#9fb8c0' : '#3d3126'} transparent opacity={technical ? 1 : look.core === 'vidrio' || look.core === 'acrilico' ? 0.7 : 0.25} clippingPlanes={clip} />
       </lineSegments>
+      {selBox && (
+        <lineSegments geometry={selBox} renderOrder={4} raycast={() => null}>
+          <lineBasicMaterial color="#ffb02e" clippingPlanes={clip} depthTest={false} transparent opacity={0.95} />
+        </lineSegments>
+      )}
     </group>
   );
 }

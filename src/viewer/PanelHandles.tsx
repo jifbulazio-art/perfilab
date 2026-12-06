@@ -48,7 +48,8 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model }: { axis: 0
   const { camera, gl } = useThree();
   const catalog = useStore((s) => s.catalog);
   const [hot, setHot] = useState(false);
-  const r = Math.max(9, Math.min(22, Math.max(box[0][1] - box[0][0], box[1][1] - box[1][0], box[2][1] - box[2][0]) * 0.02));
+  // mismo tamaño que las manijas de los perfiles
+  const r = 10;
   const pos: Vec3 = [0, 0, 0];
   pos[axis] = box[axis][side] + (side ? 1 : -1) * (r + 3);
   pos[other] = (box[other][0] + box[other][1]) / 2;
@@ -155,18 +156,12 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model }: { axis: 0
     window.addEventListener('pointerup', up);
   };
 
-  // flecha doble sobre el eje del borde (coordenadas del mueble; el cilindro va sobre Y)
-  const rot: [number, number, number] = axis === 0 ? [0, 0, Math.PI / 2] : axis === 2 ? [Math.PI / 2, 0, 0] : [0, 0, 0];
   const color = hot ? '#ffd166' : '#ffb02e';
   return (
     <group position={pos}>
       <mesh onPointerDown={onDown} onPointerOver={(ev) => (ev.stopPropagation(), setHot(true), (gl.domElement.style.cursor = 'grab'))} onPointerOut={() => (setHot(false), (gl.domElement.style.cursor = ''))} renderOrder={5}>
         <sphereGeometry args={[r, 20, 14]} />
         <meshBasicMaterial color={color} transparent opacity={0.9} depthTest={false} />
-      </mesh>
-      <mesh rotation={rot} renderOrder={6} raycast={() => null}>
-        <cylinderGeometry args={[r * 0.18, r * 0.18, r * 3.2, 8]} />
-        <meshBasicMaterial color={color} transparent opacity={0.75} depthTest={false} />
       </mesh>
     </group>
   );
