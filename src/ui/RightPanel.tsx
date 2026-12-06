@@ -2,7 +2,7 @@ import { isGlassMaterial } from '../typologies/rectFrame';
 import { Fragment, useState } from 'react';
 import { kindOfKey, useStore } from '../state/store';
 import { dryRunProject } from '../state/history';
-import { SLIDES, drawerDefaults } from '../engine/drawers';
+import { SLIDES, drawerDefaults, drawerInterior } from '../engine/drawers';
 import { useProject } from '../state/useModel';
 import { getTypology } from '../typologies/registry';
 import type { Model } from '../engine/model';
@@ -1014,6 +1014,18 @@ function DrawerInspector({ id, model }: { id: string; model: Model }) {
       <div className="small muted" style={{ marginBottom: 6 }}>
         Se arma solo dentro del hueco: frente, 2 costados, contrafrente, trasera, fondo en ranura, par de rieles y tornillos. Cambiá lo que quieras: todo se recalcula.
       </div>
+      {(() => {
+        const ins = drawerInterior(parts, d.front);
+        return ins ? (
+          <div style={{ margin: '0 0 8px', padding: '6px 8px', background: '#16262a', border: '1px solid #1f5a52', borderRadius: 4 }}>
+            <div className="small" style={{ color: '#4cd9b0', fontWeight: 600 }}>Espacio útil adentro</div>
+            <div style={{ fontFamily: 'var(--mono, monospace)', fontSize: 13 }}>
+              {ins.w} ancho × {ins.d} profundo × {ins.h} alto mm
+            </div>
+            <div className="small muted">Entre las 4 paredes, desde el fondo hasta el canto de arriba de los costados (ya descontados rieles, espesores y contrafrente).</div>
+          </div>
+        ) : null;
+      })()}
       <Field label="Riel" wide help={catalog.components.find((c) => c.id === o.slide)?.notes}>
         <ActSelect value={o.slide} onChange={(e) => up({ slide: e.target.value, slideLen: undefined })}>
           {Object.entries(SLIDES).map(([k, v]) => (

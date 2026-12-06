@@ -1,4 +1,5 @@
 import type { Catalog, Panel } from '../domain/types';
+import { drawerInterior } from '../engine/drawers';
 import { panelFace, panelThickness, planeAxes } from '../domain/geometry';
 import type { Model } from '../engine/model';
 import type { Cell, Prim, Sheet, View } from './ir';
@@ -340,6 +341,10 @@ export function drawerSheets(model: Model, cat: Catalog): Sheet[] {
     push(g.toUpperCase(), 3, 'title');
     const front = parts.find((r) => /frente/i.test(r.label));
     if (front) push(`Frente ${fmt(front.cut[0])} × ${fmt(front.cut[1])} mm`, 2.3);
+    const gp = asm.panels.filter((p) => p.group === g);
+    const fr = gp.find((p) => p.key.endsWith('-frente'));
+    const ins = drawerInterior(gp, fr?.normal === 'x' ? 'x-' : 'y-');
+    if (ins) push(`Espacio útil adentro: ${fmt(ins.w)} ancho × ${fmt(ins.d)} profundo × ${fmt(ins.h)} alto mm`, 2.3, 'title');
     push('Maderas', 2.5, 'title');
     for (const r of parts) push(`  ${r.mark} · ${r.qty} × ${r.label} (${r.ids.join(', ')}): ${fmt(r.cut[0])} × ${fmt(r.cut[1])} × ${fmt(r.t)} mm — ${r.material}`, 2.1);
     push('Herrajes', 2.5, 'title');

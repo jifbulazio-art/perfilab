@@ -270,3 +270,28 @@ export function findDrawerOpening(p: Vec3, members: Member[], panels: Panel[], c
   if (max[la] - min[la] < 80 || max[fa] - min[fa] < 150 || z1 - z0 < 40) return { error: `el hueco es muy chico (${r1(max[la] - min[la])} × ${r1(z1 - z0)} × ${r1(max[fa] - min[fa])} mm)` };
   return { min: min.map(r1) as Vec3, max: max.map(r1) as Vec3, front: fr.f };
 }
+
+/**
+ * Espacio útil adentro del cajón (entre las 4 paredes, desde el fondo hasta el canto de arriba
+ * de los costados), con las piezas ya armadas. `la` = eje del ancho, `fa` = eje de la profundidad.
+ */
+export function drawerInterior(parts: Panel[], front: DrawerDef['front']): { w: number; d: number; h: number } | null {
+  const get = (p: string) => parts.find((x) => x.key.endsWith(`-${p}`));
+  const c1 = get('costado-1');
+  const c2 = get('costado-2');
+  const cf = get('contrafrente');
+  const tr = get('trasera');
+  const fo = get('fondo');
+  if (!c1 || !c2 || !cf || !tr || !fo) return null;
+  const fa = front[0] === 'x' ? 0 : 1;
+  const la = 1 - fa;
+  const lo = (p: Panel, i: number) => p.min[i];
+  const hi = (p: Panel, i: number) => p.min[i] + p.size[i];
+  const [a, b] = lo(c1, la) < lo(c2, la) ? [c1, c2] : [c2, c1];
+  const w = lo(b, la) - hi(a, la);
+  const [f, t] = lo(cf, fa) < lo(tr, fa) ? [cf, tr] : [tr, cf];
+  const d = lo(t, fa) - hi(f, fa);
+  const h = hi(c1, 2) - hi(fo, 2);
+  const r = (v: number) => Math.round(v * 10) / 10;
+  return { w: r(w), d: r(d), h: r(h) };
+}
