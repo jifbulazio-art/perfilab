@@ -379,7 +379,7 @@ export const useStore = create<State>()(
       newProject: (typologyId) => {
         const p = newProjectFromTypology(typologyId);
         p.saved = snapshotOf(p);
-        set((s) => ({ projects: [...s.projects, p], currentId: p.id, selection: null, view: 'diseno' }));
+        set((s) => ({ projects: [...s.projects, p], currentId: p.id, selection: null, view: 'diseno', ...(getTypology(typologyId).blank ? { tool: 'agregar' as const, freeLength: 720 } : {}) }));
       },
       openProject: (id) => set({ currentId: id, selection: null, view: 'diseno' }),
       duplicateProject: (id, asVariant) => {
@@ -432,9 +432,9 @@ export const useStore = create<State>()(
           const prev = s.projects.find((p) => p.baseOf === typologyId);
           if (prev) {
             const p = { ...fresh, id: prev.id, variantGroup: prev.variantGroup ?? prev.id, createdAt: prev.createdAt };
-            return { projects: s.projects.map((x) => (x.id === prev.id ? p : x)), currentId: prev.id, selection: null, view: 'diseno' };
+            return { projects: s.projects.map((x) => (x.id === prev.id ? p : x)), currentId: prev.id, selection: null, view: 'diseno', ...(t.blank ? { tool: 'agregar' as const, freeLength: 720 } : {}) };
           }
-          return { projects: [...s.projects, fresh], currentId: fresh.id, selection: null, view: 'diseno' };
+          return { projects: [...s.projects, fresh], currentId: fresh.id, selection: null, view: 'diseno', ...(t.blank ? { tool: 'agregar' as const, freeLength: 720 } : {}) };
         });
       },
       saveCurrent: () => {

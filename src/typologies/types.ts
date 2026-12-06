@@ -60,6 +60,8 @@ export interface Typology {
   schema: ParamGroup[];
   /** interruptores que generan piezas: ruta del parámetro → prefijos de clave de esas piezas */
   toggleMembers?: Record<string, string[]>;
+  /** arranca vacía (piezas sueltas desde cero); usa la terminación y el piso de la tipología base */
+  blank?: boolean;
   generate?: (params: Record<string, unknown>, catalog: Catalog, ctx?: GenerateContext) => GeneratedStructure;
 }
 

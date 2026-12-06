@@ -4,7 +4,7 @@ import { Grid, Line, OrbitControls, OrthographicCamera, PerspectiveCamera } from
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import type { DrawerDef, Member, Panel, ProfileModel, Vec3 } from '../domain/types';
+import type { DrawerDef, Member, Panel, ProfileModel, Vec3, ExtraMember } from '../domain/types';
 import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
@@ -462,6 +462,8 @@ function LabelProjector({ labels, overlay }: { labels: Label3D[]; overlay: React
   return null;
 }
 
+const FLOOR_KEY = '@suelo';
+
 function CameraRig({ center, size }: { center: Vec3; size: number }) {
   const preset = useStore((s) => s.cameraPreset);
   const pid = useStore((s) => s.currentId);
@@ -767,7 +769,12 @@ export default function Viewer({ model }: { model: Model }) {
       return setAddHint(`Cajón en un hueco de ${Math.round(dcand.max[la] - dcand.min[la])} × ${Math.round(dcand.max[2] - dcand.min[2])} mm, ${Math.round(dcand.max[fa] - dcand.min[fa])} de profundidad · se abre hacia ${({ 'y-': 'adelante', 'y+': 'atrás', 'x-': 'la izquierda', 'x+': 'la derecha' } as const)[dcand.front]} · clic para agregarlo`);
     }
     if (tool !== 'agregar') return;
-    if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla). Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Shift: forzar libre. Sobre la cara cortada (extremo): el nuevo sale perpendicular hacia el lado que apuntes.');
+    if (!cand && !model.assembly.members.length) return setAddHint('Escena vacía: pasá el mouse por el piso y hacé clic donde va la primera pata (se imanta cada 5 mm). El largo de la pata es el "Largo" de arriba; después la estirás con la flecha.');
+    if (cand && !('error' in cand) && cand.fromKey === FLOOR_KEY) {
+      const s = cand.geometry.member.start;
+      return setAddHint(`Pata nueva de ${Math.round(cand.geometry.member.length)} mm en X ${Math.round(s[0])} · Y ${Math.round(s[1])}${cand.targetKey ? ` (alineada con ${cand.targetKey})` : ''} · clic para ponerla`);
+    }
+    if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla), o sobre el piso para poner una pata nueva. Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Shift: forzar libre. Sobre la cara cortada (extremo): el nuevo sale perpendicular hacia el lado que apuntes.');
     if ('error' in cand) return setAddHint(`No se puede: ${cand.error}.`);
     const g = cand.geometry.member;
     const from = model.assembly.members.find((m) => m.key === cand.def.a)?.id ?? model.assembly.panels.find((pn) => pn.key === cand.def.a)?.id;
@@ -830,6 +837,43 @@ export default function Viewer({ model }: { model: Model }) {
     const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, e.nativeEvent.shiftKey, freeLength);
     setCand({ ...c, fromKey: key } as typeof cand);
   };
+  /** piso (herramienta Agregar): pata nueva parada donde se apunta */
+  const floorZ = model.assembly.floorZ ?? 0;
+  const onFloorMove = (e: ThreeEvent<PointerEvent>) => {
+    if (tool !== 'agregar' || flags.explode > 0) return;
+    e.stopPropagation();
+    const legP = catalog.profiles.find((p) => p.id === (project.params.profiles as { legs?: string } | undefined)?.legs) ?? catalog.profiles.find((p) => p.id === model.assembly.members[0]?.profileId) ?? catalog.profiles[0];
+    const hw = legP.width / 2;
+    let x = Math.round(e.point.x / 5) * 5;
+    let y = Math.round(-e.point.z / 5) * 5;
+    // se imanta a la línea de otras patas y bajo los extremos de los perfiles horizontales
+    const xs: [number, string][] = [];
+    const ys: [number, string][] = [];
+    for (const m of model.assembly.members) {
+      if (m.axis === 'z') (xs.push([m.start[0], m.id]), ys.push([m.start[1], m.id]));
+      else if (m.axis === 'x') (ys.push([m.start[1], m.id]), xs.push([m.start[0] + hw, m.id], [m.start[0] + m.length - hw, m.id]));
+      else (xs.push([m.start[0], m.id]), ys.push([m.start[1] + hw, m.id], [m.start[1] + m.length - hw, m.id]));
+    }
+    const tol = 25;
+    const near = (v: number, list: [number, string][]) => list.reduce<[number, string] | null>((b, c) => (Math.abs(c[0] - v) < tol && (!b || Math.abs(c[0] - v) < Math.abs(b[0] - v)) ? c : b), null);
+    const nx = near(x, xs);
+    const ny = near(y, ys);
+    if (nx) x = nx[0];
+    if (ny) y = ny[0];
+    const L = Math.max(20, freeLength);
+    const def: Omit<ExtraMember, 'id'> = { kind: 'fijo', a: '', b: '', dir: 'z', pos: 0, offset: 0, profileId: legP.id, orientation: 'canto', start: [x, y, floorZ], length: L, widthAxis: 'x', role: 'pata', label: 'Pata', to: '@piso' };
+    const free = { kind: 'libre' as const, cap: false, covered: false };
+    const member = { key: 'nuevo', role: 'pata' as const, label: 'Pata', profileId: legP.id, axis: 'z' as const, start: [x, y, floorZ] as Vec3, length: L, widthAxis: 'x' as const, optional: true, group: 'Agregados', ends: [free, free] as [typeof free, typeof free] };
+    const al = [...new Set([nx?.[1], ny?.[1]].filter(Boolean))].join(', ');
+    setCand({ def, geometry: { member, joints: [], posMin: 0, posMax: 0, length: L }, targetKey: al, fromKey: FLOOR_KEY } as typeof cand);
+  };
+  const onFloorClick = (e: ThreeEvent<MouseEvent>) => {
+    if (tool !== 'agregar' || !cand || 'error' in cand || cand.fromKey !== FLOOR_KEY || !clickAllowed()) return;
+    e.stopPropagation();
+    const id = addExtra(cand.def);
+    setCand(null);
+    select({ kind: 'member', key: `extra-${id}` });
+  };
   const onPanelMove = (pn: Panel) => (e: ThreeEvent<PointerEvent>) => {
     if (tool === 'cajon' && flags.explode === 0) {
       e.stopPropagation();
@@ -883,8 +927,10 @@ export default function Viewer({ model }: { model: Model }) {
   const alumMap = useMemo(() => (flags.textures && !flags.colorByMark ? brushedMap(finish.brushed) : null), [flags.textures, flags.colorByMark, finish.brushed]);
 
   const { min, max } = asm.bbox;
-  const center: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-  const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 300);
+  // escena vacía (estructura en blanco): se encuadra un mueble típico
+  const empty = !asm.members.length && !asm.panels.length;
+  const center: Vec3 = empty ? [600, 300, 350] : [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+  const size = empty ? 1400 : Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 300);
 
   const clipPlanes = useMemo(() => (flags.clip ? [new THREE.Plane(new THREE.Vector3(-1, 0, 0), min[0] + flags.clipPos * (max[0] - min[0]))] : []), [flags.clip, flags.clipPos, min, max]);
 
@@ -1069,6 +1115,12 @@ export default function Viewer({ model }: { model: Model }) {
         {tool === 'tabla' && tablaMode === 'entre' && ecand && !('error' in ecand) && <GhostPanel pn={ecand.panel} />}
         {tool === 'tabla' && tablaMode === 'puntos' && flags.explode === 0 && <PolyPicker model={model} thickness={boardT} />}
         {tool === 'medir' && flags.explode === 0 ? <MeasureTool model={model} /> : measures.map((ms, i) => <MeasureLine key={i} a={ms.a} b={ms.b} />)}
+        {tool === 'agregar' && flags.explode === 0 && (
+          <mesh position={[center[0], center[1], floorZ - 0.2]} onPointerMove={onFloorMove} onPointerOut={() => setCand((c) => (c && c.fromKey === FLOOR_KEY ? null : c))} onClick={onFloorClick}>
+            <planeGeometry args={[40000, 40000]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          </mesh>
+        )}
         {tool === 'agregar' && cand && !('error' in cand) && (
           <MemberMesh
             key={`ghost-${cand.geometry.member.start.join(',')}-${cand.geometry.member.length}`}

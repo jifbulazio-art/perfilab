@@ -211,6 +211,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
 
   return {
     typologyId: typ.id,
+    floorZ: floor?.z ?? 0,
     members,
     joints,
     panels,

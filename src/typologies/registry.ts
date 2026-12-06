@@ -17,7 +17,14 @@ export const TYPOLOGIES: Typology[] = [
   ...RECT_TYPOLOGIES,
   pending('estanteria', 'Estantería / biblioteca', 'Generador de módulos con estantes: pendiente.'),
   pending('lampara', 'Lámpara', 'Estructuras livianas 2020/2040 con canal de iluminación: pendiente.'),
-  pending('personalizada', 'Estructura personalizada', 'Edición libre de nodos y perfiles: pendiente.'),
+  {
+    ...RECT_TYPOLOGIES[0],
+    id: 'personalizada',
+    name: 'Estructura personalizada (en blanco)',
+    category: 'Libre',
+    description: 'Arrancás con la escena vacía y armás la estructura pieza por pieza: patas con clic en el piso y caños desde cualquier cara, del largo que quieras.',
+    blank: true,
+  },
 ];
 
 export function getTypology(id: string): Typology {

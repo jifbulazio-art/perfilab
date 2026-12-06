@@ -68,6 +68,7 @@ export function newProjectFromTypology(typologyId: string, name?: string): Proje
     loads: { distributedKg: 40, pointKg: 30, pointPosX: 0.5, persons: 0, personKg: 80, deflectionLimit: 300, ...(t.defaultLoads?.() ?? {}) },
     variantGroup: id,
     variantName: 'Base',
+    ...(t.blank ? { frozen: true, extraMembers: [], extraPanels: [] } : {}),
     createdAt: now,
     updatedAt: now,
   };

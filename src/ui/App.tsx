@@ -156,6 +156,8 @@ function ViewportTools() {
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
   const hint = useStore((s) => s.addHint);
+  const freeLength = useStore((s) => s.freeLength);
+  const setFreeLength = useStore((s) => s.setFreeLength);
   const measures = useStore((s) => s.measures);
   const tablaMode = useStore((s) => s.tablaMode);
   const entreMount = useStore((s) => s.entreMount);
@@ -276,7 +278,12 @@ function ViewportTools() {
     )}
     {tool === 'agregar' && !copyPick && (
       <div className="add-hint">
-        <b>Agregar perfil</b> · {hint} <span className="muted">· Esc para salir</span>
+        <b>Agregar perfil</b>{' '}
+        <label className="small" title="Largo de las patas nuevas (clic en el piso) y de los perfiles libres" style={{ margin: '0 6px' }}>
+          Largo{' '}
+          <input className="inp" type="number" min={20} step={10} style={{ width: 70 }} value={freeLength} onChange={(e) => setFreeLength(Math.max(20, Number(e.target.value) || 0))} /> mm
+        </label>
+        · {hint} <span className="muted">· Esc para salir</span>
       </div>
     )}
     {tool === 'tabla' && !copyPick && (

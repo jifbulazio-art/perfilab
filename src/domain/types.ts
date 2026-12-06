@@ -389,6 +389,8 @@ export interface Screw {
 
 export interface Assembly {
   typologyId: string;
+  /** nivel del piso (donde apoyan las patas) */
+  floorZ?: number;
   members: Member[];
   joints: Joint[];
   panels: Panel[];
