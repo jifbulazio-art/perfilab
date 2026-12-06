@@ -4,6 +4,23 @@ import type { GeneratedStructure } from '../typologies/types';
 
 type GlassInfo = NonNullable<GeneratedStructure['finishing']['glass']>;
 
+/** Ø del agujero de acceso a la cabeza del tornillo (el mismo que lleva el tope de goma). */
+function accessHoleD(screws: Screw[], series: string | undefined): number {
+  const h = screws.find((s) => s.hidden);
+  if (h) return Math.ceil(h.headDiameter + 1);
+  return series === '20' ? 10 : series === '30' ? 11 : 14;
+}
+
+/** Perfora el agujero de acceso en la cara superior del perfil para alojar un tope (queda como mecanizado). */
+function drillPadHole(m: Member, prof: { slot: { neckDepth: number } }, x: number, y: number, d: number) {
+  const i = axisIndex(m.axis);
+  const j = i === 0 ? 1 : 0;
+  const pos = (i === 0 ? x : y) - m.start[i];
+  const off = (j === 0 ? x : y) - m.start[j];
+  if (m.machining.some((k) => k.kind === 'perforacion-acceso' && k.face === '+z' && Math.abs(k.position - pos) < 5)) return;
+  m.machining.push({ kind: 'perforacion-acceso', position: pos, face: '+z', axis: 'z', offset: off, diameter: d, depth: Math.round(prof.slot.neckDepth * 10) / 10, thread: null, jointId: '', note: 'Alojamiento del tope de goma del vidrio (mismo Ø que el acceso a la cabeza de los tornillos)' });
+}
+
 /**
  * Apoyos de goma para una tabla de vidrio/acrílico apoyada, y burlete para la
  * calada. Las posiciones salen de la geometría real (tornillos y perfiles).
@@ -37,16 +54,26 @@ export function glassSupports(info: GlassInfo, panels: Panel[], members: Member[
       if (zFrame - s.from[2] > 25 || s.from[2] > zFrame) continue;
       if (near(s.from[0], s.from[1])) continue;
       const headTop = s.from[2] + s.headHeight;
-      pads.push({ id: `tope-${pads.length + 1}`, kind: 'acceso', itemId: 'tope-goma-acceso-14', base: [s.from[0], s.from[1], headTop], top: zTopOf, d: s.headDiameter + 1 });
+      pads.push({ id: `tope-${pads.length + 1}`, kind: 'acceso', itemId: 'tope-goma-acceso-14', base: [s.from[0], s.from[1], headTop], top: zTopOf, d: Math.ceil(s.headDiameter + 1) });
     }
     if (!pads.length) warnings.push({ severity: 'advertencia', code: 'vidrio-sin-agujeros', message: 'Apoyo del vidrio: no hay tornillos verticales con agujero de acceso en la cara superior (config. B o uniones con escuadras). Usar "tope roscado en la ranura" o almohadillas.', refs: [] });
   }
   const slotPad = (x: number, y: number, why: string) => {
     if (near(x, y)) return;
     if (info.support === 'acceso') {
-      // mismo tope, en un agujero ciego Ø14 hecho a propósito
-      pads.push({ id: `tope-${pads.length + 1}`, kind: 'acceso', itemId: 'tope-goma-acceso-14', base: [x, y, zFrame - 3], top: zTopOf, d: 14 });
-      notes.push(`Apoyo del vidrio ${why}: perforar Ø14 la pared superior del perfil para alojar el tope.`);
+      // mismo tope, en un agujero igual al de acceso a la cabeza de los tornillos, hecho a propósito
+      const m = topMembers.find((r) => {
+        const i = axisIndex(r.axis);
+        const j = i === 0 ? 1 : 0;
+        const t = (i === 0 ? x : y) - r.start[i];
+        return t >= 0 && t <= r.length && Math.abs((j === 0 ? x : y) - r.start[j]) < 1;
+      });
+      const prof = m && cat.profiles.find((q) => q.id === m.profileId);
+      const D = accessHoleD(screws, prof?.series);
+      const lip = prof?.slot.neckDepth ?? 3;
+      if (m && prof) drillPadHole(m, prof, x, y, D);
+      pads.push({ id: `tope-${pads.length + 1}`, kind: 'acceso', itemId: 'tope-goma-acceso-14', base: [x, y, zFrame - lip], top: zTopOf, d: D });
+      notes.push(`Apoyo del vidrio ${why}: perforar Ø${D} la pared superior del perfil (como el acceso a la cabeza de los tornillos) para alojar el tope.`);
     } else pads.push({ id: `tope-${pads.length + 1}`, kind: info.support, itemId: info.support === 'ranura' ? 'tope-goma-ranura-m6' : 'almohadilla-vidrio', base: [x, y, zFrame], top: zTopOf, d: info.support === 'ranura' ? 15 : 12 });
   };
   if (info.support !== 'acceso') {
@@ -83,7 +110,7 @@ export function glassSupports(info: GlassInfo, panels: Panel[], members: Member[
  * sobre cada tramo de perfil horizontal que queda debajo de la tabla, cerca de
  * las puntas del tramo (y opcionalmente en el medio de los tramos largos).
  */
-export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Member[], cat: Catalog, hardware: HardwareUse[], notes: string[], start = 0): GlassPad[] {
+export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Member[], screws: Screw[], cat: Catalog, hardware: HardwareUse[], notes: string[], start = 0): GlassPad[] {
   const pads: GlassPad[] = [];
   for (const d of defs) {
     if (d.mount === 'calada') continue;
@@ -92,6 +119,7 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
     const kind = d.glass?.support ?? 'adhesivo';
     const inset = Math.max(10, d.glass?.inset ?? 50);
     const mine: GlassPad[] = [];
+    let drilled = 0;
     // en las esquinas se juntan las puntas de dos perfiles: un solo apoyo
     const near = (x: number, y: number) => mine.some((p) => Math.hypot(p.base[0] - x, p.base[1] - y) < Math.max(40, inset * 2));
     for (const pn of pns) {
@@ -99,6 +127,17 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
       const px: [number, number] = [pn.min[0], pn.min[0] + pn.size[0]];
       const py: [number, number] = [pn.min[1], pn.min[1] + pn.size[1]];
       const inside = (x: number, y: number) => x > px[0] + 3 && x < px[1] - 3 && y > py[0] + 3 && y < py[1] - 3 && (!pn.outline || pointInPolygon([x, y], pn.outline));
+      if (kind === 'acceso') {
+        // primero, en los agujeros de acceso de los tornillos que ya están en la cara de arriba del perfil
+        for (const sc of screws) {
+          const v = [sc.from[0] - sc.to[0], sc.from[1] - sc.to[1], sc.from[2] - sc.to[2]];
+          const len = Math.hypot(v[0], v[1], v[2]);
+          if (!sc.hidden || len === 0 || v[2] / len < 0.9) continue;
+          if (sc.from[2] > zb || zb - sc.from[2] > 25 + 12) continue;
+          if (!inside(sc.from[0], sc.from[1]) || near(sc.from[0], sc.from[1])) continue;
+          mine.push({ id: `tope-x${start + pads.length + mine.length + 1}`, kind, itemId: 'tope-goma-acceso-14', base: [sc.from[0], sc.from[1], sc.from[2] + sc.headHeight], top: zb, d: Math.ceil(sc.headDiameter + 1), panel: `tabla-extra-${d.id}` });
+        }
+      }
       for (const m of members) {
         if (m.axis === 'z') continue;
         const prof = cat.profiles.find((p) => p.id === m.profileId);
@@ -126,7 +165,12 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
           const y = i === 0 ? across : t;
           if (!inside(x, y) || near(x, y)) continue;
           const id = `tope-x${start + pads.length + mine.length + 1}`;
-          if (kind === 'acceso') mine.push({ id, kind, itemId: 'tope-goma-acceso-14', base: [x, y, top - 3], top: zb, d: 14, panel: `tabla-extra-${d.id}` });
+          if (kind === 'acceso') {
+            const D = accessHoleD(screws, prof.series);
+            drillPadHole(m, prof, x, y, D);
+            drilled++;
+            mine.push({ id, kind, itemId: 'tope-goma-acceso-14', base: [x, y, top - prof.slot.neckDepth], top: zb, d: D, panel: `tabla-extra-${d.id}` });
+          }
           else mine.push({ id, kind, itemId: kind === 'ranura' ? 'tope-goma-ranura-m6' : 'almohadilla-vidrio', base: [x, y, top], top: zb, d: kind === 'ranura' ? 15 : 12, panel: `tabla-extra-${d.id}` });
         }
       }
@@ -137,7 +181,7 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
       continue;
     }
     hardware.push({ itemId: mine[0].itemId, qty: mine.length, jointId: null, reason: `Apoyos de goma de ${name}` });
-    if (kind === 'acceso') notes.push(`${name}: perforar Ø14 la pared superior del perfil en cada apoyo para alojar el tope.`);
+    if (kind === 'acceso' && drilled) notes.push(`${name}: ${drilled} apoyos van en agujeros hechos a propósito en la cara superior del perfil (mismo Ø que el acceso a la cabeza de los tornillos); el resto, en los agujeros de acceso de los tornillos.`);
     pads.push(...mine);
   }
   return pads;

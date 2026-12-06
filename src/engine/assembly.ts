@@ -164,7 +164,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   checkInterference(members, res.warnings);
   res.warnings.push(...unfixedContacts(members, joints, res, catalog));
   const pads = gen.finishing.glass && !project.frozen ? glassSupports(gen.finishing.glass, panels, members, res.screws, catalog, res.hardware, res.warnings, res.notes) : [];
-  pads.push(...extraGlassPads(extraPanelDefs, panels, members, catalog, res.hardware, res.notes, pads.length));
+  pads.push(...extraGlassPads(extraPanelDefs, panels, members, res.screws, catalog, res.hardware, res.notes, pads.length));
 
   // perfiles parados sobre una tabla: extremo roscado + tornillo desde la otra cara
   for (const d of project.extraMembers ?? []) {

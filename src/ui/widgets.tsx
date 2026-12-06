@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, isValidElement, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { useStore as useAppStore } from '../state/store';
+import { dryRunProject, isDryRun } from '../state/history';
 const useRecent = () => useAppStore((s) => s.recentColors);
 const pushRecent = (c: string) => useAppStore.getState().pushRecentColor(c);
 
@@ -104,6 +105,7 @@ export function Status({ s }: { s: string }) {
 const useToast = create<{ msg: string | null; set: (m: string | null) => void }>((set) => ({ msg: null, set: (msg) => set({ msg }) }));
 let tm: ReturnType<typeof setTimeout> | undefined;
 export function toast(msg: string) {
+  if (isDryRun()) return;
   useToast.getState().set(msg);
   clearTimeout(tm);
   tm = setTimeout(() => useToast.getState().set(null), 2600);
@@ -291,14 +293,29 @@ export const BASE_COLORS: { c: string; n: string }[] = [
 export function ColorField({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   const recent = useRecent();
   const pick = (c: string) => {
+    unhover();
     onChange(c);
     pushRecent(c);
+  };
+  // vista previa en el 3D al pasar el mouse por una muestra (sin aplicarla)
+  const hover = (c: string) => {
+    const st = useAppStore.getState();
+    const p = dryRunProject(() => onChange(c));
+    st.setPickOpen(true);
+    st.setPreview(p && p !== st.current() ? () => p : null);
+  };
+  const unhover = () => {
+    const st = useAppStore.getState();
+    st.setPreview(null);
+    st.setPickOpen(false);
   };
   const sw = (c: string, title: string) => (
     <button
       key={title + c}
       type="button"
       title={title}
+      onMouseEnter={() => hover(c)}
+      onMouseLeave={unhover}
       onClick={() => pick(c)}
       style={{ width: 18, height: 18, borderRadius: 4, background: c, border: c.toLowerCase() === (value || '').toLowerCase() ? '2px solid #ffb02e' : '1px solid #4a5366', padding: 0, cursor: 'pointer' }}
     />
@@ -445,5 +462,31 @@ export function PreviewSelect({ value, options, onChange, onPreview, title }: { 
         </div>
       )}
     </>
+  );
+}
+
+const textOf = (n: ReactNode): string => (Array.isArray(n) ? n.map(textOf).join('') : n == null || typeof n === 'boolean' ? '' : isValidElement(n) ? textOf((n.props as { children?: ReactNode }).children) : String(n));
+
+/**
+ * Reemplazo de <select> (mismas <option> y el mismo onChange) con vista previa en
+ * el 3D al pasar el mouse por cada opción: ensaya el cambio sin aplicarlo.
+ */
+export function ActSelect({ value, onChange, children }: { value: string | number; onChange: (e: { target: { value: string } }) => void; children: ReactNode; className?: string }) {
+  const opts = Children.toArray(children)
+    .filter((c): c is ReactElement<{ value: string | number; children?: ReactNode; disabled?: boolean }> => isValidElement(c))
+    .map((el) => ({ value: String(el.props.value), label: textOf(el.props.children), disabled: !!el.props.disabled }));
+  const run = (v: string) => onChange({ target: { value: v } });
+  return (
+    <PreviewSelect
+      value={String(value)}
+      options={opts}
+      onChange={run}
+      onPreview={(v) => {
+        const st = useAppStore.getState();
+        if (v === null) return st.setPreview(null);
+        const p = dryRunProject(() => run(v));
+        st.setPreview(p && p !== st.current() ? () => p : null);
+      }}
+    />
   );
 }

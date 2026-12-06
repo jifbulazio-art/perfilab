@@ -60,5 +60,28 @@ export function redo(): boolean {
   return true;
 }
 
+/**
+ * Ensayo: corre `fn` (que usa las acciones del store) y devuelve cómo quedaría el
+ * proyecto, sin aplicar nada (se restaura el estado completo y no entra al historial).
+ * Sirve para la vista previa al pasar el mouse sobre las opciones de una lista.
+ */
+let dry = false;
+export const isDryRun = () => dry;
+export function dryRunProject(fn: () => void) {
+  const saved = useStore.getState();
+  applying = true;
+  dry = true;
+  try {
+    fn();
+    return useStore.getState().current();
+  } catch {
+    return null;
+  } finally {
+    useStore.setState(saved, true);
+    dry = false;
+    applying = false;
+  }
+}
+
 export const canUndo = () => past.length > 0;
 export const canRedo = () => future.length > 0;

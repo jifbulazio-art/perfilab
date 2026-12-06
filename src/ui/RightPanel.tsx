@@ -9,7 +9,7 @@ import { bendingProps } from '../engine/structural';
 import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
 import type { JointSpec, Member, Panel, ProfileModel } from '../domain/types';
-import { ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
+import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
@@ -363,7 +363,7 @@ function ScrewControls({ jointKey, uv, model }: { jointKey: string; uv: [number,
   return (
     <div style={{ marginTop: 10 }}>
       <Field label="Orificio de la pieza a tope" wide help={`Los 5 puntos de fijación del ${pb.nominal}. Al cambiarlo se rehacen los agujeros y el largo del tornillo.`}>
-        <select
+        <ActSelect
           className="inp"
           value={idx}
           onChange={(e) => {
@@ -378,7 +378,7 @@ function ScrewControls({ jointKey, uv, model }: { jointKey: string; uv: [number,
               {bp.label}
             </option>
           ))}
-        </select>
+        </ActSelect>
       </Field>
       <div className="row" style={{ marginTop: 6 }}>
         <button
@@ -453,11 +453,11 @@ function AccessoryInspector({ id, model }: { id: string; model: Model }) {
       {ref.type === 'foot' && (
         <div style={{ marginTop: 10 }}>
           <Field label="Pie de las patas" wide>
-            <select className="inp" value={String(project.params.footType ?? (project.params.levelers ? 'nivelador' : 'ninguno'))} onChange={(e) => setParam('footType', e.target.value)}>
+            <ActSelect className="inp" value={String(project.params.footType ?? (project.params.levelers ? 'nivelador' : 'ninguno'))} onChange={(e) => setParam('footType', e.target.value)}>
               <option value="nivelador">Nivelador roscado (regulable)</option>
               <option value="tapon">Tapón plástico encastrado</option>
               <option value="ninguno">Sin pie</option>
-            </select>
+            </ActSelect>
           </Field>
           {p.kind === 'cap' && (
             <Field label="Color">
@@ -550,20 +550,20 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
         <NumInput value={def.offset} onChange={(v) => update(def.id, { offset: v ?? 0 })} unit="mm" step={5} />
       </Field>
       <Field label="Perfil" wide>
-        <select className="inp" value={def.profileId ?? ''} onChange={(e) => update(def.id, { profileId: e.target.value || null })}>
+        <ActSelect className="inp" value={def.profileId ?? ''} onChange={(e) => update(def.id, { profileId: e.target.value || null })}>
           <option value="">Igual a la pieza de origen</option>
           {catalog.profiles.map((p) => (
             <option key={p.id} value={p.id}>
               {p.nominal} · {p.name}
             </option>
           ))}
-        </select>
+        </ActSelect>
       </Field>
       <Field label="Orientación" wide>
-        <select className="inp" value={def.orientation} onChange={(e) => update(def.id, { orientation: e.target.value as 'canto' | 'plano' })}>
+        <ActSelect className="inp" value={def.orientation} onChange={(e) => update(def.id, { orientation: e.target.value as 'canto' | 'plano' })}>
           <option value="canto">Ancho sobre el eje de la pieza de origen</option>
           <option value="plano">Ancho sobre el eje transversal</option>
-        </select>
+        </ActSelect>
       </Field>
       <div className="row" style={{ marginTop: 8, gap: 6, alignItems: 'center' }}>
         <button className="btn sm" title="Queda donde está, pero ya no depende de la pieza de la que sale: se mueve y estira sola, y se une donde toque" onClick={() => (useStore.getState().detachExtraMember(def.id), toast('Ahora es una pieza suelta'))}>
@@ -600,13 +600,13 @@ function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/type
         <input className="inp" value={def.label ?? m.label} onChange={(e) => update(def.id, { label: e.target.value })} />
       </Field>
       <Field label="Tipo" help="Define qué uniones lleva por defecto y cómo se calcula (las patas llevan el pie elegido en el panel izquierdo).">
-        <select className="inp" value={def.role ?? 'refuerzo'} onChange={(e) => update(def.id, { role: e.target.value as Member['role'] })}>
+        <ActSelect className="inp" value={def.role ?? 'refuerzo'} onChange={(e) => update(def.id, { role: e.target.value as Member['role'] })}>
           {Object.entries(ROLE_NAMES).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
             </option>
           ))}
-        </select>
+        </ActSelect>
       </Field>
       {m.axis === 'z' && (
         <Field label="Llega al piso" help="Como pata: baja hasta el piso, lleva el pie (nivelador o tapón) y sigue si cambiás el pie. El extremo de arriba queda donde está.">
@@ -651,13 +651,13 @@ function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/type
         <ProfilePicker keys={[m.key]} model={model} />
       </Field>
       <Field label="Ancho del perfil" wide help="Para perfiles rectangulares (40×80, etc.): en qué dirección queda el lado ancho.">
-        <select className="inp" value={m.widthAxis} onChange={(e) => update(def.id, { widthAxis: e.target.value as 'x' | 'y' | 'z' })}>
+        <ActSelect className="inp" value={m.widthAxis} onChange={(e) => update(def.id, { widthAxis: e.target.value as 'x' | 'y' | 'z' })}>
           {others.map((a) => (
             <option key={a} value={a}>
               {AX_NAMES[a]}
             </option>
           ))}
-        </select>
+        </ActSelect>
       </Field>
     </Section>
   );
@@ -696,20 +696,20 @@ function JointInspector({ jKey, model }: { jKey: string; model: Model }) {
         </dl>
         <div style={{ marginTop: 8 }}>
           <Field label="Método" wide>
-            <select className="inp" value={j.spec.method} onChange={(e) => set({ method: e.target.value as JointSpec['method'] })}>
+            <ActSelect className="inp" value={j.spec.method} onChange={(e) => set({ method: e.target.value as JointSpec['method'] })}>
               <option value="tornillo-axial">Tornillo pasante → orificio axial</option>
               <option value="solo-escuadras">Sólo escuadras</option>
               <option value="anclaje-oculto" disabled>
                 Anclaje oculto (pendiente)
               </option>
-            </select>
+            </ActSelect>
           </Field>
           <Field label="Escuadras" wide>
-            <select className="inp" value={j.spec.bracketType} onChange={(e) => set({ bracketType: e.target.value as JointSpec['bracketType'] })}>
+            <ActSelect className="inp" value={j.spec.bracketType} onChange={(e) => set({ bracketType: e.target.value as JointSpec['bracketType'] })}>
               <option value="interna">Internas ocultas</option>
               <option value="exterior">Exteriores reforzadas</option>
               <option value="ninguna">Sin escuadras</option>
-            </select>
+            </ActSelect>
           </Field>
           {j.spec.bracketType !== 'ninguna' && (
             <Field label="Cantidad">
@@ -947,11 +947,11 @@ function GlassSupportFields({ def, model }: { def: import('../domain/types').Ext
         Apoyos del vidrio: no puede tocar el aluminio. {n ? `${n} apoyos, se ven en el 3D (Mostrar → Herrajes).` : 'No hay perfiles justo debajo para ponerlos.'}
       </div>
       <Field label="Apoyo" wide>
-        <select className="inp" value={kind} onChange={(e) => set({ support: e.target.value as 'adhesivo' | 'ranura' | 'acceso' })}>
+        <ActSelect className="inp" value={kind} onChange={(e) => set({ support: e.target.value as 'adhesivo' | 'ranura' | 'acceso' })}>
           <option value="adhesivo">Almohadilla autoadhesiva transparente (2 mm)</option>
           <option value="ranura">Tope de goma roscado en la ranura (5 mm)</option>
           <option value="acceso">Tope de goma en agujero Ø14</option>
-        </select>
+        </ActSelect>
       </Field>
       {kind === 'acceso' && (
         <Field label="Altura del tope">
@@ -995,7 +995,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         </button>
       </div>
       {!def.plane && (!def.outline || isRectOutline(def.outline)) && <Field label="Montaje" wide>
-        <select
+        <ActSelect
           className="inp"
           value={def.outline ? 'apoyada' : def.mount ?? 'apoyada'}
           onChange={(e) => {
@@ -1014,7 +1014,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         >
           <option value="apoyada">Apoyada sobre los perfiles</option>
           <option value="calada">Calada en las ranuras</option>
-        </select>
+        </ActSelect>
       </Field>}
       {def.outline && isRectOutline(def.outline) && <RectFields def={def} />}
       <Field label="Espesor">
@@ -1134,11 +1134,11 @@ function PlaneInfo({ def, model }: { def: import('../domain/types').ExtraPanel; 
         Tabla {P.normal === 'z' ? 'acostada' : 'parada'}{names.length ? ` entre ${names.join(names.length === 2 ? ' y ' : ', ')}` : ''}: medidas propias (si movés los perfiles no los sigue). Arrastrá las manijas naranjas de los bordes para agrandarla o achicarla.
       </div>
       <Field label="Montaje" wide>
-        <select className="inp" value={value} onChange={(e) => setMount(e.target.value)}>
+        <ActSelect className="inp" value={value} onChange={(e) => setMount(e.target.value)}>
           <option value="calada">Calada en las ranuras</option>
           <option value="ap-">Apoyada en la {SIDE_TXT[P.normal][0]}</option>
           <option value="ap+">Apoyada en la {SIDE_TXT[P.normal][1]}</option>
-        </select>
+        </ActSelect>
       </Field>
       <Field label={PLANE_AXES_TXT[P.normal][0]} help={P.tongues ? 'Cuerpo visible; la medida de corte suma las lengüetas.' : undefined}>
         <NumInput value={r1(P.u[1] - P.u[0])} unit="mm" step={10} min={20} onChange={(v) => v && setRange('u', v)} />
