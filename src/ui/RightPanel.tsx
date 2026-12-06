@@ -13,8 +13,8 @@ import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
 import { borePositions } from '../engine/joints';
 import { buildAssembly } from '../engine/assembly';
-import { isRectOutline } from '../engine/extraMembers';
-import { sectionExtents } from '../domain/geometry';
+import { betweenPanelDef, isRectOutline } from '../engine/extraMembers';
+import { panelFace, panelThickness, sectionExtents } from '../domain/geometry';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   const g = buildSection(p);
@@ -778,9 +778,9 @@ export default function RightPanel({ model }: { model: Model }) {
         <Section title={<><span className="pid">{panel.id}</span> {panel.label}</>}>
           <dl className="kv">
             <dt>Medidas</dt>
-            <dd>{panel.size.join(' × ')} mm</dd>
+            <dd>{[...panelFace(panel), panelThickness(panel)].map((v) => Math.round(v * 10) / 10).join(' × ')} mm{panel.normal ? ' (parada)' : ''}</dd>
             <dt>Superficie</dt>
-            <dd>{((panel.size[0] * panel.size[1]) / 1e6).toFixed(3)} m²</dd>
+            <dd>{((panelFace(panel)[0] * panelFace(panel)[1]) / 1e6).toFixed(3)} m²</dd>
             <dt>Cota inferior</dt>
             <dd>{Math.round(panel.min[2] * 10) / 10} mm</dd>
             <dt>Cara</dt>
@@ -797,7 +797,7 @@ export default function RightPanel({ model }: { model: Model }) {
                 <dd>
                   {panel.inset.tongueThickness.toFixed(1)} × {panel.inset.tongueDepth.toFixed(1)} mm
                 </dd>
-                <dt>Rebaje arriba / abajo</dt>
+                <dt>{panel.normal ? 'Rebaje en cada cara' : 'Rebaje arriba / abajo'}</dt>
                 <dd>
                   {panel.inset.rebateTop.toFixed(1)} / {panel.inset.rebateBottom.toFixed(1)} mm
                 </dd>
@@ -805,7 +805,7 @@ export default function RightPanel({ model }: { model: Model }) {
             )}
           </dl>
           {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>Las esquinas de la lengüeta van recortadas. La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
-          <GrainControl panel={panel} />
+          {!panel.normal && <GrainControl panel={panel} />}
           {!panel.key.startsWith('tabla-extra-') && <div className="small muted" style={{ marginTop: 6 }}>Es la tabla del diseño base. Cualquier perfil que la atraviese la recorta (o la divide en partes). Si preferís armar vos las tablas, apagá "Superficie de apoyo" a la izquierda y usá + Tabla.</div>}
         </Section>
       )}
@@ -856,7 +856,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
   if (!def) return null;
   return (
     <Section title="Tabla agregada">
-      <div className="small muted" style={{ marginBottom: 6 }}>
+      {def.plane ? <PlaneInfo def={def} model={model} /> : <div className="small muted" style={{ marginBottom: 6 }}>
         {def.outline && isRectOutline(def.outline)
           ? 'Tabla rectangular apoyada: medidas y posición propias (no sigue a los perfiles).'
           : def.outline
@@ -867,8 +867,8 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         {def.mount === 'calada' && !def.outline
           ? ' Calada: la medida la dan los perfiles de las ranuras (para cambiarla, mové esos perfiles o pasala a apoyada).'
           : ' Arrastrá las manijas naranjas de los 4 bordes para agrandarla o achicarla (se imantan a las caras de los perfiles)' + (def.outline ? '.' : '; al estirarla pasa a tener medidas propias y deja de seguir a los perfiles.')}
-      </div>
-      {(!def.outline || isRectOutline(def.outline)) && <Field label="Montaje" wide>
+      </div>}
+      {!def.plane && (!def.outline || isRectOutline(def.outline)) && <Field label="Montaje" wide>
         <select
           className="inp"
           value={def.outline ? 'apoyada' : def.mount ?? 'apoyada'}
@@ -892,7 +892,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       </Field>}
       {def.outline && isRectOutline(def.outline) && <RectFields def={def} />}
       <Field label="Espesor">
-        <NumInput value={def.thickness} onChange={(v) => update(def.id, { thickness: Math.max(3, v ?? 18) })} unit="mm" step={1} />
+        <NumInput value={def.thickness} onChange={(v) => update(def.id, planeThickness(def, Math.max(3, v ?? 18)))} unit="mm" step={1} />
       </Field>
       <Field
         label={<>Redondeo de aristas{def.edgeRadius != null && <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), update(def.id, { edgeRadius: undefined }))}>usar el general</a>}</>}
@@ -900,7 +900,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       >
         <NumInput value={def.edgeRadius ?? Number(project.params.topEdgeRadius ?? 2)} onChange={(v) => update(def.id, { edgeRadius: Math.max(0, v ?? 0) })} unit="mm" step={0.5} min={0} max={10} />
       </Field>
-      {(def.mount ?? 'apoyada') === 'apoyada' && !def.outline && <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
+      {(def.mount ?? 'apoyada') === 'apoyada' && !def.outline && !def.plane && <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
         <NumInput value={def.overhang} onChange={(v) => update(def.id, { overhang: v ?? 0 })} unit="mm" step={5} />
       </Field>}
       <Field label="Material" wide>
@@ -917,6 +917,62 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         Eliminar tabla
       </button>
     </Section>
+  );
+}
+
+/** Cambiar el espesor de una tabla entre perfiles sin que se meta en ellos. */
+function planeThickness(def: import('../domain/types').ExtraPanel, T: number): Partial<import('../domain/types').ExtraPanel> {
+  const P = def.plane;
+  if (!P) return { thickness: T };
+  const old = Math.max(3, def.thickness);
+  if (def.mount === 'calada') return { thickness: T, plane: { ...P, n0: P.n0 + (old - T) / 2, tongueT: P.tongueMax != null ? Math.min(T, P.tongueMax) : T } };
+  return { thickness: T, plane: { ...P, n0: (P.side ?? 1) > 0 ? P.n0 : P.n0 + old - T } };
+}
+
+const PLANE_AXES_TXT: Record<'x' | 'y' | 'z', [string, string]> = { x: ['Profundidad (Y)', 'Alto (Z)'], y: ['Ancho (X)', 'Alto (Z)'], z: ['Ancho (X)', 'Profundidad (Y)'] };
+const SIDE_TXT: Record<'x' | 'y' | 'z', [string, string]> = { x: ['cara izquierda', 'cara derecha'], y: ['cara de adelante', 'cara de atrás'], z: ['cara de abajo', 'cara de arriba'] };
+
+/** Tabla entre dos perfiles: montaje, lado y medidas. */
+function PlaneInfo({ def, model }: { def: import('../domain/types').ExtraPanel; model: Model }) {
+  const catalog = useStore((s) => s.catalog);
+  const P = def.plane!;
+  const names = (def.bounds ?? []).map((k) => model.assembly.members.find((m) => m.key === k)?.id ?? '(eliminado)');
+  const canRedo = (def.bounds ?? []).length === 2 && (def.bounds ?? []).every((k) => model.assembly.members.some((m) => m.key === k));
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const value = def.mount === 'calada' ? 'calada' : (P.side ?? 1) > 0 ? 'ap+' : 'ap-';
+  const setMount = (v: string) => {
+    if (!canRedo) return toast('Uno de los dos perfiles ya no está: eliminá la tabla y hacela de nuevo.');
+    const mount = v === 'calada' ? 'calada' : 'apoyada';
+    const side = v === 'ap-' ? -1 : 1;
+    const look = model.assembly.panels[0]?.look;
+    const r = betweenPanelDef(def.bounds![0], def.bounds![1], mount, side, def.thickness, model.assembly.members, catalog, look?.core === 'vidrio' || look?.core === 'acrilico');
+    if ('error' in r) return toast(`No se puede: ${r.error}.`);
+    useStore.getState().updateExtraPanel(def.id, { mount, plane: r.plane });
+  };
+  const setRange = (which: 'u' | 'v', size: number) => {
+    if (!(size >= 20)) return;
+    const rg = P[which];
+    useStore.getState().updateExtraPanel(def.id, { plane: { ...P, [which]: [rg[0], rg[0] + size] } });
+  };
+  return (
+    <>
+      <div className="small muted" style={{ marginBottom: 6 }}>
+        Tabla {P.normal === 'z' ? 'acostada' : 'parada'} entre {names.join(' y ')}: medidas propias (si movés los perfiles no los sigue). Arrastrá las manijas naranjas de los bordes para agrandarla o achicarla.
+      </div>
+      <Field label="Montaje" wide>
+        <select className="inp" value={value} onChange={(e) => setMount(e.target.value)}>
+          <option value="calada">Calada en las ranuras</option>
+          <option value="ap-">Apoyada en la {SIDE_TXT[P.normal][0]}</option>
+          <option value="ap+">Apoyada en la {SIDE_TXT[P.normal][1]}</option>
+        </select>
+      </Field>
+      <Field label={PLANE_AXES_TXT[P.normal][0]} help={P.tongues ? 'Cuerpo visible; la medida de corte suma las lengüetas.' : undefined}>
+        <NumInput value={r1(P.u[1] - P.u[0])} unit="mm" step={10} min={20} onChange={(v) => v && setRange('u', v)} />
+      </Field>
+      <Field label={PLANE_AXES_TXT[P.normal][1]}>
+        <NumInput value={r1(P.v[1] - P.v[0])} unit="mm" step={10} min={20} onChange={(v) => v && setRange('v', v)} />
+      </Field>
+    </>
   );
 }
 

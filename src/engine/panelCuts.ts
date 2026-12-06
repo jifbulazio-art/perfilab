@@ -124,6 +124,11 @@ function splitRect(pn: Panel, notches: Notch[]): Panel[] {
 export function cutPanelsByMembers(panels: Panel[], members: RawMember[], cat: Catalog, warnings: Warning[]): Panel[] {
   const out: Panel[] = [];
   for (const pn of panels) {
+    // tablas paradas: no se recortan por los perfiles (van entre ellos o contra su cara)
+    if (pn.normal) {
+      out.push(pn);
+      continue;
+    }
     const own = pn.notches ?? [];
     const extra = memberNotches(pn, members, cat).filter((n) => !own.some((o) => contains(o, n)));
     const all = [...own.filter((o) => !extra.some((n) => contains(n, o))), ...extra];

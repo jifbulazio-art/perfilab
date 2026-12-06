@@ -158,6 +158,8 @@ function ViewportTools() {
   const hint = useStore((s) => s.addHint);
   const measures = useStore((s) => s.measures);
   const tablaMode = useStore((s) => s.tablaMode);
+  const entreMount = useStore((s) => s.entreMount);
+  const setEntreMount = useStore((s) => s.setEntreMount);
   const setTablaMode = useStore((s) => s.setTablaMode);
   const copyPick = useStore((s) => s.copyPick);
   const set = useStore((s) => s.setFlags);
@@ -284,7 +286,20 @@ function ViewportTools() {
           <button className={`btn small ${tablaMode === 'puntos' ? 'on' : ''}`} title="Marcás las esquinas una por una (forma libre, cortes oblicuos). Se imanta a esquinas y bordes." onClick={() => setTablaMode('puntos')}>
             Por puntos
           </button>
+          <button className={`btn small ${tablaMode === 'entre' ? 'on' : ''}`} title="Clic en dos perfiles paralelos enfrentados (por ejemplo dos verticales): la tabla va entre ellos, parada o acostada según el plano que forman." onClick={() => setTablaMode('entre')}>
+            Entre 2 perfiles
+          </button>
         </span>
+        {tablaMode === 'entre' && (
+          <span className="seg" style={{ display: 'inline-flex', gap: 2, margin: '0 6px 0 0', verticalAlign: 'middle' }}>
+            <button className={`btn small ${entreMount === 'calada' ? 'on' : ''}`} title="La tabla entra en las ranuras de los dos perfiles (con lengüeta si es más gruesa que la ranura)" onClick={() => setEntreMount('calada')}>
+              Calada
+            </button>
+            <button className={`btn small ${entreMount === 'apoyada' ? 'on' : ''}`} title="La tabla va contra una cara de los dos perfiles, de borde exterior a borde exterior" onClick={() => setEntreMount('apoyada')}>
+              Apoyada en la cara
+            </button>
+          </span>
+        )}
         · {hint} <span className="muted">· Esc para salir</span>
       </div>
     )}

@@ -1,3 +1,4 @@
+import { panelFace, panelThickness } from '../domain/geometry';
 import type { Assembly, Catalog, ComponentItem, DataStatus, Project, RemnantPiece } from '../domain/types';
 import { resolveBarPrice, resolvePrice } from '../catalog/pricing';
 import type { CutList } from './cutlist';
@@ -208,7 +209,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
   // --------------------------------------------------------------- superficie
   for (const pn of asm.panels) {
     const mat = cat.surfaces.find((s) => s.id === pn.materialId);
-    const cut: [number, number] = pn.inset ? pn.inset.cutSize : [pn.size[0], pn.size[1]];
+    const cut: [number, number] = pn.inset ? pn.inset.cutSize : panelFace(pn);
     const area = (cut[0] * cut[1]) / 1e6;
     const pr = resolvePrice(cat, { ...q, itemId: pn.materialId, qty: area });
     const r1 = (v: number) => Math.round(v * 10) / 10;
@@ -223,7 +224,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       itemId: pn.materialId,
       category: 'Superficie',
       description: pn.label,
-      measures: `corte ${r1(cut[0])} × ${r1(cut[1])} × ${pn.size[2]} mm`,
+      measures: `corte ${r1(cut[0])} × ${r1(cut[1])} × ${r1(panelThickness(pn))} mm`,
       qty: Math.round(area * 1000) / 1000,
       unit: 'm²',
       material: mat?.name ?? pn.materialId,
@@ -233,7 +234,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       status: pr ? pr.entry.status : 'sin-precio',
       url: pr?.entry.url ?? '',
       priceDate: pr?.entry.date ?? null,
-      note: [finishTxt, insetTxt, `veta ${(pn.grain ?? (pn.size[0] >= pn.size[1] ? 'x' : 'y')) === 'x' ? 'a lo ancho (' + r1(pn.size[0]) + ' mm)' : 'a lo profundo (' + r1(pn.size[1]) + ' mm)'}`, pn.outline ? `forma libre de ${pn.outline.length} lados (medida = rectángulo que la contiene)` : '', pn.notches?.length ? `${pn.notches.length} recorte(s) para perfiles` : '', pr ? '' : 'Precio del tablero pendiente (se verá más adelante).'].filter(Boolean).join(' · '),
+      note: [finishTxt, insetTxt, pn.normal ? `tabla parada; veta a lo largo del lado mayor (${r1(Math.max(...panelFace(pn)))} mm)` : `veta ${(pn.grain ?? (pn.size[0] >= pn.size[1] ? 'x' : 'y')) === 'x' ? 'a lo ancho (' + r1(pn.size[0]) + ' mm)' : 'a lo profundo (' + r1(pn.size[1]) + ' mm)'}`, pn.outline ? `forma libre de ${pn.outline.length} lados (medida = rectángulo que la contiene)` : '', pn.notches?.length ? `${pn.notches.length} recorte(s) para perfiles` : '', pr ? '' : 'Precio del tablero pendiente (se verá más adelante).'].filter(Boolean).join(' · '),
     });
   }
 

@@ -53,3 +53,19 @@ export function fmtMm(v: number, d = 1): string {
   const r = round(v, d);
   return `${r.toLocaleString('es-AR', { maximumFractionDigits: d })} mm`;
 }
+
+/** Ejes (índices) del plano de una tabla: [u, v] según su normal. */
+export function planeAxes(normal: Axis): [0 | 1 | 2, 0 | 1 | 2] {
+  return normal === 'z' ? [0, 1] : normal === 'y' ? [0, 2] : [1, 2];
+}
+
+/** Espesor de una tabla (acostada o parada). */
+export function panelThickness(pn: { size: Vec3; normal?: 'x' | 'y' }): number {
+  return pn.size[pn.normal === 'x' ? 0 : pn.normal === 'y' ? 1 : 2];
+}
+
+/** Medidas de la cara de una tabla (largo y ancho en su plano). */
+export function panelFace(pn: { size: Vec3; normal?: 'x' | 'y' }): [number, number] {
+  const [a, b] = planeAxes(pn.normal ?? 'z');
+  return [pn.size[a], pn.size[b]];
+}

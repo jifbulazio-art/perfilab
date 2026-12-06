@@ -1,5 +1,5 @@
-import type { Axis, Catalog, ExtraMember, ExtraPanel, Joint, JointSpec, Member, Panel, PanelLook, ProfileModel, Vec3, Warning } from '../domain/types';
-import { AXES, axisIndex, otherAxis, sectionExtents, unit } from '../domain/geometry';
+import type { Axis, Catalog, ExtraMember, ExtraPanel, Joint, JointSpec, Member, Panel, PanelLook, PanelPlane, ProfileModel, Vec3, Warning } from '../domain/types';
+import { AXES, axisIndex, otherAxis, planeAxes, sectionExtents, unit } from '../domain/geometry';
 
 // ============================================================================
 // Perfiles agregados con "imán": un perfil nuevo se tiende entre una cara de
@@ -608,8 +608,53 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       outline: pts.map((p) => [p[0], p[1]] as [number, number]),
     });
   };
+  /** Tabla entre dos perfiles (en cualquier plano, también parada): medidas propias. */
+  const planePanel = (d: ExtraPanel, i: number) => {
+    const P = d.plane!;
+    const T = Math.max(3, d.thickness);
+    const { materialId, mat, lk } = lookFor(d);
+    const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
+    const [iu, iv] = planeAxes(P.normal);
+    const ni = axisIndex(P.normal);
+    const box = (u: Rng, v: Rng, n: Rng) => {
+      const min: Vec3 = [0, 0, 0];
+      const size: Vec3 = [0, 0, 0];
+      min[iu] = u[0];
+      size[iu] = u[1] - u[0];
+      min[iv] = v[0];
+      size[iv] = v[1] - v[0];
+      min[ni] = n[0];
+      size[ni] = n[1] - n[0];
+      return { min, size };
+    };
+    const body = box(P.u, P.v, [P.n0, P.n0 + T]);
+    const tg = P.tongues ?? {};
+    const t = Math.min(T, P.tongueT ?? T);
+    const tn: Rng = [P.n0 + (T - t) / 2, P.n0 + (T + t) / 2];
+    const strips: { min: Vec3; size: Vec3 }[] = [];
+    if (tg.u0) strips.push(box([P.u[0] - tg.u0, P.u[0]], P.v, tn));
+    if (tg.u1) strips.push(box([P.u[1], P.u[1] + tg.u1], P.v, tn));
+    if (tg.v0) strips.push(box(P.u, [P.v[0] - tg.v0, P.v[0]], tn));
+    if (tg.v1) strips.push(box(P.u, [P.v[1], P.v[1] + tg.v1], tn));
+    const face: [number, number] = [P.u[1] - P.u[0] + (tg.u0 ?? 0) + (tg.u1 ?? 0), P.v[1] - P.v[0] + (tg.v0 ?? 0) + (tg.v1 ?? 0)];
+    if (isGlass && hardware && d.mount !== 'calada') hardware.push({ itemId: 'almohadilla-vidrio', qty: 4, jointId: null, reason: `Apoyos de la tabla agregada ${i + 1} (vidrio/acrílico)` });
+    out.push({
+      id: `T${String(firstIndex + out.length + 1).padStart(2, '0')}`,
+      key: `tabla-extra-${d.id}`,
+      label: `${d.name ?? `Tabla agregada ${i + 1}`}${P.normal === 'z' ? '' : ' parada'}${d.mount === 'calada' ? ' calada' : ''} ${mat?.name ?? ''} ${T} mm`.replace(/\s+/g, ' ').trim(),
+      materialId,
+      min: body.min,
+      size: body.size,
+      color: lk.face.color,
+      look: lk,
+      edgeRadius: radius(d, T, isGlass),
+      inset: strips.length ? { tongueThickness: t, tongueDepth: Math.max(tg.u0 ?? 0, tg.u1 ?? 0, tg.v0 ?? 0, tg.v1 ?? 0), tongueBottom: (T - t) / 2, rebateTop: (T - t) / 2, rebateBottom: (T - t) / 2, cutSize: face, strips } : null,
+      ...(P.normal === 'z' ? {} : { normal: P.normal }),
+    });
+  };
   defs.forEach((d, i) => {
     const fail = (msg: string) => warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: ${msg}. No se incluye.`, refs: [] });
+    if (d.plane) return planePanel(d, i);
     // límites: elegidos a mano, o el vano junto a la pieza en la que se hizo clic
     if (d.outline && d.outline.length >= 3) return freeShape(d, i);
     let bounds = d.bounds;
@@ -839,3 +884,68 @@ export function findPanelPostCandidate(panel: Panel, hit: Vec3, normal: Vec3, me
 }
 
 export const unitVec = unit;
+
+/**
+ * Tabla entre dos perfiles paralelos alineados (uno frente al otro): queda en el
+ * plano que forman, acostada o parada sobre su canto.
+ * - calada: entra en las ranuras enfrentadas (con lengüeta si es más gruesa que la ranura)
+ * - apoyada: contra una de las caras de los dos perfiles, de borde exterior a borde exterior
+ * side elige el lado de la cara (apoyada) o la ranura (calada, si la cara tiene más de una).
+ */
+export function betweenPanelDef(aKey: string, bKey: string, mount: 'apoyada' | 'calada', side: 1 | -1, T: number, members: RawMember[], cat: Catalog, glass = false): Omit<ExtraPanel, 'id'> | { error: string } {
+  const A = members.find((m) => m.key === aKey);
+  const B = members.find((m) => m.key === bKey);
+  if (!A || !B) return { error: 'falta uno de los perfiles' };
+  if (A.key === B.key) return { error: 'elegí otro perfil, paralelo al primero' };
+  if (A.axis !== B.axis) return { error: 'los dos perfiles tienen que ser paralelos' };
+  const pA = cat.profiles.find((p) => p.id === A.profileId);
+  const pB = cat.profiles.find((p) => p.id === B.profileId);
+  if (!pA || !pB) return { error: 'perfil desconocido' };
+  const k = axisIndex(A.axis);
+  const others = ([0, 1, 2] as const).filter((x) => x !== k);
+  const diff = others.map((x) => B.start[x] - A.start[x]);
+  const jj = Math.abs(diff[0]) >= Math.abs(diff[1]) ? 0 : 1;
+  const j = others[jj];
+  const n = others[1 - jj];
+  if (Math.abs(diff[1 - jj]) > 1) return { error: 'no están uno frente al otro (tienen que quedar alineados en el mismo plano)' };
+  const r = (m: RawMember, p: ProfileModel, x: number) => rangeOn(m, p, AXES[x]);
+  const kr: Rng = [Math.max(r(A, pA, k)[0], r(B, pB, k)[0]), Math.min(r(A, pA, k)[1], r(B, pB, k)[1])];
+  if (kr[1] - kr[0] < 20) return { error: 'a lo largo no se superponen: no hay dónde poner la tabla' };
+  const [lo, plo, hi, phi] = A.start[j] < B.start[j] ? [A, pA, B, pB] : [B, pB, A, pA];
+  const inner: Rng = [r(lo, plo, j)[1], r(hi, phi, j)[0]];
+  const outer: Rng = [r(lo, plo, j)[0], r(hi, phi, j)[1]];
+  if (inner[1] - inner[0] < 10) return { error: 'están pegados: no queda lugar para una tabla' };
+  const normal = AXES[n];
+  const [iu, iv] = planeAxes(normal);
+  const rng: Record<number, Rng> = { [k]: kr };
+  const plane: Omit<PanelPlane, 'u' | 'v'> & { u?: Rng; v?: Rng } = { normal, n0: 0 };
+  if (mount === 'calada') {
+    // ranura de la cara que mira al otro perfil (si hay más de una, la del lado elegido)
+    const slotCenters = (m: RawMember, p: ProfileModel) => {
+      const w = extOf(m, p)[normal];
+      const cnt = Math.max(1, Math.round(w / p.module));
+      return Array.from({ length: cnt }, (_, q) => m.start[n] + (q - (cnt - 1) / 2) * p.module);
+    };
+    const cl = slotCenters(lo, plo);
+    const ch = slotCenters(hi, phi);
+    const common = cl.filter((c) => ch.some((d) => Math.abs(c - d) < 0.5));
+    if (!common.length) return { error: 'las ranuras de los dos perfiles no quedan enfrentadas' };
+    const c = side > 0 ? Math.max(...common) : Math.min(...common);
+    const opening = Math.min(plo.slot.opening, phi.slot.opening);
+    const e = Math.max(2, Math.min(8, Math.min(plo.slot.innerDepth, phi.slot.innerDepth) - 1));
+    const g = 0.5;
+    plane.n0 = c - T / 2;
+    if (glass && T > opening - 2 + 0.01) return { error: `${T} mm no entra en la ranura de ${opening} mm con burlete (máx. ${opening - 2} mm)` };
+    // cuerpo entre las caras de los perfiles; lengüeta en la ranura (del espesor de la tabla si entra entera)
+    rng[j] = [inner[0] + g, inner[1] - g];
+    plane.tongueT = glass ? T : Math.min(T, opening - g);
+    plane.tongueMax = glass ? undefined : opening - g;
+    plane.tongues = j === iu ? { u0: e + g, u1: e + g } : { v0: e + g, v1: e + g };
+  } else {
+    rng[j] = outer;
+    const nr: Rng = [Math.min(r(A, pA, n)[0], r(B, pB, n)[0]), Math.max(r(A, pA, n)[1], r(B, pB, n)[1])];
+    plane.n0 = side > 0 ? nr[1] : nr[0] - T;
+    plane.side = side;
+  }
+  return { a: A.key, bounds: [A.key, B.key], thickness: T, overhang: 0, mount, plane: { ...plane, u: rng[iu], v: rng[iv] } as PanelPlane };
+}

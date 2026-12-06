@@ -105,6 +105,17 @@ export default function PolyPicker({ model, thickness }: { model: Model; thickne
         if (Math.abs(q[2] - m.start[2]) > e.z / 2 + 1) continue;
         return m.start[2] + e.z / 2;
       }
+      // cara de arriba de un perfil vertical (el cuadradito)
+      for (const m of model.assembly.members) {
+        if (m.axis !== 'z') continue;
+        const p = catalog.profiles.find((x) => x.id === m.profileId);
+        if (!p) continue;
+        const e = sectionExtents(m, p);
+        const top = m.start[2] + m.length;
+        if (Math.abs(q[2] - top) > 2) continue;
+        if (Math.abs(q[0] - m.start[0]) > e.x / 2 + 1 || Math.abs(q[1] - m.start[1]) > e.y / 2 + 1) continue;
+        return top;
+      }
       for (const pn of model.assembly.panels) {
         if (q[0] >= pn.min[0] - 1 && q[0] <= pn.min[0] + pn.size[0] + 1 && q[1] >= pn.min[1] - 1 && q[1] <= pn.min[1] + pn.size[1] + 1 && Math.abs(q[2] - (pn.min[2] + pn.size[2])) < 2) return pn.min[2] + pn.size[2];
       }
@@ -255,10 +266,27 @@ export default function PolyPicker({ model, thickness }: { model: Model; thickne
     if (z !== null) for (const v of geom.verts) add(v[0], v[1], z);
     else {
       for (const m of model.assembly.members) {
-        if (m.axis === 'z') continue;
         const p = catalog.profiles.find((x) => x.id === m.profileId);
         if (!p) continue;
         const e = sectionExtents(m, p);
+        if (m.axis === 'z') {
+          // perfil vertical: las 4 esquinas de su cara de arriba
+          const top = m.start[2] + m.length;
+          // sólo si la cara de arriba queda a la vista (no tiene otra pieza encima)
+          const covered = model.assembly.members.some((o) => {
+            if (o.key === m.key) return false;
+            const po = catalog.profiles.find((x) => x.id === o.profileId);
+            if (!po) return false;
+            const eo = sectionExtents(o, po);
+            return ([0, 1, 2] as const).every((k) => {
+              const q = k === 2 ? top + 1 : m.start[k];
+              const ax = (['x', 'y', 'z'] as const)[k];
+              return o.axis === ax ? q > o.start[k] - 0.5 && q < o.start[k] + o.length + 0.5 : Math.abs(q - o.start[k]) < eo[ax] / 2 + 0.5;
+            });
+          });
+          if (!covered) for (const dx of [-e.x / 2, e.x / 2]) for (const dy of [-e.y / 2, e.y / 2]) add(m.start[0] + dx, m.start[1] + dy, top);
+          continue;
+        }
         const top = m.start[2] + e.z / 2;
         const i = m.axis === 'x' ? 0 : 1;
         const o = 1 - i;

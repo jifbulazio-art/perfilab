@@ -2,6 +2,7 @@ import type { Catalog, Project, RemnantPiece } from '../domain/types';
 import { resolvePrice } from '../catalog/pricing';
 import { aggregateHardware } from './bom';
 import { buildModel, type Model } from './model';
+import { panelFace } from '../domain/geometry';
 import { setPath } from '../typologies/types';
 import { getTypology } from '../typologies/registry';
 
@@ -19,7 +20,7 @@ export function supplierComparison(model: Model, cat: Catalog, project: Project)
   const items: { id: string; qty: number; name: string }[] = [];
   for (const b of model.cutList.byProfile) items.push({ id: b.profileId, qty: b.meters, name: b.name });
   for (const [id, e] of aggregateHardware(model.assembly, cat)) items.push({ id, qty: e.qty, name: cat.components.find((c) => c.id === id)?.name ?? id });
-  for (const pn of model.assembly.panels) items.push({ id: pn.materialId, qty: (pn.size[0] * pn.size[1]) / 1e6, name: pn.label });
+  for (const pn of model.assembly.panels) items.push({ id: pn.materialId, qty: (panelFace(pn)[0] * panelFace(pn)[1]) / 1e6, name: pn.label });
   const suppliers = cat.suppliers.filter((s) => cat.prices.some((p) => p.supplierId === s.id));
   return suppliers
     .map((s) => {

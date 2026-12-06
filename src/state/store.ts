@@ -98,7 +98,10 @@ interface State {
   /** largo con el que se crean los perfiles libres (recuerda el último usado) */
   freeLength: number;
   /** herramienta tabla: automática (clic en un perfil) o forma libre por puntos */
-  tablaMode: 'auto' | 'puntos';
+  tablaMode: 'auto' | 'puntos' | 'entre';
+  /** tabla entre 2 perfiles: calada en las ranuras o apoyada contra la cara */
+  entreMount: 'calada' | 'apoyada';
+  setEntreMount: (m: 'calada' | 'apoyada') => void;
   /** advertencia marcada en el modelo (clic en la lista) y "marcar todas" */
   warnMark: { id: string; refs: string[] } | null;
   setWarnMark: (w: State['warnMark']) => void;
@@ -110,7 +113,7 @@ interface State {
   setMeasures: (m: State['measures']) => void;
   setMoveMode: (on: boolean) => void;
   setMarkAll: (on: boolean) => void;
-  setTablaMode: (m: 'auto' | 'puntos') => void;
+  setTablaMode: (m: 'auto' | 'puntos' | 'entre') => void;
   setFreeLength: (n: number) => void;
   addHint: string | null;
   setAddHint: (h: string | null) => void;
@@ -313,6 +316,8 @@ export const useStore = create<State>()(
       tool: 'seleccionar',
       freeLength: 400,
       tablaMode: 'auto',
+      entreMount: 'calada',
+      setEntreMount: (entreMount) => set({ entreMount }),
       warnMark: null,
       setWarnMark: (warnMark) => set({ warnMark }),
       markAll: false,

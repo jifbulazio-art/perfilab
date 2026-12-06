@@ -305,6 +305,8 @@ export interface Panel {
   outline?: [number, number][];
   /** dirección de la veta en la cara (eje del mueble); sin dato: a lo largo del lado más largo */
   grain?: 'x' | 'y';
+  /** tabla parada: eje perpendicular a sus caras (sin dato = z, acostada) */
+  normal?: 'x' | 'y';
 }
 
 export interface HardwareUse {
@@ -537,6 +539,31 @@ export interface ExtraPanel {
   outline?: [number, number][];
   /** altura de apoyo de la forma libre si la pieza `a` ya no existe */
   z?: number;
+  /**
+   * Tabla entre dos perfiles paralelos, en cualquier plano (también parada sobre
+   * su canto). Medidas propias en coordenadas del mueble (no sigue a los perfiles).
+   */
+  plane?: PanelPlane;
+}
+
+/** Tabla ubicada en un plano: u y v son los dos ejes del plano (ver planeAxes). */
+export interface PanelPlane {
+  /** eje perpendicular a la tabla (z = acostada, x / y = parada) */
+  normal: Axis;
+  /** rango sobre el primer eje del plano (x; o y si normal = x) */
+  u: [number, number];
+  /** rango sobre el segundo eje del plano (z; o y si normal = z) */
+  v: [number, number];
+  /** cara de menor coordenada sobre el eje normal */
+  n0: number;
+  /** apoyada contra la cara de los perfiles: de qué lado queda (para cambiar el espesor sin meterse en el perfil) */
+  side?: 1 | -1;
+  /** calada: lengüeta que entra en la ranura en cada borde (profundidad en mm) */
+  tongues?: { u0?: number; u1?: number; v0?: number; v1?: number };
+  /** espesor de la lengüeta (si la tabla es más gruesa que la ranura) */
+  tongueT?: number;
+  /** calada: espesor máximo que entra en la ranura (para recalcular la lengüeta al cambiar el espesor) */
+  tongueMax?: number;
 }
 
 /** Tornillo ubicado a mano: atraviesa la pieza A entrando por la cara (dir, sign). */
