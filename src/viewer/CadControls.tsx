@@ -336,7 +336,8 @@ export default function CadControls() {
         const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
         const pitchAng = -my * 0.006;
         const nextFwd = forward().applyAxisAngle(right, pitchAng);
-        if (Math.abs(nextFwd.dot(up)) < 0.985) rotateAround(drag.pivot, new THREE.Quaternion().setFromAxisAngle(right, pitchAng));
+        // cerca de la vista superior/inferior se puede salir siempre (sólo se frena si se acerca más a la vertical)
+        if (Math.abs(nextFwd.dot(up)) < 0.985 || Math.abs(nextFwd.dot(up)) < Math.abs(forward().dot(up))) rotateAround(drag.pivot, new THREE.Quaternion().setFromAxisAngle(right, pitchAng));
         camera.up.set(0, 1, 0);
         // objetivo sobre el eje, a la profundidad del pivote (mantiene la orientación exacta)
         if (controls) controls.target.copy(camera.position).addScaledVector(forward(), Math.max(1, depthBefore));

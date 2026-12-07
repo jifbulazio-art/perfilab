@@ -11,6 +11,7 @@ import { bendingProps } from '../engine/structural';
 import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
 import type { DrawerDef, JointSpec, Member, Panel, ProfileModel, Vec3 } from '../domain/types';
+import { duplicateSelection } from './dupActions';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
@@ -147,6 +148,23 @@ function ProfilePicker({ keys, model }: { keys: string[]; model: Model }) {
   );
 }
 
+/** Duplicar (queda encima y se mueve) o espejar (copia del otro lado del mueble). */
+function DupButtons({ keys }: { keys: string[] }) {
+  return (
+    <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+      <button className="btn sm" title="Copia en el mismo lugar y quedan las flechas para moverla (Ctrl+D · también Ctrl+C / Ctrl+V)" onClick={() => duplicateSelection(undefined, keys)}>
+        Duplicar
+      </button>
+      <button className="btn sm" title="Copia espejada del otro lado del mueble, de izquierda a derecha (respecto del centro en X)" onClick={() => duplicateSelection('x', keys)}>
+        Espejar ↔ X
+      </button>
+      <button className="btn sm" title="Copia espejada del otro lado del mueble, de adelante hacia atrás (respecto del centro en Y)" onClick={() => duplicateSelection('y', keys)}>
+        Espejar ⤢ Y
+      </button>
+    </div>
+  );
+}
+
 function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
   const ms = keys.map((k) => model.assembly.members.find((m) => m.key === k)).filter((m): m is Member => !!m);
   const st = useStore.getState();
@@ -171,6 +189,7 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
       <div className="small muted" style={{ margin: '4px 0 8px' }}>
         Mover todas juntas: <b>M</b> (o el botón) y arrastrá las flechas. Estirar: tirá de la punta de cualquiera y las paralelas se estiran lo mismo.
       </div>
+      <DupButtons keys={ms.map((m) => m.key)} />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <button className="btn sm" disabled={!ms.some((m) => fijoDef(project, m.key))} onClick={() => (st.setTool('seleccionar'), st.setMoveMode(true), toast('Arrastrá las flechas: se mueven todas las seleccionadas · M o Esc para terminar'))}>
           Mover (M)
@@ -300,6 +319,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
           </button>
         </div>
         <EndCapControls m={m} />
+        <DupButtons keys={[m.key]} />
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn sm" onClick={() => setFlags({ hidden: [...flags.hidden, m.key] })}>
             Ocultar

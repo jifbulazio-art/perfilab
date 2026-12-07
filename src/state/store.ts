@@ -86,6 +86,11 @@ interface State {
   updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
   /** varios cambios de una vez (un solo paso de deshacer) */
   updateExtraMembers: (patches: Record<string, Partial<ExtraMember>>) => void;
+  /** copia de perfiles como piezas sueltas (en el mismo lugar, o espejadas respecto del centro del mueble); devuelve las claves nuevas */
+  duplicateMembers: (keys: string[], mirror?: 'x' | 'y') => string[];
+  /** portapapeles de piezas (Ctrl+C / Ctrl+V) */
+  clipboard: string[];
+  setClipboard: (keys: string[]) => void;
   addExtraPanel: (def: Omit<ExtraPanel, 'id'>) => string;
   updateExtraPanel: (id: string, patch: Partial<ExtraPanel>) => void;
   addDrawer: (def: Omit<DrawerDef, 'id'>) => string;
@@ -334,6 +339,35 @@ export const useStore = create<State>()(
         set({ selection: null, multi: [] });
         get().updateProject(patch);
         get().setFlags({ hidden: fl.hidden.map((k) => keyMap.get(k) ?? k) });
+      },
+      clipboard: [],
+      setClipboard: (clipboard) => set({ clipboard }),
+      duplicateMembers: (keys, mirror) => {
+        const cur = get().current();
+        const asm = buildAssembly(cur, get().catalog);
+        const ms = keys.map((k) => asm.members.find((m) => m.key === k)).filter((m): m is NonNullable<typeof m> => !!m);
+        if (!ms.length) return [];
+        const ai = mirror === 'x' ? 0 : 1;
+        const c = mirror ? (asm.bbox.min[ai] + asm.bbox.max[ai]) / 2 : 0;
+        const news: ExtraMember[] = [];
+        const colors = { ...(cur.memberColors ?? {}) };
+        for (const m of ms) {
+          const id = Math.random().toString(36).slice(2, 8);
+          const def = (cur.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
+          const fx = memberToFixed(m, id, def?.to === '@piso' || (m.role === 'pata' && m.axis === 'z'));
+          if (mirror) {
+            const s = [...fx.start!] as Vec3;
+            s[ai] = m.axis === mirror ? 2 * c - (m.start[ai] + m.length) : 2 * c - m.start[ai];
+            fx.start = s;
+            // ya hay una pieza igual en ese lugar (el mueble ya era simétrico): no se repite
+            if (asm.members.some((o) => o.axis === m.axis && Math.abs(o.length - m.length) < 0.5 && o.start.every((v, i) => Math.abs(v - s[i]) < 0.5))) continue;
+          }
+          if (colors[m.key]) colors[`extra-${id}`] = colors[m.key];
+          news.push(fx);
+        }
+        if (!news.length) return [];
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, memberColors: colors, extraMembers: [...(p.extraMembers ?? []), ...news] }) : p)) }));
+        return news.map((n) => `extra-${n.id}`);
       },
       updateExtraMembers: (patches) =>
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (patches[e.id] ? { ...e, ...patches[e.id] } : e)) }) : p)) })),

@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Axis, Member, Vec3 } from '../domain/types';
 import { otherAxis, sectionExtents } from '../domain/geometry';
@@ -23,6 +24,21 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
   const [hot, setHot] = useState<string | null>(null);
   const [snapAt, setSnapAt] = useState<Vec3 | null>(null);
   const catalog = useStore((s) => s.catalog);
+  // casillero para escribir cuánto mover en el eje tocado (no bloquea: se puede seguir arrastrando)
+  const [typeAxis, setTypeAxis] = useState<{ axis: Axis; field: 'pos' | 'offset' | 'abs' } | null>(null);
+  const [typed, setTyped] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!typeAxis) return;
+    // con un eje elegido, escribir un número en cualquier momento va al casillero
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[0-9.,-]$/.test(e.key)) inputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [typeAxis]);
   if (!def) return null;
   // ejes de movimiento → campo de la definición
   type Field = 'pos' | 'offset' | 'abs';
@@ -100,9 +116,29 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     return out;
   };
 
+  /** mueve d mm en el eje (lo mismo que arrastrar, con las demás seleccionadas) */
+  const applyDelta = (axis: Axis, field: Field, d: number) => {
+    const kk = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+    if (field === 'abs') {
+      const group = groupOthers(project, model, m.key);
+      const st = [...m.start] as Vec3;
+      st[kk] += d;
+      useStore.getState().updateExtraMembers({ ...movePatches(group, kk, d), [def.id]: { start: st, length: m.length } });
+    } else useStore.getState().updateExtraMember(def.id, { [field]: (def[field] ?? 0) + d });
+    useStore.getState().setAddHint(`Movido ${d > 0 ? '+' : ''}${d} mm en ${axis.toUpperCase()} (${NAMES[axis]}) · podés escribir otro número o seguir arrastrando`);
+  };
+  const commitTyped = () => {
+    if (!typeAxis) return;
+    const d = Number(typed.replace(',', '.'));
+    if (!typed.trim() || !Number.isFinite(d) || d === 0) return;
+    applyDelta(typeAxis.axis, typeAxis.field, Math.round(d * 10) / 10);
+    setTyped('');
+  };
   const onDown = (axis: Axis, field: Field) => (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    if (typeAxis?.axis !== axis) setTyped('');
+    setTypeAxis({ axis, field });
     cadBlock.active = true;
     const el = gl.domElement;
     const ray = new THREE.Raycaster();
@@ -116,9 +152,9 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     const tg = targets(axis, field);
     // selección múltiple: las demás piezas sueltas se corren lo mismo
     const group = field === 'abs' ? groupOthers(project, model, m.key) : [];
-    // tolerancia del imán: ~12 px en pantalla, expresada en mm
+    // tolerancia del imán: ~5 px en pantalla, expresada en mm (antes era grande y "pegaba" de a 40 mm)
     const dist = camera.position.distanceTo(toW(c));
-    const tol = Math.max(4, Math.min(40, dist * 0.012));
+    const tol = Math.max(2, Math.min(12, dist * 0.005));
     let t0: number | null = null;
     let raf = 0;
     let pending: number | null = null;
@@ -139,7 +175,8 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
       const t = param(ev);
       if (t === null || t0 === null) return;
       const want = w0 + (t - t0);
-      const near = tg.filter((x) => Math.abs(x.v - want) < tol).sort((a, b) => Math.abs(a.v - want) - Math.abs(b.v - want))[0];
+      // Alt: sin imán (cada 5 mm)
+      const near = ev.altKey ? undefined : tg.filter((x) => Math.abs(x.v - want) < tol).sort((a, b) => Math.abs(a.v - want) - Math.abs(b.v - want))[0];
       if (near) {
         pending = start + (near.v - w0);
         label = near.label;
@@ -161,7 +198,7 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
             useStore.getState().updateExtraMembers({ ...movePatches(group, kk, pending - start), [def.id]: { start: st, length: m.length } });
           } else useStore.getState().updateExtraMember(def.id, { [field]: pending });
           setSnapAt(snapPt);
-          useStore.getState().setAddHint(`Moviendo ${group.length ? `${group.length + 1} piezas` : m.id} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label}` : ''}`);
+          useStore.getState().setAddHint(`Moviendo ${group.length ? `${group.length + 1} piezas` : m.id} en ${axis.toUpperCase()} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label} (Alt: sin imán)` : ''}`);
         });
     };
     const up = () => {
@@ -170,7 +207,7 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
       dragGuard.until = performance.now() + 150;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      setTimeout(() => useStore.getState().setAddHint(null), 1500);
+      setTimeout(() => useStore.getState().addHint?.startsWith('Moviendo') && useStore.getState().setAddHint(null), 1500);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -201,9 +238,40 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
                 <coneGeometry args={[11, 26, 16]} />
                 <meshBasicMaterial color={col} depthTest={false} transparent />
               </mesh>
+              <Html position={[0, L + 52, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none', userSelect: 'none' }}>
+                <div style={{ color: COLORS[axis], fontWeight: 700, fontSize: 13, textShadow: '0 0 3px #000, 0 0 3px #000', whiteSpace: 'nowrap' }}>
+                  {s > 0 ? '+' : '−'}
+                  {axis.toUpperCase()}
+                </div>
+              </Html>
             </group>
           );
         }),
+      )}
+      {typeAxis && axes.some((a) => a.axis === typeAxis.axis) && (
+        <Html position={[0, 0, 0]} zIndexRange={[30, 0]} style={{ transform: 'translate(24px, 18px)' }}>
+          <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(16,18,22,0.92)', border: `1px solid ${COLORS[typeAxis.axis]}`, borderRadius: 4, padding: '3px 6px', whiteSpace: 'nowrap', font: '12px system-ui' }}>
+            <span style={{ color: COLORS[typeAxis.axis], fontWeight: 700 }}>{typeAxis.axis.toUpperCase()}</span>
+            <input
+              ref={inputRef}
+              className="inp"
+              inputMode="decimal"
+              placeholder="± mm"
+              value={typed}
+              style={{ width: 64, padding: '1px 4px' }}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') commitTyped();
+                else if (e.key === 'Escape') (setTyped(''), inputRef.current?.blur());
+              }}
+            />
+            <span style={{ color: '#aaa' }}>mm · Enter</span>
+            <span style={{ color: '#777', cursor: 'pointer', marginLeft: 2 }} title="Cerrar" onClick={() => setTypeAxis(null)}>
+              ×
+            </span>
+          </div>
+        </Html>
       )}
       <mesh renderOrder={8}>
         <sphereGeometry args={[7, 14, 10]} />

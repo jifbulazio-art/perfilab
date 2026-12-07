@@ -8,6 +8,7 @@ import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
 import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
 import ErrorBoundary from './ErrorBoundary';
+import { duplicateSelection, selectedMemberKeys } from './dupActions';
 import { AskDialog, ChoiceDialog, PromptDialog, Splitter, Toast, ask, askText, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
@@ -445,6 +446,30 @@ export default function App() {
         e.preventDefault();
         if (e.shiftKey) redo() || toast('Nada para rehacer');
         else undo() || toast('Nada para deshacer');
+        return;
+      }
+      const typing = e.target instanceof HTMLElement && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable);
+      if (typing && (e.ctrlKey || e.metaKey) && /^[cvdCVD]$/.test(e.key)) return;
+      if (typing && !e.ctrlKey && !e.metaKey && /^[gvGV]$/.test(e.key)) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'd' || e.key === 'D')) {
+        e.preventDefault();
+        duplicateSelection();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && !window.getSelection()?.toString()) {
+        const keys = selectedMemberKeys();
+        if (keys.length) {
+          useStore.getState().setClipboard(keys);
+          toast(`${keys.length} pieza(s) copiada(s) · Ctrl+V para pegar`);
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')) {
+        const keys = useStore.getState().clipboard;
+        if (keys.length) {
+          e.preventDefault();
+          duplicateSelection(undefined, keys);
+        }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) {
