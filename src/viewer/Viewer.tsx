@@ -24,6 +24,7 @@ import PolyPicker from './PolyPicker';
 import MoveGizmo from './MoveGizmo';
 import PanelHandles from './PanelHandles';
 import MeasureTool, { MeasureLine, fmt as fmtMm } from './MeasureTool';
+import { lieOnCandidate } from '../engine/lieOn';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
@@ -604,7 +605,7 @@ export default function Viewer({ model }: { model: Model }) {
   const [hover, setHover] = useState<string | null>(null);
   const tool = useStore((s) => s.tool);
   const addExtra = useStore((s) => s.addExtraMember);
-  const [cand, setCand] = useState<(BridgeCandidate & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
+  const [cand, setCand] = useState<(BridgeCandidate & { fromKey: string; lie?: { axis: 'x' | 'y' | 'z'; sign: 1 | -1; snaps: string[] } }) | { error: string; fromKey: string } | null>(null);
   const [dcand, setDcand] = useState<Omit<DrawerDef, 'id'> | { error: string } | null>(null);
   const [tcand, setTcand] = useState<{ def: Omit<ExtraPanel, 'id'>; panel: Panel; fromKey: string } | { error: string; fromKey: string } | null>(null);
   const [tpick, setTpick] = useState<{ keys: string[]; mount: 'apoyada' | 'calada'; hint: [number, number] } | null>(null);
@@ -774,6 +775,12 @@ export default function Viewer({ model }: { model: Model }) {
       const s = cand.geometry.member.start;
       return setAddHint(`Pata nueva de ${Math.round(cand.geometry.member.length)} mm en X ${Math.round(s[0])} · Y ${Math.round(s[1])}${cand.targetKey ? ` (alineada con ${cand.targetKey})` : ''} · clic para ponerla`);
     }
+    if (cand && !('error' in cand) && cand.lie) {
+      const g = cand.geometry.member;
+      const from = model.assembly.members.find((m) => m.key === cand.fromKey)?.id;
+      const dirTxt = ({ x: ['hacia la izquierda', 'hacia la derecha'], y: ['hacia adelante', 'hacia atrás'], z: ['hacia abajo', 'hacia arriba'] } as const)[cand.lie.axis][cand.lie.sign > 0 ? 1 : 0];
+      return setAddHint(`Perfil de ${Math.round(g.length)} mm sobre ${from}, ${dirTxt}${cand.lie.snaps.length ? ` · ${cand.lie.snaps.join(', ')}` : ''} · clic para ponerlo · V invierte el sentido · G cambia la dirección`);
+    }
     if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla), o sobre el piso para poner una pata nueva. Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Shift: forzar libre. Sobre la cara cortada (extremo): el nuevo sale perpendicular hacia el lado que apuntes.');
     if ('error' in cand) return setAddHint(`No se puede: ${cand.error}.`);
     const g = cand.geometry.member;
@@ -834,9 +841,29 @@ export default function Viewer({ model }: { model: Model }) {
       const pn = previewPanel(def);
       return setTcand('error' in pn ? { error: pn.error, fromKey: key } : { def, panel: pn, fromKey: key });
     }
-    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, e.nativeEvent.shiftKey, freeLength);
+    lastHover.current = { key, hit, nrm, shift: e.nativeEvent.shiftKey };
+    memberCand(key, hit, nrm, e.nativeEvent.shiftKey);
+  };
+  /** perfil nuevo desde una cara: automático (sale de la cara / al de enfrente) o en la dirección elegida */
+  const addDir = useStore((s) => s.addDir);
+  const addFlip = useStore((s) => s.addFlip);
+  const lastHover = useRef<{ key: string; hit: Vec3; nrm: Vec3; shift: boolean } | null>(null);
+  const memberCand = (key: string, hit: Vec3, nrm: Vec3, shift: boolean) => {
+    const M = model.assembly.members.find((m) => m.key === key);
+    if (addDir !== 'auto' && M) {
+      const c = lieOnCandidate(M, hit, nrm, catalog, freeLength, addDir, addFlip);
+      if ('error' in c) return setCand({ error: c.error, fromKey: key });
+      return setCand({ def: c.def, geometry: { member: c.member, joints: [], posMin: 0, posMax: 0, length: c.member.length }, targetKey: '', fromKey: key, lie: { axis: c.axis, sign: c.sign, snaps: c.snaps } } as typeof cand);
+    }
+    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, shift, freeLength);
     setCand({ ...c, fromKey: key } as typeof cand);
   };
+  // al cambiar la dirección (botones o teclas) la vista previa se actualiza sin mover el mouse
+  useEffect(() => {
+    const h = lastHover.current;
+    if (tool === 'agregar' && h && cand && cand.fromKey === h.key) memberCand(h.key, h.hit, h.nrm, h.shift);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addDir, addFlip, freeLength]);
   /** piso (herramienta Agregar): pata nueva parada donde se apunta */
   const floorZ = model.assembly.floorZ ?? 0;
   const onFloorMove = (e: ThreeEvent<PointerEvent>) => {
@@ -1115,6 +1142,36 @@ export default function Viewer({ model }: { model: Model }) {
         {tool === 'tabla' && tablaMode === 'entre' && ecand && !('error' in ecand) && <GhostPanel pn={ecand.panel} />}
         {tool === 'tabla' && tablaMode === 'puntos' && flags.explode === 0 && <PolyPicker model={model} thickness={boardT} />}
         {tool === 'medir' && flags.explode === 0 ? <MeasureTool model={model} /> : measures.map((ms, i) => <MeasureLine key={i} a={ms.a} b={ms.b} />)}
+        {tool === 'agregar' && cand && !('error' in cand) && cand.lie && (() => {
+          // flecha: hacia dónde crece el perfil nuevo
+          const g = cand.geometry.member;
+          const i = ['x', 'y', 'z'].indexOf(g.axis);
+          const a: Vec3 = [...g.start];
+          const b: Vec3 = [...g.start];
+          if (cand.lie.sign > 0) b[i] += g.length;
+          else (a[i] += g.length);
+          const tip: Vec3 = [...b];
+          tip[i] += (cand.lie.sign > 0 ? 1 : -1) * 40;
+          const back = (k: number): Vec3 => {
+            const q: Vec3 = [...b];
+            const j = (i + k) % 3;
+            q[j] += 18;
+            return q;
+          };
+          const back2 = (k: number): Vec3 => {
+            const q: Vec3 = [...b];
+            const j = (i + k) % 3;
+            q[j] -= 18;
+            return q;
+          };
+          return (
+            <group renderOrder={10}>
+              <Line points={[a, tip]} color="#ffb02e" lineWidth={3} depthTest={false} />
+              <Line points={[back(1), tip, back2(1)]} color="#ffb02e" lineWidth={3} depthTest={false} />
+              <Line points={[back(2), tip, back2(2)]} color="#ffb02e" lineWidth={3} depthTest={false} />
+            </group>
+          );
+        })()}
         {tool === 'agregar' && flags.explode === 0 && (
           <mesh position={[center[0], center[1], floorZ - 0.2]} onPointerMove={onFloorMove} onPointerOut={() => setCand((c) => (c && c.fromKey === FLOOR_KEY ? null : c))} onClick={onFloorClick}>
             <planeGeometry args={[40000, 40000]} />

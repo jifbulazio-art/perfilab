@@ -107,6 +107,11 @@ interface State {
   setCopyPick: (c: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' | 'tabla' } | null) => void;
   /** largo con el que se crean los perfiles libres (recuerda el último usado) */
   freeLength: number;
+  /** ＋ Perfil: dirección del perfil nuevo ('auto' = como siempre: sale de la cara o va al de enfrente) */
+  addDir: 'auto' | 'x' | 'y' | 'z';
+  addFlip: boolean;
+  setAddDir: (d: State['addDir']) => void;
+  setAddFlip: (f: boolean) => void;
   /** herramienta tabla: automática (clic en un perfil) o forma libre por puntos */
   tablaMode: 'auto' | 'puntos' | 'entre';
   /** tabla entre 2 perfiles: calada en las ranuras o apoyada contra la cara */
@@ -352,6 +357,10 @@ export const useStore = create<State>()(
       setMoving: (moving) => set({ moving }),
       tool: 'seleccionar',
       freeLength: 400,
+      addDir: 'auto',
+      addFlip: false,
+      setAddDir: (addDir) => set({ addDir }),
+      setAddFlip: (addFlip) => set({ addFlip }),
       tablaMode: 'auto',
       entreMount: 'calada',
       setEntreMount: (entreMount) => set({ entreMount }),

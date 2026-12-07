@@ -172,6 +172,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   res.warnings.push(...free.warnings);
   checkInterference(members, res.warnings);
   res.warnings.push(...unfixedContacts(members, joints, res, catalog));
+  sideContacts(members, catalog, res.hardware, res.notes);
   const pads = gen.finishing.glass && !project.frozen ? glassSupports(gen.finishing.glass, panels, members, res.screws, catalog, res.hardware, res.warnings, res.notes) : [];
   pads.push(...extraGlassPads(extraPanelDefs, panels, members, res.screws, catalog, res.hardware, res.notes, pads.length));
 
@@ -336,4 +337,43 @@ export function unfixedContacts(members: Member[], joints: Joint[], res: { screw
       if (o) out.push({ severity: 'error', code: 'contacto-sin-union', message: `${m.id}: su extremo ${end === 0 ? 'A' : 'B'} toca a ${o.id} pero no hay unión: no está sujeto a nada.`, refs: [m.id, o.id] });
     }
   return out;
+}
+
+/**
+ * Perfiles que se tocan de costado (lado con lado: apoyado encima o pegado al lado),
+ * no de punta contra cara. Se unen con tornillos a través de la cara de uno, que
+ * enroscan en tuercas martillo dentro de la ranura del otro.
+ */
+export function sideContacts(members: Member[], catalog: Catalog, hardware: { itemId: string; qty: number; jointId: null | string; reason: string }[], notes: string[]) {
+  const TOL = 0.6;
+  for (let x = 0; x < members.length; x++)
+    for (let y = x + 1; y < members.length; y++) {
+      const a = members[x];
+      const b = members[y];
+      const pa = catalog.profiles.find((p) => p.id === a.profileId);
+      const pb = catalog.profiles.find((p) => p.id === b.profileId);
+      if (!pa || !pb) continue;
+      const A = memberBox(a, pa);
+      const B = memberBox(b, pb);
+      // eje en el que se tocan (cara con cara) y solape real en los otros dos
+      let touch = -1;
+      let ok = true;
+      const ov: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const o = Math.min(A.max[i], B.max[i]) - Math.max(A.min[i], B.min[i]);
+        if (Math.abs(o) <= TOL) touch = touch < 0 ? i : 9;
+        else if (o < 5) ok = false;
+        else ov.push(o);
+      }
+      if (!ok || touch < 0 || touch > 2) continue;
+      const ax = ['x', 'y', 'z'][touch];
+      // si la cara que toca es la punta de alguno, es unión de punta (ya la ven las uniones por contacto)
+      if (a.axis === ax || b.axis === ax) continue;
+      const small = pa.series === '20' || pb.series === '20';
+      const n = Math.max(...ov) > 250 ? 3 : 2;
+      const why = `${a.id} y ${b.id} apoyados de costado`;
+      hardware.push({ itemId: small ? 'iso7380-m5x10' : 'iso7380-m8x16', qty: n, jointId: null, reason: `${why}: tornillos a través de la cara` });
+      hardware.push({ itemId: small ? 'tuerca-martillo-m5' : 'tuerca-martillo-m8', qty: n, jointId: null, reason: `${why}: tuercas en la ranura` });
+      notes.push(`${a.id} y ${b.id} van apoyados de costado: unirlos con ${n} tornillos ${small ? 'M5' : 'M8'} pasantes por la cara de uno (perforar Ø${small ? 5.5 : 9} con acceso para la cabeza) a tuercas martillo en la ranura del otro, o con placas de unión por fuera.`);
+    }
 }
