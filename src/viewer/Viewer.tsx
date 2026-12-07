@@ -9,7 +9,7 @@ import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
 import { memberToFixed } from '../engine/freeze';
-import { sectionExtents } from '../domain/geometry';
+import { memberBox, sectionExtents } from '../domain/geometry';
 import { memberMatrix, profileGeometry } from './profileGeometry';
 import { boardOutlineEdges, drilledGeometry, notchedBoardGeometry, polygonBoardGeometry } from './csg';
 import { setExportRoot } from '../export/exportRoot';
@@ -363,7 +363,7 @@ function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; m
     const P0 = toW(tip);
     const U = toW(dirV).normalize();
     // caras de otras piezas sobre el eje (para el imán)
-    const faces: { at: number; key?: string; label: string }[] = [];
+    const faces: { at: number; key?: string; label: string; guide?: Vec3 }[] = [];
     if (original && Math.abs(original - m.length) > 0.5) faces.push({ at: original, label: 'largo original' });
     if (m.axis === 'z' && sign < 0) {
       // piso: el mismo nivel que las patas (un perfil agregado queda como pata y sigue a la altura)
@@ -387,8 +387,23 @@ function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; m
         if (L > 5) faces.push({ at: L, key: what === 'hasta' ? o.key : undefined, label: `${what} ${o.id}` });
       }
     }
+    // alineación: el extremo a la par de las puntas/caras de cualquier otra pieza, y el mismo largo que las paralelas
+    for (const o of model.assembly.members) {
+      if (o.key === m.key) continue;
+      const po = catalog.profiles.find((x) => x.id === o.profileId)!;
+      const b = memberBox(o, po);
+      const c: Vec3 = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
+      for (const f of [b.min[i], b.max[i]]) {
+        const L = (f - base) * sign;
+        if (L <= 5) continue;
+        const g: Vec3 = [...c];
+        g[i] = f;
+        faces.push({ at: L, label: `a la par de ${o.id}`, guide: g });
+      }
+      if (o.axis === m.axis && Math.abs(o.length - m.length) > 0.05) faces.push({ at: o.length, label: `mismo largo que ${o.id} (${Math.round(o.length * 10) / 10} mm)` });
+    }
     let raf = 0;
-    let pending: { length: number; to?: string; label?: string } | null = null;
+    let pending: { length: number; to?: string; label?: string; guide?: Vec3 } | null = null;
     const move = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
@@ -402,13 +417,22 @@ function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; m
       const t = (b * e2 - d) / den;
       const L = Math.max(10, m.length + t);
       const tol = Math.max(6, Math.min(30, camera.position.distanceTo(P0) * 0.01));
-      const near = faces.filter((f) => Math.abs(f.at - L) < tol).sort((a, c) => Math.abs(a.at - L) - Math.abs(c.at - L))[0];
-      pending = near ? { length: near.at, to: near.key, label: near.label } : { length: Math.round(L / 5) * 5 };
+      // entre imanes a la misma distancia, primero los que dejan el perfil unido ("hasta") y el mismo largo
+      const rank = (f: (typeof faces)[number]) => Math.abs(f.at - L) + (f.key ? -0.01 : 0) + (f.guide ? 0.005 : 0);
+      const near = faces.filter((f) => Math.abs(f.at - L) < tol).sort((a, c) => rank(a) - rank(c))[0];
+      // varios imanes en el mismo punto: se nombran todos
+      const same = near ? [...new Set(faces.filter((f) => Math.abs(f.at - near.at) < 0.05).map((f) => f.label))] : [];
+      pending = near ? { length: near.at, to: faces.find((f) => Math.abs(f.at - near.at) < 0.05 && f.key)?.key, label: same.slice(0, 3).join(' · '), guide: faces.find((f) => Math.abs(f.at - near.at) < 0.05 && f.guide)?.guide } : { length: Math.round(L / 5) * 5 };
       if (!raf)
         raf = requestAnimationFrame(() => {
           raf = 0;
           if (!pending) return;
           apply(pending.length, pending.to);
+          const tipNow: Vec3 = [...m.start];
+          tipNow[i] = base + sign * pending.length;
+          if (sign > 0) tipNow[i] = m.start[i] + pending.length;
+          else tipNow[i] = m.start[i] + m.length - pending.length;
+          useStore.getState().setSnapGuide(pending.guide ? [tipNow, pending.guide] : null);
           useStore.getState().setAddHint(`Largo ${Math.round(pending.length * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''}${original ? ` · original ${Math.round(original)} mm` : ''}${detaches ? ' · el perfil se suelta y queda como pieza independiente' : ''}`);
         });
     };
@@ -417,6 +441,7 @@ function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; m
       dragGuard.until = performance.now() + 150;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      useStore.getState().setSnapGuide(null);
       setTimeout(() => useStore.getState().setAddHint(null), 1500);
     };
     window.addEventListener('pointermove', move);
@@ -846,6 +871,7 @@ export default function Viewer({ model }: { model: Model }) {
   };
   /** perfil nuevo desde una cara: automático (sale de la cara / al de enfrente) o en la dirección elegida */
   const addDir = useStore((s) => s.addDir);
+  const snapGuide = useStore((s) => s.snapGuide);
   const addFlip = useStore((s) => s.addFlip);
   const lastHover = useRef<{ key: string; hit: Vec3; nrm: Vec3; shift: boolean } | null>(null);
   const memberCand = (key: string, hit: Vec3, nrm: Vec3, shift: boolean) => {
@@ -1142,6 +1168,7 @@ export default function Viewer({ model }: { model: Model }) {
         {tool === 'tabla' && tablaMode === 'entre' && ecand && !('error' in ecand) && <GhostPanel pn={ecand.panel} />}
         {tool === 'tabla' && tablaMode === 'puntos' && flags.explode === 0 && <PolyPicker model={model} thickness={boardT} />}
         {tool === 'medir' && flags.explode === 0 ? <MeasureTool model={model} /> : measures.map((ms, i) => <MeasureLine key={i} a={ms.a} b={ms.b} />)}
+        {snapGuide && <Line points={snapGuide} color="#ff4fd8" lineWidth={2} dashed dashSize={12} gapSize={8} depthTest={false} renderOrder={12} />}
         {tool === 'agregar' && cand && !('error' in cand) && cand.lie && (() => {
           // flecha: hacia dónde crece el perfil nuevo
           const g = cand.geometry.member;

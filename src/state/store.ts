@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { Catalog, DrawerDef, ExtraMember, ExtraPanel, FreeScrew, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template } from '../domain/types';
+import type { Catalog, DrawerDef, ExtraMember, ExtraPanel, FreeScrew, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
@@ -110,6 +110,9 @@ interface State {
   /** ＋ Perfil: dirección del perfil nuevo ('auto' = como siempre: sale de la cara o va al de enfrente) */
   addDir: 'auto' | 'x' | 'y' | 'z';
   addFlip: boolean;
+  /** línea guía mientras se arrastra (imán de alineación) */
+  snapGuide: [Vec3, Vec3] | null;
+  setSnapGuide: (g: [Vec3, Vec3] | null) => void;
   setAddDir: (d: State['addDir']) => void;
   setAddFlip: (f: boolean) => void;
   /** herramienta tabla: automática (clic en un perfil) o forma libre por puntos */
@@ -359,6 +362,8 @@ export const useStore = create<State>()(
       freeLength: 400,
       addDir: 'auto',
       addFlip: false,
+      snapGuide: null,
+      setSnapGuide: (snapGuide) => set({ snapGuide }),
       setAddDir: (addDir) => set({ addDir }),
       setAddFlip: (addFlip) => set({ addFlip }),
       tablaMode: 'auto',
