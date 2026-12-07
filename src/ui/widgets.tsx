@@ -76,8 +76,9 @@ export function Section({ title, children, defaultOpen = true, right }: { title:
   return (
     <div className="sec">
       <div className="sec-h" onClick={() => setOpen(!open)}>
-        <span>
-          {open ? '▾' : '▸'} {title}
+        <span className="sec-t">
+          <svg className={`chev${open ? ' open' : ''}`} width="10" height="10" viewBox="0 0 10 10"><path d="M3 2l3.5 3L3 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          {title}
         </span>
         {right}
       </div>

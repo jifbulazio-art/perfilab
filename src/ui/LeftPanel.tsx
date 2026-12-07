@@ -159,8 +159,10 @@ export default function LeftPanel({ model }: { model: Model }) {
         <div className="small muted" style={{ marginBottom: 6 }}>
           Acá van las medidas y la estructura base. Lo que agregás a mano (perfiles, tablas, tornillos) y cada pieza se editan seleccionándolos, en el panel derecho.
         </div>
+        <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
         <select
           className="inp"
+          style={{ flex: 1, minWidth: 0 }}
           value={project.baseOf ? project.baseOf : (() => {
             const t = templates.find((x) => x.name.trim().toLowerCase() === project.name.trim().toLowerCase());
             return t ? `tpl:${t.id}` : 'actual';
@@ -207,6 +209,27 @@ export default function LeftPanel({ model }: { model: Model }) {
           ))}
           </optgroup>
         </select>
+        {(() => {
+          const t = templates.find((x) => x.name.trim().toLowerCase() === project.name.trim().toLowerCase());
+          return (
+            <button
+              className="btn icon-btn danger"
+              disabled={!t}
+              title={t ? `Borrar "${t.name}" de Mis diseños` : 'Este diseño no está guardado en Mis diseños'}
+              onClick={() =>
+                t &&
+                ask(`¿Borrar "${t.name}" de Mis diseños? No se puede deshacer.`).then((ok) => {
+                  if (!ok) return;
+                  useStore.getState().deleteDesign(t.id);
+                  toast(`"${t.name}" borrado`);
+                })
+              }
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5" /></svg>
+            </button>
+          );
+        })()}
+        </div>
         <div className="small muted" style={{ marginTop: 6 }}>
           {typ.description}
         </div>

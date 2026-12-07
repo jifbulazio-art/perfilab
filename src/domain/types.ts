@@ -508,6 +508,9 @@ export interface Template {
   removed?: string[];
   jointOverrides?: Record<string, Partial<JointSpec>>;
   memberColors?: Record<string, string>;
+  /** miniatura (jpeg dataURL) tomada al guardar */
+  thumb?: string;
+  updatedAt?: string;
 }
 
 export interface RemnantPiece {

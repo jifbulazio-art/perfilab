@@ -15,6 +15,7 @@ import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
 import { cutListCsv } from './tabs/PartsTab';
 import { getTypology } from '../typologies/registry';
+import { Logo } from './Logo';
 import { setAllBrackets, toggleBracketSide } from './bracketActions';
 import { redo, undo } from '../state/history';
 import { buildModel } from '../engine/model';
@@ -45,7 +46,7 @@ function ExportMenu({ model }: { model: Model }) {
         Exportar ▾
       </button>
       {open && (
-        <div className="menu-pop">
+        <div className="menu-pop" style={{ left: Math.max(6, (ref.current?.getBoundingClientRect().right ?? 260) - 260) }}>
           <div className="hdr">Documentación</div>
           <button onClick={run(() => exportPdf(model, sheets, name))}>Planos PDF (A3, todas las hojas)</button>
           <button onClick={run(() => download(`${name} - planos.dxf`, sheetsToDxf(sheets), 'application/dxf'))}>Planos DXF 1:1</button>
@@ -67,25 +68,76 @@ function ExportMenu({ model }: { model: Model }) {
   );
 }
 
+function SaveMenu({ primary }: { primary: boolean }) {
+  const [open, setOpen] = useState(false);
+  const project = useProject();
+  const dup = useStore((s) => s.duplicateProject);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    window.addEventListener('mousedown', h);
+    return () => window.removeEventListener('mousedown', h);
+  }, []);
+  const dirty = isDirty(project);
+  const go = (f: () => unknown) => () => (setOpen(false), f());
+  const made = () => toast(`Creaste "${useStore.getState().current().name}" (ya está en Mis diseños)`);
+  return (
+    <div className="menu" ref={ref}>
+      <button className={`btn ${primary ? 'primary' : ''}`} title="Más opciones de guardado" onClick={() => setOpen(!open)}>
+        <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {open && (
+        <div className="menu-pop" style={{ left: Math.max(6, (ref.current?.getBoundingClientRect().right ?? 260) - 260) }}>
+          <button
+            onClick={go(async () => {
+              const name = await askText('Nombre del diseño nuevo:', `${project.name} (2)`);
+              if (!name?.trim()) return;
+              if (useStore.getState().projects.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())) return toast('Ya hay un diseño con ese nombre: usá otro, o abrilo y apretá Guardar.');
+              useStore.getState().saveCurrentAs(name);
+              toast(`Guardado como "${name.trim()}"`);
+            })}
+          >
+            Guardar como… <span className="sub">otro nombre</span>
+          </button>
+          <div className="hdr">A partir de este diseño</div>
+          <button onClick={go(() => (dup(project.id, true), made()))} title="Una alternativa del mismo mueble para comparar (pestaña Comparar). Se llama “nombre — Variante B”.">
+            Nueva variante <span className="sub">— Variante B</span>
+          </button>
+          <button onClick={go(() => (dup(project.id, false), made()))} title="Un diseño independiente para seguir por otro camino. Se llama “nombre (copia)”.">
+            Hacer una copia <span className="sub">(copia)</span>
+          </button>
+          {dirty && project.saved && (
+            <>
+              <div className="hdr">Cambios</div>
+              <button onClick={go(() => ask('¿Descartar los cambios sin guardar y volver a la última versión guardada?').then((ok) => ok && (useStore.getState().discardChanges(), toast('Cambios descartados'))))}>
+                Descartar cambios <span className="sub">volver a lo guardado</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TopBar({ model }: { model: Model }) {
   const view = useStore((s) => s.view);
   const setView = useStore((s) => s.setView);
   const project = useProject();
   const update = useStore((s) => s.updateProject);
-  const dup = useStore((s) => s.duplicateProject);
   const views: [MainView, string][] = [
     ['diseno', 'Diseño 3D'],
     ['planos', 'Planos'],
     ['catalogo', 'Catálogo'],
-    ['proyectos', 'Proyectos'],
+    ['proyectos', 'Mis diseños'],
   ];
   const errors = model.warnings.filter((w) => w.severity === 'error').length;
   const dirty = isDirty(project);
   return (
     <header className="topbar">
-      <div className="brand">
-        <div className="logo" />
-        PerfiLab <small>configurador de perfiles</small>
+      <div className="brand" title="PerfiLab · configurador de muebles en perfil de aluminio">
+        <Logo size={22} />
+        PerfiLab
       </div>
       <div className="sep" />
       <div className="tabs">
@@ -96,57 +148,36 @@ function TopBar({ model }: { model: Model }) {
         ))}
       </div>
       <div className="sep" />
-      <input className="pname" value={project.name} onChange={(e) => update({ name: e.target.value })} title="Nombre del proyecto" />
-      <span className="chip">{getTypology(project.typologyId).name}</span>
-      <span className="chip">{project.variantName}</span>
+      <input className="pname" style={{ width: `${Math.min(46, Math.max(14, project.name.length + 3))}ch` }} value={project.name} onChange={(e) => update({ name: e.target.value })} title="Nombre del diseño (clic para cambiarlo)" />
+      <span className="chip hide-compact" title="Tipología">{getTypology(project.typologyId).name}</span>
+      {project.variantName !== 'Base' && <span className="chip">{project.variantName}</span>}
       {errors > 0 && (
         <span className="chip" style={{ color: '#ff8a8a', borderColor: '#5a2a2a', cursor: 'pointer' }} onClick={() => (setView('diseno'), useStore.getState().setBottomTab('advertencias'))}>
           {errors} error(es)
         </span>
       )}
       <span className="grow" />
-      <button className="btn icon-btn" title="Deshacer (Ctrl+Z)" onClick={() => undo() || toast('Nada para deshacer')}>
-        ↶
-      </button>
-      <button className="btn icon-btn" title="Rehacer (Ctrl+Y / Ctrl+Shift+Z)" onClick={() => redo() || toast('Nada para rehacer')}>
-        ↷
-      </button>
-      {dirty ? (
-        <span className="small" style={{ color: '#ffb02e', whiteSpace: 'nowrap' }} title="Hay cambios que todavía no guardaste. Se conservan como borrador en este navegador; Guardar los confirma, Descartar vuelve a la última versión guardada.">
-          ● sin guardar
-        </span>
-      ) : (
-        <span className="small" style={{ color: '#2ecc71', whiteSpace: 'nowrap' }} title="Todo guardado">
-          ● guardado
-        </span>
-      )}
-      <button className={`btn ${dirty ? 'primary' : ''}`} title={project.baseOf ? 'El diseño base no se pisa: Guardar le pone nombre y crea tu diseño (Ctrl+S)' : 'Guardar los cambios en este diseño (Ctrl+S)'} onClick={() => saveOrName()}>
-        Guardar
-      </button>
-      <button
-        className="btn"
-        title="Guardar como un diseño nuevo con otro nombre; el actual queda como estaba la última vez que lo guardaste"
-        onClick={async () => {
-          const name = await askText('Nombre del diseño nuevo:', `${project.name} (2)`);
-          if (!name?.trim()) return;
-          if (useStore.getState().projects.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())) return toast('Ya hay un diseño con ese nombre: usá otro, o abrilo y apretá Guardar.');
-          useStore.getState().saveCurrentAs(name);
-          toast(`Guardado como "${name.trim()}"`);
-        }}
-      >
-        Guardar como…
-      </button>
-      {dirty && project.saved && (
-        <button className="btn" title="Volver a la última versión guardada" onClick={() => ask('¿Descartar los cambios sin guardar y volver a la última versión guardada?').then((ok) => ok && (useStore.getState().discardChanges(), toast('Cambios descartados')))}>
-          Descartar
+      <div className="grp-icons" style={{ display: 'flex', gap: 2 }}>
+        <button className="btn icon-btn ghost" title="Deshacer (Ctrl+Z)" onClick={() => undo() || toast('Nada para deshacer')}>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5.5 3.5L2.5 6.5l3 3" /><path d="M2.5 6.5H10a3.5 3.5 0 0 1 0 7H7" /></svg>
         </button>
-      )}
-      <button className="btn" onClick={() => (dup(project.id, true), toast('Variante creada'))}>
-        + Variante
-      </button>
-      <button className="btn" onClick={() => (dup(project.id, false), toast('Proyecto duplicado'))}>
-        Duplicar
-      </button>
+        <button className="btn icon-btn ghost" title="Rehacer (Ctrl+Y / Ctrl+Shift+Z)" onClick={() => redo() || toast('Nada para rehacer')}>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10.5 3.5l3 3-3 3" /><path d="M13.5 6.5H6a3.5 3.5 0 0 0 0 7h3" /></svg>
+        </button>
+      </div>
+      <span
+        className={`save-state${dirty ? ' dirty' : ''}`}
+        title={dirty ? 'Hay cambios que todavía no guardaste. Se conservan como borrador en este navegador; Guardar los confirma, Descartar vuelve a la última versión guardada.' : 'Todo guardado'}
+      >
+        <i />
+        {dirty ? 'sin guardar' : 'guardado'}
+      </span>
+      <div className="split">
+        <button className={`btn ${dirty ? 'primary' : ''}`} title={project.baseOf ? 'El diseño base no se pisa: Guardar le pone nombre y crea tu diseño (Ctrl+S)' : 'Guardar los cambios en este diseño (Ctrl+S)'} onClick={() => saveOrName()}>
+          Guardar
+        </button>
+        <SaveMenu primary={dirty} />
+      </div>
       <ExportMenu model={model} />
     </header>
   );

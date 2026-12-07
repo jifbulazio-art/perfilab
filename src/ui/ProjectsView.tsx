@@ -26,6 +26,10 @@ export async function importProjectFile() {
   }
 }
 
+const norm = (x: string) => x.trim().toLowerCase();
+const fmtDate = (d?: string) => (d ? new Date(d).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '');
+const dims = (p: Record<string, unknown>) => (p.width ? `${String(p.width)} × ${String(p.depth)} × ${String(p.height)}` : '');
+
 export default function ProjectsView() {
   const projects = useStore((s) => s.projects);
   const currentId = useStore((s) => s.currentId);
@@ -34,27 +38,108 @@ export default function ProjectsView() {
   const del = useStore((s) => s.deleteProject);
   const newProject = useStore((s) => s.newProject);
   const templates = useStore((s) => s.templates);
-  const saveTemplate = useStore((s) => s.saveTemplate);
   const newFromTemplate = useStore((s) => s.newFromTemplate);
-  const deleteTemplate = useStore((s) => s.deleteTemplate);
-  const [tplName, setTplName] = useState('');
-  const groups = new Map<string, Project[]>();
-  for (const p of projects) groups.set(p.variantGroup, [...(groups.get(p.variantGroup) ?? []), p]);
+  const deleteDesign = useStore((s) => s.deleteDesign);
+  const purgeDrafts = useStore((s) => s.purgeDrafts);
+  const [q, setQ] = useState('');
+  const current = projects.find((p) => p.id === currentId);
+  const names = new Set(templates.map((t) => norm(t.name)));
+  const drafts = projects.filter((p) => !names.has(norm(p.name)));
+  const shown = [...templates].filter((t) => norm(t.name).includes(norm(q))).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
+  const openTpl = (id: string) => confirmLeave().then((ok) => ok && newFromTemplate(id));
+  const withTpl = (id: string, asVariant: boolean) =>
+    confirmLeave().then((ok) => {
+      if (!ok) return;
+      newFromTemplate(id);
+      const s = useStore.getState();
+      dup(s.currentId, asVariant);
+      s.setView('diseno');
+      toast(`Creaste "${useStore.getState().current().name}"`);
+    });
 
   return (
-    <div className="page">
+    <div className="page projects">
       <div className="row">
-        <h2 style={{ margin: 0 }}>Proyectos</h2>
+        <h2 style={{ margin: 0 }}>Mis diseños</h2>
+        <span className="chip">{templates.length}</span>
         <span className="grow" />
+        <input className="inp" style={{ width: 220 }} placeholder="Buscar por nombre…" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn" onClick={importProjectFile}>
-          Importar proyecto (.json)
+          Importar (.json)
         </button>
       </div>
-      <div className="note" style={{ marginTop: 10 }}>
-        Los proyectos se guardan automáticamente en este navegador (almacenamiento local). Para respaldarlos o pasarlos a otra computadora, exportalos como archivo.
+      <div className="small muted" style={{ marginTop: 6 }}>
+        Son los mismos que aparecen en el selector "Mis diseños" del panel izquierdo. Se guardan en este navegador; para pasarlos a otra computadora, exportalos.
       </div>
 
-      <h3>Nuevo proyecto</h3>
+      {shown.length === 0 && <div className="note" style={{ marginTop: 12 }}>{templates.length ? 'Ningún diseño coincide con la búsqueda.' : 'Todavía no guardaste ningún diseño. Armá uno y tocá Guardar.'}</div>}
+      <div className="design-grid">
+        {shown.map((t) => {
+          const p = projects.find((x) => norm(x.name) === norm(t.name));
+          const isCur = current && norm(current.name) === norm(t.name);
+          return (
+            <div key={t.id} className={`dcard${isCur ? ' cur' : ''}`}>
+              <div className="thumb" onClick={() => openTpl(t.id)} title="Abrir">
+                {t.thumb ? <img src={t.thumb} alt="" /> : <span className="nothumb">sin vista previa<br /><small>se genera al guardar</small></span>}
+                {isCur && <span className="badge">abierto</span>}
+              </div>
+              <div className="dbody">
+                <div className="dname" title={t.name}>{t.name}</div>
+                <div className="small muted">{getTypology(t.typologyId).name}</div>
+                <div className="small muted mono">{dims(t.params)}{t.updatedAt || t.createdAt ? ` · ${fmtDate(t.updatedAt ?? t.createdAt)}` : ''}</div>
+                <div className="dact">
+                  <button className="btn sm primary" onClick={() => openTpl(t.id)}>Abrir</button>
+                  <button className="btn sm" title="Crea “nombre — Variante B”, guardada aparte" onClick={() => withTpl(t.id, true)}>Variante</button>
+                  <button className="btn sm" title="Crea “nombre (copia)”, independiente" onClick={() => withTpl(t.id, false)}>Copia</button>
+                  <button className="btn sm" disabled={!p} title="Descargar como archivo" onClick={() => p && exportProjectFile(p)}>⤓</button>
+                  <span className="grow" />
+                  <button className="btn sm danger" title="Borrar" onClick={() => ask(`¿Borrar "${t.name}"? No se puede deshacer.`).then((ok) => ok && (deleteDesign(t.id), toast(`"${t.name}" borrado`)))}>✕</button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {drafts.length > 0 && (
+        <>
+          <div className="row" style={{ marginTop: 26 }}>
+            <h3 style={{ margin: 0 }}>Borradores sin guardar</h3>
+            <span className="chip">{drafts.length}</span>
+            <span className="grow" />
+            {drafts.some((p) => p.id !== currentId) && (
+              <button
+                className="btn danger"
+                onClick={() =>
+                  ask(`¿Borrar ${drafts.filter((p) => p.id !== currentId).length} borrador(es) que no están en Mis diseños? El que tenés abierto se conserva.`).then((ok) => {
+                    if (!ok) return;
+                    toast(`${purgeDrafts()} borrador(es) eliminados`);
+                  })
+                }
+              >
+                Borrar todos los borradores
+              </button>
+            )}
+          </div>
+          <div className="small muted" style={{ margin: '4px 0 8px' }}>
+            Pruebas y diseños base que abriste pero nunca guardaste con nombre. No aparecen en "Mis diseños". Si alguno te sirve, abrilo y tocá Guardar.
+          </div>
+          <div className="draft-list">
+            {drafts.map((p) => (
+              <div key={p.id} className={`draft${p.id === currentId ? ' cur' : ''}`}>
+                <span className="dname">{p.name}</span>
+                <span className="small muted">{getTypology(p.typologyId).name}</span>
+                <span className="small muted mono">{fmtDate(p.updatedAt)}</span>
+                {p.id === currentId ? <span className="badge">abierto</span> : <span />}
+                <button className="btn sm" onClick={() => confirmLeave(p.id).then((ok) => ok && open(p.id))}>Abrir</button>
+                <button className="btn sm danger" disabled={p.id === currentId && projects.length < 2} onClick={() => ask(`¿Borrar el borrador "${p.name}"?`).then((ok) => ok && del(p.id))}>✕</button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <h3 style={{ marginTop: 26 }}>Empezar uno nuevo</h3>
       <div className="grid-cards">
         {TYPOLOGIES.map((t) => (
           <div key={t.id} className="pcard" style={t.status === 'pendiente' ? { opacity: 0.5, cursor: 'not-allowed' } : undefined} onClick={() => t.status === 'disponible' && confirmLeave().then((ok) => ok && newProject(t.id))}>
@@ -62,95 +147,6 @@ export default function ProjectsView() {
               {t.name} {t.status === 'pendiente' && <span className="pending">pendiente</span>}
             </div>
             <div className="small muted">{t.description}</div>
-          </div>
-        ))}
-      </div>
-
-      <h3>Proyectos guardados</h3>
-      {[...groups].map(([g, ps]) => (
-        <div key={g} className="card" style={{ marginBottom: 8 }}>
-          <table className="t">
-            <thead>
-              <tr>
-                <th>Nombre</th>
-                <th>Variante</th>
-                <th>Tipología</th>
-                <th>Medidas</th>
-                <th>Modificado</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {ps.map((p) => (
-                <tr key={p.id} className={p.id === currentId ? 'sel' : ''}>
-                  <td>
-                    <a href="#" style={{ color: 'inherit' }} onClick={(e) => (e.preventDefault(), confirmLeave(p.id).then((ok) => ok && open(p.id)))}>
-                      <b>{p.name}</b>
-                    </a>
-                  </td>
-                  <td>{p.variantName}</td>
-                  <td>{getTypology(p.typologyId).name}</td>
-                  <td className="mono small">
-                    {String(p.params.width ?? '')}×{String(p.params.depth ?? '')}×{String(p.params.height ?? '')}
-                  </td>
-                  <td className="small muted">{new Date(p.updatedAt).toLocaleString('es-AR')}</td>
-                  <td>
-                    <div className="row" style={{ justifyContent: 'flex-end' }}>
-                      <button className="btn sm" onClick={() => confirmLeave(p.id).then((ok) => ok && open(p.id))}>
-                        Abrir
-                      </button>
-                      <button className="btn sm" onClick={() => dup(p.id, true)}>
-                        Variante
-                      </button>
-                      <button className="btn sm" onClick={() => dup(p.id, false)}>
-                        Duplicar
-                      </button>
-                      <button className="btn sm" onClick={() => exportProjectFile(p)}>
-                        Exportar
-                      </button>
-                      <button className="btn sm danger" onClick={() => ask(`¿Eliminar "${p.name}" (${p.variantName})?`).then((ok) => ok && del(p.id))}>
-                        ✕
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ))}
-
-      <h3>Plantillas</h3>
-      <div className="row" style={{ marginBottom: 8 }}>
-        <input className="inp" style={{ width: 280 }} placeholder="Nombre de la plantilla" value={tplName} onChange={(e) => setTplName(e.target.value)} />
-        <button
-          className="btn"
-          disabled={!tplName.trim()}
-          onClick={() => {
-            saveTemplate(tplName.trim());
-            setTplName('');
-            toast('Plantilla guardada');
-          }}
-        >
-          Guardar proyecto actual como plantilla
-        </button>
-      </div>
-      {templates.length === 0 && <div className="small muted">Sin plantillas.</div>}
-      <div className="grid-cards">
-        {templates.map((t) => (
-          <div key={t.id} className="pcard">
-            <div className="t">{t.name}</div>
-            <div className="small muted">
-              {getTypology(t.typologyId).name} · {String(t.params.width)}×{String(t.params.depth)}×{String(t.params.height)}
-            </div>
-            <div className="row" style={{ marginTop: 6 }}>
-              <button className="btn sm primary" onClick={() => confirmLeave().then((ok) => ok && newFromTemplate(t.id))}>
-                Nuevo desde plantilla
-              </button>
-              <button className="btn sm danger" onClick={() => deleteTemplate(t.id)}>
-                ✕
-              </button>
-            </div>
           </div>
         ))}
       </div>

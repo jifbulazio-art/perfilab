@@ -166,6 +166,10 @@ interface State {
   discardChanges: () => void;
   newFromTemplate: (id: string) => void;
   deleteTemplate: (id: string) => void;
+  /** borra un diseño de "Mis diseños" y el proyecto abierto con ese nombre */
+  deleteDesign: (templateId: string) => void;
+  /** borra los proyectos que no están en "Mis diseños" (menos el abierto) */
+  purgeDrafts: () => number;
 
   upsertCatalog: <K extends CatalogCollection>(col: K, item: Catalog[K][number]) => void;
   deleteCatalog: (col: CatalogCollection, id: string) => void;
@@ -183,6 +187,33 @@ first.saved = snapshotOf(first);
 export const kindOfKey = (k: string): 'member' | 'panel' => (k.startsWith('tabla') || k.startsWith('cajon-') ? 'panel' : 'member');
 
 const stamp = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString() });
+
+/** nombre sin el sufijo de variante/copia */
+function baseName(n: string) {
+  return n.replace(/\s+—\s+Variante [A-Z]+$/, '').trim();
+}
+/** si el nombre ya existe (proyecto o diseño guardado), le agrega 2, 3… */
+function uniqueName(n: string, s: { projects: Project[]; templates: Template[] }) {
+  const used = new Set([...s.projects.map((p) => p.name), ...s.templates.map((t) => t.name)].map((x) => x.trim().toLowerCase()));
+  if (!used.has(n.toLowerCase())) return n;
+  for (let k = 2; ; k++) if (!used.has(`${n} ${k}`.toLowerCase())) return `${n} ${k}`;
+}
+/** miniatura del visor 3D (para reconocer los diseños por imagen) */
+function captureThumb(): string | undefined {
+  try {
+    const c = document.querySelector('.viewport canvas') as HTMLCanvasElement | null;
+    if (!c || !c.width) return undefined;
+    const w = 240, h = Math.round((240 * c.height) / c.width);
+    const o = document.createElement('canvas');
+    o.width = w; o.height = h;
+    const g = o.getContext('2d')!;
+    g.fillStyle = '#171b23'; g.fillRect(0, 0, w, h);
+    g.drawImage(c, 0, 0, w, h);
+    return o.toDataURL('image/jpeg', 0.7);
+  } catch {
+    return undefined;
+  }
+}
 
 export const useStore = create<State>()(
   persist(
@@ -439,14 +470,17 @@ export const useStore = create<State>()(
         const copy: Project = {
           ...structuredClone(src),
           id: nid,
-          name: asVariant ? src.name : `${src.name} (copia)`,
+          name: asVariant ? uniqueName(`${baseName(src.name)} — Variante ${String.fromCharCode(65 + siblings)}`, get()) : uniqueName(`${src.name} (copia)`, get()),
           variantGroup: asVariant ? src.variantGroup : nid,
           variantName: asVariant ? `Variante ${String.fromCharCode(65 + siblings)}` : 'Base',
+          baseOf: undefined,
           createdAt: now,
           updatedAt: now,
         };
         copy.saved = snapshotOf(copy);
         set((s) => ({ projects: [...s.projects, copy], currentId: nid, selection: null }));
+        // queda guardada en "Mis diseños" con su propio nombre: Guardar nunca pisa el original
+        get().saveTemplate(copy.name);
       },
       deleteProject: (id) =>
         set((s) => {
@@ -510,7 +544,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen };
+          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -538,6 +572,20 @@ export const useStore = create<State>()(
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
       deleteTemplate: (id) => set((s) => ({ templates: s.templates.filter((t) => t.id !== id) })),
+      deleteDesign: (id) => {
+        const t = get().templates.find((x) => x.id === id);
+        if (!t) return;
+        const n = t.name.trim().toLowerCase();
+        set((s) => ({ templates: s.templates.filter((x) => x.id !== id) }));
+        for (const p of get().projects.filter((x) => x.name.trim().toLowerCase() === n)) get().deleteProject(p.id);
+      },
+      purgeDrafts: () => {
+        const names = new Set(get().templates.map((t) => t.name.trim().toLowerCase()));
+        const cur = get().currentId;
+        const gone = get().projects.filter((p) => p.id !== cur && !names.has(p.name.trim().toLowerCase()));
+        set((s) => ({ projects: s.projects.filter((p) => !gone.includes(p)) }));
+        return gone.length;
+      },
 
       upsertCatalog: (col, item) =>
         set((s) => {
