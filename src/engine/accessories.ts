@@ -22,6 +22,8 @@ export interface AccInfo {
 interface Base {
   id: string;
   group: AccGroup;
+  /** tabla (o prefijo de piezas de un cajón, terminado en '-') a la que pertenece: si se oculta, se oculta también */
+  owner?: string;
   info?: AccInfo;
 }
 
@@ -233,6 +235,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
     const it = comp(pd.itemId);
     out.push({
       id: `pad-${pd.id}`,
+      owner: pd.panel ?? 'tabla',
       kind: 'cyl',
       group: 'herrajes',
       a: pd.base,
@@ -248,6 +251,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
     const it = comp(sl.itemId);
     out.push({
       id: `riel-${sl.id}`,
+      owner: `cajon-${sl.id.split('-')[0]}-`,
       kind: 'box',
       group: 'herrajes',
       center: [(sl.min[0] + sl.max[0]) / 2, (sl.min[1] + sl.max[1]) / 2, (sl.min[2] + sl.max[2]) / 2],

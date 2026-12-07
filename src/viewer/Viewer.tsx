@@ -967,6 +967,17 @@ export default function Viewer({ model }: { model: Model }) {
   const alertKeys = useMemo(() => new Set(spot.members), [spot]);
   const capColor = String(project.params.capColor ?? '#1c1d20');
   const accPrims = useMemo(() => buildAccessories(model.assembly, catalog, capColor), [model.assembly, catalog, capColor]);
+  // los topes de una tabla oculta (y los rieles de un cajón oculto) se ocultan con ella
+  const visibleAcc = useMemo(() => {
+    if (!flags.showTop) return accPrims.filter((p) => !p.owner);
+    const hid = new Set(flags.hidden);
+    if (!hid.size) return accPrims;
+    const gone = (owner: string) => {
+      const ps = model.assembly.panels.filter((pn) => pn.key === owner || pn.key.startsWith(`${owner}~`) || (owner.endsWith('-') && pn.key.startsWith(owner)));
+      return ps.length > 0 && ps.every((pn) => hid.has(pn.key) || hid.has(pn.key.split('~')[0]));
+    };
+    return accPrims.filter((p) => !p.owner || !gone(p.owner));
+  }, [accPrims, flags.hidden, flags.showTop, model.assembly.panels]);
   const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
   const onAccClick = (p: AccPrim) => {
     if (tool === 'escuadras' && p.kind === 'bracket') return toggleBracketSide(model, p.pick.jointKey, p.pick.side, p.pick.used);
@@ -1261,7 +1272,7 @@ export default function Viewer({ model }: { model: Model }) {
               />
               </group>
             ))}
-        {flags.explode === 0 && <Accessories prims={accPrims} groups={accGroups} selectedId={selection?.kind === 'accessory' ? selection.key : null} onClick={onAccClick} />}
+        {flags.explode === 0 && <Accessories prims={visibleAcc} groups={accGroups} selectedId={selection?.kind === 'accessory' ? selection.key : null} onClick={onAccClick} />}
         </group>
         {flags.showJoints &&
           asm.joints.map((j) => {
