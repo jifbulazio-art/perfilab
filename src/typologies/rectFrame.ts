@@ -502,9 +502,9 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
       if (!glass && p.insetAlign !== 'centrada' && zb < want - 0.05) {
         const need = zTop - Math.max(0, p.insetTopOffset) - tb;
         warnings.push({
-          severity: 'info',
+          severity: 'advertencia',
           code: 'calado-no-llega-al-ras',
-          message: `Tabla calada: con ${T} mm la lengüeta va en la ranura y la cara de arriba queda ${(want - zb).toFixed(1)} mm por debajo del ras del perfil. Para que quede al ras hace falta una tabla de ${Math.ceil(need)} mm o más.`,
+          message: `Tabla calada: espesor insuficiente para quedar ${p.insetTopOffset > 0 ? `${p.insetTopOffset} mm bajo el ras` : 'al ras'} con la lengüeta en la ranura. Con ${T} mm queda ${(want - zb + Math.max(0, p.insetTopOffset)).toFixed(1)} mm por debajo del ras; hace falta una tabla de ${Math.ceil(need)} mm o más.`,
           refs: [],
         });
       }

@@ -629,6 +629,13 @@ export interface ExtraPanel {
    * auto = acostada todos, parada sólo los laterales; todos; manual = sólo los que tenía.
    */
   tongueEdges?: 'auto' | 'todos' | 'manual';
+  /**
+   * calada (madera): altura de la tabla. La lengüeta queda siempre en la ranura; lo que se mueve es la tabla.
+   * ras = cara de arriba al ras del perfil (si el espesor alcanza); centrada = lengüeta en el medio del espesor;
+   * libre = `insetDrop` mm por debajo del ras (negativo = sobresale).
+   */
+  insetAlign?: 'ras' | 'centrada' | 'libre';
+  insetDrop?: number;
 }
 
 export interface ExtraGlassSupport {

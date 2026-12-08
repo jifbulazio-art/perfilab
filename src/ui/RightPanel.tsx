@@ -1361,6 +1361,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         </ActSelect>
       </Field>}
       {def.outline && isRectOutline(def.outline) && <RectFields def={def} />}
+      {def.mount === 'calada' && <InsetHeight def={def} model={model} />}
       {(def.plane || def.mount === 'calada') && <EdgeTongues def={def} model={model} />}
       <Field label="Espesor">
         <NumInput value={def.thickness} onChange={(v) => update(def.id, planeThickness(def, Math.max(3, v ?? 18)))} unit="mm" step={1} />
@@ -1521,6 +1522,44 @@ function PlaneInfo({ def, model }: { def: import('../domain/types').ExtraPanel; 
         <NumInput value={r1(P.v[1] - P.v[0])} unit="mm" step={10} min={20} onChange={(v) => v && setRange('v', v)} />
       </Field>
     </>
+  );
+}
+
+/** Madera calada: dónde queda la tabla (la lengüeta siempre en la ranura). */
+function InsetHeight({ def, model }: { def: import('../domain/types').ExtraPanel; model: Model }) {
+  const pn = model.assembly.panels.find((p) => p.key.split('~')[0] === `tabla-extra-${def.id}`);
+  if (!pn || pn.look.core === 'vidrio' || pn.look.core === 'acrilico' || (pn.normal && pn.normal !== ('z' as never))) return null;
+  const mode = def.insetAlign ?? 'ras';
+  const set = (patch: Partial<import('../domain/types').ExtraPanel>) => useStore.getState().updateExtraPanel(def.id, patch);
+  const T = panelThickness(pn);
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const ins = pn.inset;
+  const warn = model.warnings.find((w) => w.code === 'calado-espesor-insuficiente' && w.refs.includes(`tabla-extra-${def.id}`));
+  return (
+    <div style={{ marginTop: 8 }}>
+      <Field label="Altura de la tabla" wide help="La lengüeta siempre queda en la ranura del perfil; lo que sube o baja es la tabla.">
+        <ActSelect value={mode} onChange={(e) => set({ insetAlign: e.target.value as 'ras' | 'centrada' | 'libre', ...(e.target.value === 'libre' && def.insetDrop == null ? { insetDrop: 0 } : {}) })}>
+          <option value="ras">Al ras de arriba del perfil</option>
+          <option value="centrada">Lengüeta centrada en el espesor</option>
+          <option value="libre">Libre (a mano, en mm)</option>
+        </ActSelect>
+      </Field>
+      {mode === 'libre' && (
+        <Field label="Por debajo del ras" help="0 = al ras; positivo = más abajo; negativo = sobresale del perfil.">
+          <div className="row" style={{ flexWrap: 'nowrap', gap: 3 }}>
+            <button className="btn sm" title="Subir 1 mm" onClick={() => set({ insetDrop: r1((def.insetDrop ?? 0) - 1) })}>▲</button>
+            <NumInput value={def.insetDrop ?? 0} unit="mm" step={0.5} onChange={(v) => v != null && set({ insetDrop: v })} />
+            <button className="btn sm" title="Bajar 1 mm" onClick={() => set({ insetDrop: r1((def.insetDrop ?? 0) + 1) })}>▼</button>
+          </div>
+        </Field>
+      )}
+      {ins && (
+        <div className="small muted" style={{ lineHeight: 1.45 }}>
+          Canto de {T} mm: lengüeta de {r1(ins.tongueThickness)} mm, con {r1(ins.rebateBottom)} mm rebajados abajo y {r1(ins.rebateTop)} mm arriba.
+        </div>
+      )}
+      {warn && <div className="small" style={{ color: 'var(--warn)', marginTop: 4, lineHeight: 1.45 }}>{warn.message.replace(/^[^:]*: (.)/, (_m, c: string) => c.toUpperCase())}</div>}
+    </div>
   );
 }
 

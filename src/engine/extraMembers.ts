@@ -605,8 +605,35 @@ function autoTongues(d: ExtraPanel, P: PanelPlane, iu: number, iv: number, ni: n
   return out;
 }
 
+/** Cara de arriba (máximo sobre la normal) de los perfiles contra los que apoya algún borde de la tabla. */
+function profileFaceTop(P: PanelPlane, iu: number, iv: number, ni: number, members: RawMember[], cat: Catalog, tn: Rng): number | null {
+  let top: number | null = null;
+  for (const k of ['u0', 'u1', 'v0', 'v1'] as const) {
+    const e = k[0] === 'u' ? iu : iv;
+    const a = k[0] === 'u' ? iv : iu;
+    const c = k[0] === 'u' ? P.u[+k[1]] : P.v[+k[1]];
+    const sgn = k[1] === '0' ? -1 : 1;
+    const along = k[0] === 'u' ? P.v : P.u;
+    for (const m of members) {
+      if (axisIndex(m.axis) !== a) continue;
+      const pr = cat.profiles.find((q) => q.id === m.profileId);
+      if (!pr) continue;
+      const re = rangeOn(m, pr, AXES[e]);
+      const gap = sgn < 0 ? c - re[1] : re[0] - c;
+      if (gap < -0.6 || gap > 1.5) continue;
+      const ra = rangeOn(m, pr, AXES[a]);
+      if (!(ra[0] < along[1] - 1 && ra[1] > along[0] + 1)) continue;
+      const rn = rangeOn(m, pr, AXES[ni]);
+      // sólo perfiles a la altura de la lengüeta (no los de otro nivel que pasan por el mismo borde)
+      if (rn[0] > tn[1] - 0.1 || rn[1] < tn[0] + 0.1) continue;
+      if (top == null || rn[1] > top) top = rn[1];
+    }
+  }
+  return top;
+}
+
 /** ¿El borde k de la tabla sigue apoyado contra la cara de algún perfil paralelo a ese borde? */
-function edgeTouches(k: 'u0' | 'u1' | 'v0' | 'v1', P: PanelPlane, iu: number, iv: number, members: RawMember[], cat: Catalog): boolean {
+function edgeTouches(k: 'u0' | 'u1' | 'v0' | 'v1', P: PanelPlane, iu: number, iv: number, members: RawMember[], cat: Catalog, tn?: Rng, ni?: number): boolean {
   const e = k[0] === 'u' ? iu : iv;
   const a = k[0] === 'u' ? iv : iu;
   const c = k[0] === 'u' ? P.u[+k[1]] : P.v[+k[1]];
@@ -620,6 +647,10 @@ function edgeTouches(k: 'u0' | 'u1' | 'v0' | 'v1', P: PanelPlane, iu: number, iv
     const gap = sgn < 0 ? c - re[1] : re[0] - c;
     if (gap < -0.6 || gap > 1.5) return false;
     const ra = rangeOn(m, pr, AXES[a]);
+    if (tn && ni != null) {
+      const rn = rangeOn(m, pr, AXES[ni]);
+      if (rn[0] > tn[1] - 0.1 || rn[1] < tn[0] + 0.1) return false;
+    }
     return ra[0] < along[1] - 1 && ra[1] > along[0] + 1;
   });
 }
@@ -710,9 +741,21 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       // vidrio calado: no se rebaja; entra entero, centrado en la ranura (aunque antes fuera una madera con lengüeta)
       const c = Praw.tongueAt != null ? Praw.tongueAt + (Praw.tongueMax ?? Math.min(Praw.tongueT ?? Tn, Tn)) / 2 : Praw.n0 + Tn / 2;
       P0 = { ...Praw, n0: c - Tn / 2, tongueAt: c - Tn / 2, tongueT: Tn };
-    } else if (d.mount === 'calada' && Praw.tongueAt != null) {
+    } else if (d.mount === 'calada') {
+      // madera calada: la lengüeta queda en la ranura; la tabla sube o baja según "altura de la tabla"
       const tA = Math.min(Tn, Praw.tongueT ?? Tn);
-      P0 = { ...Praw, n0: Math.min(Praw.tongueAt, Math.max(Praw.tongueAt + tA - Tn, Praw.n0)) };
+      const ta0 = Praw.tongueAt ?? Praw.n0 + (Tn - tA) / 2;
+      const [pu, pv] = planeAxes(Praw.normal);
+      const top = profileFaceTop(Praw, pu, pv, axisIndex(Praw.normal), members, cat, [ta0, ta0 + tA]);
+      const mode = d.insetAlign ?? (Praw.normal === 'z' ? 'ras' : 'centrada');
+      const drop = mode === 'libre' ? d.insetDrop ?? 0 : 0;
+      const want = top == null ? Praw.n0 : mode === 'centrada' ? ta0 + tA / 2 - Tn / 2 : top - drop - Tn;
+      const n0 = Math.min(ta0, Math.max(ta0 + tA - Tn, want));
+      if (mode !== 'centrada' && top != null && n0 < want - 0.05)
+        warnings.push({ severity: 'advertencia', code: 'calado-espesor-insuficiente', message: `${d.name ?? `Tabla agregada ${i + 1}`}: espesor insuficiente para quedar ${drop ? `${drop} mm bajo el ras` : 'al ras'} con la lengüeta en la ranura (hace falta ${Math.ceil(top - drop - ta0)} mm). Queda ${(want - n0 + drop).toFixed(1)} mm por debajo del ras.`, refs: [`tabla-extra-${d.id}`] });
+      if (mode === 'libre' && n0 > want + 0.05)
+        warnings.push({ severity: 'advertencia', code: 'calado-espesor-insuficiente', message: `${d.name ?? `Tabla agregada ${i + 1}`}: con ${Tn} mm no puede bajar tanto sin que la lengüeta salga de la ranura; queda ${(top! - n0 - Tn).toFixed(1)} mm bajo el ras.`, refs: [`tabla-extra-${d.id}`] });
+      P0 = { ...Praw, n0, tongueAt: ta0 };
     }
     const lift = isGlass && P0.normal === 'z' && d.mount !== 'calada' && !P0.tongues ? extraGlassGap(d) : 0;
     const P = lift ? { ...P0, n0: P0.n0 + lift } : P0;
@@ -735,7 +778,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const tn: Rng = [ta, ta + t];
     // calada: un borde que se despegó del perfil (al achicarla o correrla) pierde su lengüeta;
     // así quedan canto contra canto con otra tabla (madera | vidrio | madera)
-    const kept = d.mount === 'calada' ? Object.fromEntries(Object.entries(P.tongues ?? {}).filter(([k]) => edgeTouches(k as 'u0' | 'u1' | 'v0' | 'v1', P, iu, iv, members, cat))) : P.tongues ?? {};
+    const kept = d.mount === 'calada' ? Object.fromEntries(Object.entries(P.tongues ?? {}).filter(([k]) => edgeTouches(k as 'u0' | 'u1' | 'v0' | 'v1', P, iu, iv, members, cat, tn, ni))) : P.tongues ?? {};
     const tg: NonNullable<PanelPlane['tongues']> = d.mount === 'calada' ? { ...autoTongues(d, P, iu, iv, ni, tn, members, cat), ...kept } : kept;
     // ajustes a mano por borde: prender / apagar el calado, profundidad, espesor y altura de la lengüeta
     const strips: { min: Vec3; size: Vec3; edge: EdgeKey }[] = [];
@@ -825,7 +868,12 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       if (isGlass && T > opening - 2 + 0.01) warnings.push({ severity: 'error', code: 'vidrio-no-entra', message: `Tabla agregada ${i + 1}: ${T} mm no entra en la ranura de ${opening} mm con burlete (máx. ${opening - 2} mm).`, refs: [] });
       // la lengüeta va en la ranura; la tabla queda al ras de arriba si le alcanza el espesor, si no más abajo
       const tb = slotZ - t / 2;
-      const zb = isGlass ? slotZ - T / 2 : Math.min(tb, Math.max(tb + t - T, reg.z - T));
+      const mode = d.insetAlign ?? 'ras';
+      const drop = mode === 'libre' ? d.insetDrop ?? 0 : 0;
+      const want = isGlass || mode === 'centrada' ? slotZ - T / 2 : reg.z - drop - T;
+      const zb = isGlass ? want : Math.min(tb, Math.max(tb + t - T, want));
+      if (!isGlass && mode !== 'centrada' && zb < want - 0.05)
+        warnings.push({ severity: 'advertencia', code: 'calado-espesor-insuficiente', message: `${d.name ?? `Tabla agregada ${i + 1}`}: espesor insuficiente para quedar ${drop ? `${drop} mm bajo el ras` : 'al ras'} con la lengüeta en la ranura (hace falta ${Math.ceil(reg.z - drop - tb)} mm). Queda ${(want - zb + drop).toFixed(1)} mm por debajo del ras.`, refs: [`tabla-extra-${d.id}`] });
       const e = Math.min(8, pA.slot.innerDepth - 1);
       // del lado abierto la tabla termina justo donde terminan los perfiles (sin lengüeta)
       const gx0 = S.x0 ? g : 0, gx1 = S.x1 ? g : 0, gy0 = S.y0 ? g : 0, gy1 = S.y1 ? g : 0;

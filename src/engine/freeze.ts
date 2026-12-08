@@ -99,7 +99,9 @@ export function freezeProject(project: Project, catalog: Catalog): FreezeResult 
         if (m && !bounds.includes(mk(m.key))) bounds.push(mk(m.key));
       }
       if (bounds.length) {
-        panels.push({ id, name, a: bounds[0], thickness: pn.size[2], overhang: 0, materialId: matOf(pn.materialId), mount: 'calada', bounds, hint: [pn.min[0] + pn.size[0] / 2, pn.min[1] + pn.size[1] / 2] });
+        const ip = project.params as { insetAlign?: string; insetTopOffset?: number };
+        const align = ip.insetAlign === 'centrada' ? 'centrada' : (ip.insetTopOffset ?? 0) > 0 ? 'libre' : 'ras';
+        panels.push({ id, name, a: bounds[0], thickness: pn.size[2], overhang: 0, materialId: matOf(pn.materialId), mount: 'calada', bounds, hint: [pn.min[0] + pn.size[0] / 2, pn.min[1] + pn.size[1] / 2], insetAlign: align, ...(align === 'libre' ? { insetDrop: ip.insetTopOffset } : {}) });
         continue;
       }
     }

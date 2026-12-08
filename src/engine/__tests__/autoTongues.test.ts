@@ -48,11 +48,32 @@ it('calada: el borde que se despega pierde la lengüeta; a mano se prende (galce
   expect(panel(p).inset!.strips.map((s) => s.edge).sort()).toEqual(['u0', 'v0', 'v1']);
   // galce en el borde libre, abajo de todo
   p.extraPanels = [{ ...d, id: 'x', plane: { ...plane, edges: { u1: { on: true, depth: 12, t: 6, at: 0 } } } }];
-  const g = panel(p).inset!.strips.find((s) => s.edge === 'u1')!;
+  const gp = panel(p);
+  const g = gp.inset!.strips.find((s) => s.edge === 'u1')!;
   expect(g.size[0]).toBeCloseTo(12);
   expect(g.size[2]).toBeCloseTo(6);
-  expect(g.min[2]).toBeCloseTo(plane.n0);
+  expect(g.min[2]).toBeCloseTo(gp.min[2]);
   // apagado a mano un borde que sí toca
   p.extraPanels = [{ ...d, id: 'x', plane: { ...plane, edges: { v0: { on: false } } } }];
   expect(panel(p).inset!.strips.map((s) => s.edge).sort()).toEqual(['u0', 'v1']);
+});
+
+it('calada: al ras / centrada / libre mueven la tabla, la lengüeta queda en la ranura', () => {
+  const p = base();
+  const d = betweenPanelDef('larguero-inf-F', 'larguero-inf-T', 'calada', 1, 30, raw(p) as never, cat) as ExtraPanel;
+  const tongueZ = (x: ReturnType<typeof panel>) => x.inset!.strips[0].min[2];
+  p.extraPanels = [{ ...d, id: 'x', insetAlign: 'centrada' }];
+  const c = panel(p);
+  p.extraPanels = [{ ...d, id: 'x', insetAlign: 'ras' }];
+  const r = panel(p);
+  const rail = buildModel(p, cat).assembly.members.find((m) => m.key === 'larguero-inf-F')!;
+  expect(tongueZ(r)).toBeCloseTo(tongueZ(c));
+  expect(r.min[2] + r.size[2]).toBeCloseTo(rail.start[2] + 20);
+  p.extraPanels = [{ ...d, id: 'x', insetAlign: 'libre', insetDrop: 3 }];
+  const l = panel(p);
+  expect(tongueZ(l)).toBeCloseTo(tongueZ(c));
+  expect(l.min[2] + l.size[2]).toBeCloseTo(rail.start[2] + 17);
+  // 18 mm no llega al ras → aviso
+  p.extraPanels = [{ ...d, id: 'x', thickness: 18, insetAlign: 'ras' }];
+  expect(buildModel(p, cat).warnings.some((w) => w.code === 'calado-espesor-insuficiente')).toBe(true);
 });
