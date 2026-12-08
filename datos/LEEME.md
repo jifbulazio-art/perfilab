@@ -50,6 +50,10 @@ Los 15 productos elegidos están marcados `en_uso = sí` en `precios.csv` (van p
 - `union-triple-externa-2020`: unión triple externa tipo bloque 2020 (elegido).
 - `union-triple-externa-4040`: lo mismo para 4040 (sugerido).
 Hay que crearlos como componentes (categoría conector, serie 20 / serie 40).
+- Ejes lineales (barra templada rectificada SAE 1045) `eje-lineal-d8/d12/d16/d20/d25`, venta por metro
+  (barra de 1 m, corte sin cargo). Ø16 elegido; los otros diámetros sugeridos. También hay tramo de 500 mm sólo en Ø16 (más caro por metro).
+- Soportes de eje SK `soporte-sk8/sk12/sk16/sk20/sk25`, por unidad (2 por eje). SK16 elegido; los otros sugeridos.
+Todavía no están modelados: el usuario los va a diseñar más adelante. No hay Ø18 en CNC Shop.
 
 ### No disponibles en CNC Shop (falta proveedor)
 - Perfil 4040 anodizado negro
@@ -70,7 +74,7 @@ Hay que crearlos como componentes (categoría conector, serie 20 / serie 40).
 
 ## Estado actual
 
-- `precios.csv`: 41 filas de CNC Shop (39 que ya tenía la app + 2 uniones triples externas nuevas). Son las mismas que ya tiene la app
+- `precios.csv`: 52 filas de CNC Shop (39 que ya tenía la app + 2 uniones triples externas + 6 ejes lineales + 5 soportes SK). Son las mismas que ya tiene la app
   (`src/catalog/cncshop.ts`); precios verificados de nuevo el 2026-12-08 (sin cambios
   respecto del 2026-12-02), con nombre, imagen y stock de la web.
 - `sin_precio.md`: componentes que la app usa y todavía no tienen precio.
