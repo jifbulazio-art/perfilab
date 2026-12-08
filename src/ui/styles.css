@@ -302,3 +302,8 @@ html.compact .pick-opt { padding: 9px 10px; }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn.ghost:hover { background: var(--panel2); color: #fff; border-color: transparent; }
 .topbar .menu-pop { position: fixed; top: 48px; right: auto; }
+.edge-row { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; margin-bottom: 5px; background: var(--bg2); }
+.edge-h { display: flex; align-items: center; gap: 6px; }
+.edge-h > span:first-child { font-weight: 600; min-width: 62px; }
+.edge-nums { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 5px; margin-top: 5px; align-items: end; }
+.edge-nums label { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--muted); }

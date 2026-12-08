@@ -286,7 +286,19 @@ export interface PanelInset {
   rebateTop: number; // material a rebajar desde la cara superior
   rebateBottom: number; // material a rebajar desde la cara inferior
   cutSize: [number, number]; // medida de corte del tablero (con lengüetas)
-  strips: { min: Vec3; size: Vec3 }[]; // lengüetas (esquinas recortadas)
+  strips: { min: Vec3; size: Vec3; edge?: EdgeKey }[]; // lengüetas (esquinas recortadas)
+}
+
+export type EdgeKey = 'u0' | 'u1' | 'v0' | 'v1';
+/** calado de un borde, a mano: on = siempre (también sin perfil, p. ej. galce para apoyar un vidrio), off = nunca */
+export interface EdgeTongue {
+  on?: boolean;
+  /** cuánto sobresale la lengüeta del cuerpo (mm) */
+  depth?: number;
+  /** espesor de la lengüeta (mm) */
+  t?: number;
+  /** altura de la cara de abajo de la lengüeta, medida desde la cara de abajo de la tabla (mm) */
+  at?: number;
 }
 
 export interface Panel {
@@ -661,6 +673,8 @@ export interface PanelPlane {
   tongueMax?: number;
   /** altura (coordenada sobre la normal) de la cara inferior de la lengüeta; sin definir = centrada en el espesor */
   tongueAt?: number;
+  /** ajustes a mano de cada borde (sin definir = automático) */
+  edges?: Partial<Record<EdgeKey, EdgeTongue>>;
 }
 
 /** Tornillo ubicado a mano: atraviesa la pieza A entrando por la cara (dir, sign). */

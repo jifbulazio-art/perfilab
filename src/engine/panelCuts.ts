@@ -111,7 +111,7 @@ function splitRect(pn: Panel, notches: Notch[]): Panel[] {
           const s2 = [...st.size] as typeof st.size;
           m2[along] = a0;
           s2[along] = a1 - a0;
-          return { min: m2, size: s2 };
+          return { min: m2, size: s2, edge: st.edge };
         })
         .filter((x): x is NonNullable<typeof x> => !!x);
       inset = { ...inset, strips, cutSize: [size[0] + (inset.cutSize[0] - pn.size[0]), size[1] + (inset.cutSize[1] - pn.size[1])] };

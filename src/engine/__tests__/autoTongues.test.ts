@@ -37,3 +37,22 @@ it('parada entre patas estirada hasta los largueros: laterales siempre; arriba/a
   // la medida de corte suma las 4 lengüetas
   expect(pn.inset!.cutSize[1]).toBeGreaterThan(685 - 160 + 10);
 });
+
+it('calada: el borde que se despega pierde la lengüeta; a mano se prende (galce) o se apaga', () => {
+  const p = base();
+  const d = betweenPanelDef('larguero-inf-F', 'larguero-inf-T', 'calada', 1, 15, raw(p) as never, cat) as ExtraPanel;
+  const P = d.plane!;
+  // achicada: el borde u1 ya no toca el travesaño
+  const plane = { ...P, u: [P.u[0], (P.u[0] + P.u[1]) / 2] as [number, number] };
+  p.extraPanels = [{ ...d, id: 'x', plane }];
+  expect(panel(p).inset!.strips.map((s) => s.edge).sort()).toEqual(['u0', 'v0', 'v1']);
+  // galce en el borde libre, abajo de todo
+  p.extraPanels = [{ ...d, id: 'x', plane: { ...plane, edges: { u1: { on: true, depth: 12, t: 6, at: 0 } } } }];
+  const g = panel(p).inset!.strips.find((s) => s.edge === 'u1')!;
+  expect(g.size[0]).toBeCloseTo(12);
+  expect(g.size[2]).toBeCloseTo(6);
+  expect(g.min[2]).toBeCloseTo(plane.n0);
+  // apagado a mano un borde que sí toca
+  p.extraPanels = [{ ...d, id: 'x', plane: { ...plane, edges: { v0: { on: false } } } }];
+  expect(panel(p).inset!.strips.map((s) => s.edge).sort()).toEqual(['u0', 'v1']);
+});

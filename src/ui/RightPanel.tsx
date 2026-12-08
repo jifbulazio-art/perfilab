@@ -10,7 +10,7 @@ import { markOf } from '../engine/cutlist';
 import { bendingProps } from '../engine/structural';
 import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
-import type { DrawerDef, JointSpec, Member, Panel, ProfileModel, Vec3 } from '../domain/types';
+import type { DrawerDef, EdgeKey, JointSpec, Member, Panel, ProfileModel, Vec3 } from '../domain/types';
 import { duplicateSelection } from './dupActions';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
@@ -21,7 +21,8 @@ import { buildAssembly } from '../engine/assembly';
 import { changeProfiles } from '../engine/refit';
 import { buildModel } from '../engine/model';
 import { betweenPanelDef, extraGlassGap, isRectOutline } from '../engine/extraMembers';
-import { panelFace, panelThickness, sectionExtents } from '../domain/geometry';
+import { panelFace, panelThickness, planeAxes, sectionExtents } from '../domain/geometry';
+import { ownGeometryPatch } from '../engine/panelEdit';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   const g = buildSection(p);
@@ -1360,6 +1361,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
         </ActSelect>
       </Field>}
       {def.outline && isRectOutline(def.outline) && <RectFields def={def} />}
+      {(def.plane || def.mount === 'calada') && <EdgeTongues def={def} model={model} />}
       <Field label="Espesor">
         <NumInput value={def.thickness} onChange={(v) => update(def.id, planeThickness(def, Math.max(3, v ?? 18)))} unit="mm" step={1} />
       </Field>
@@ -1519,6 +1521,104 @@ function PlaneInfo({ def, model }: { def: import('../domain/types').ExtraPanel; 
         <NumInput value={r1(P.v[1] - P.v[0])} unit="mm" step={10} min={20} onChange={(v) => v && setRange('v', v)} />
       </Field>
     </>
+  );
+}
+
+const EDGE_NAMES: Record<'x' | 'y' | 'z', Record<EdgeKey, string>> = {
+  z: { u0: 'Izquierdo', u1: 'Derecho', v0: 'Frente', v1: 'Fondo' },
+  x: { u0: 'Frente', u1: 'Fondo', v0: 'Abajo', v1: 'Arriba' },
+  y: { u0: 'Izquierdo', u1: 'Derecho', v0: 'Abajo', v1: 'Arriba' },
+};
+
+/** Calado borde por borde: prender / apagar y medidas de cada lengüeta (o galce). */
+function EdgeTongues({ def, model }: { def: import('../domain/types').ExtraPanel; model: Model }) {
+  const parts = model.assembly.panels.filter((p) => p.key.split('~')[0] === `tabla-extra-${def.id}`);
+  const pn = parts[0];
+  if (!pn) return null;
+  const normal = (pn.normal ?? 'z') as 'x' | 'y' | 'z';
+  const [iu, iv] = planeAxes(normal);
+  const ni = normal === 'x' ? 0 : normal === 'y' ? 1 : 2;
+  const T = panelThickness(pn);
+  const n0 = pn.min[ni];
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const edgeOf = (st: { min: Vec3; size: Vec3; edge?: EdgeKey }): EdgeKey | null => {
+    if (st.edge) return st.edge;
+    if (st.min[iu] < pn.min[iu] - 0.01) return 'u0';
+    if (st.min[iu] + st.size[iu] > pn.min[iu] + pn.size[iu] + 0.01) return 'u1';
+    if (st.min[iv] < pn.min[iv] - 0.01) return 'v0';
+    if (st.min[iv] + st.size[iv] > pn.min[iv] + pn.size[iv] + 0.01) return 'v1';
+    return null;
+  };
+  const cur: Partial<Record<EdgeKey, { depth: number; t: number; at: number }>> = {};
+  for (const st of pn.inset?.strips ?? []) {
+    const k = edgeOf(st);
+    if (!k || cur[k]) continue;
+    cur[k] = { depth: r1(st.size[k[0] === 'u' ? iu : iv]), t: r1(st.size[ni]), at: r1(st.min[ni] - n0) };
+  }
+  const ov = def.plane?.edges ?? {};
+  const canEdit = !!def.plane || (def.mount === 'calada' && parts.length === 1);
+  const setEdge = (k: EdgeKey, patch: import('../domain/types').EdgeTongue | null) => {
+    const st = useStore.getState();
+    const dcur = (st.current().extraPanels ?? []).find((d) => d.id === def.id);
+    if (!dcur) return;
+    const own = ownGeometryPatch(dcur, parts);
+    const P = (own?.plane ?? dcur.plane)!;
+    if (!P) return toast('Esta tabla no se puede calar borde por borde.');
+    const edges = { ...(P.edges ?? {}) };
+    if (patch === null) delete edges[k];
+    else edges[k] = { ...(edges[k] ?? {}), ...patch };
+    st.updateExtraPanel(def.id, { ...(own ?? {}), plane: { ...P, edges } });
+  };
+  const names = EDGE_NAMES[normal];
+  return (
+    <div className="edge-tongues">
+      <div className="small muted" style={{ margin: '8px 0 4px', lineHeight: 1.45 }}>
+        <b style={{ color: 'var(--text)' }}>Calado por borde.</b> Automático: lleva lengüeta el borde que toca la ranura de un perfil. Podés prenderlo en un borde libre (p. ej. como galce para apoyar un vidrio al lado) o apagarlo, y cambiar sus medidas.
+      </div>
+      {(['u0', 'u1', 'v0', 'v1'] as const).map((k) => {
+        const o = ov[k];
+        const c = cur[k];
+        const mode = o?.on === true ? 'on' : o?.on === false ? 'off' : 'auto';
+        return (
+          <div key={k} className="edge-row">
+            <div className="edge-h">
+              <span>{names[k]}</span>
+              <span className={`st ${c ? 'ok' : 'sin-datos'}`}>{c ? 'calado' : 'sin calado'}</span>
+              <span className="grow" />
+              {canEdit && (
+                <div style={{ width: 118 }}>
+                  <ActSelect value={mode} onChange={(e) => setEdge(k, e.target.value === 'auto' ? null : { on: e.target.value === 'on' })}>
+                    <option value="auto">Automático</option>
+                    <option value="on">Con calado</option>
+                    <option value="off">Sin calado</option>
+                  </ActSelect>
+                </div>
+              )}
+            </div>
+            {c && (
+              <div className="edge-nums">
+                <label>
+                  Saliente
+                  <NumInput value={c.depth} unit="mm" step={0.5} min={1} onChange={(v) => v != null && v > 0 && setEdge(k, { depth: v })} />
+                </label>
+                <label>
+                  Espesor
+                  <NumInput value={c.t} unit="mm" step={0.5} min={0.5} onChange={(v) => v != null && v > 0 && setEdge(k, { t: Math.min(v, T) })} />
+                </label>
+                <label>
+                  Altura
+                  <NumInput value={c.at} unit="mm" step={0.5} min={0} onChange={(v) => v != null && setEdge(k, { at: Math.max(0, Math.min(v, T - c.t)) })} />
+                </label>
+                {o && (o.depth != null || o.t != null || o.at != null) && (
+                  <button className="btn sm ghost" title="Volver a las medidas automáticas" onClick={() => setEdge(k, { depth: undefined, t: undefined, at: undefined })}>↺</button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="small muted" style={{ marginTop: 4 }}>Saliente: cuánto sobresale del cuerpo. Altura: desde la cara de abajo de la tabla ({T} mm de espesor) hasta la cara de abajo de la lengüeta.</div>
+    </div>
   );
 }
 

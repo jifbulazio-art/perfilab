@@ -1,4 +1,4 @@
-import type { Axis, Catalog, ExtraMember, ExtraPanel, Joint, JointSpec, Member, Panel, PanelLook, PanelPlane, ProfileModel, Vec3, Warning } from '../domain/types';
+import type { Axis, Catalog, ExtraMember, ExtraPanel, Joint, JointSpec, Member, Panel, PanelLook, PanelPlane, EdgeKey, ProfileModel, Vec3, Warning } from '../domain/types';
 import { AXES, axisIndex, otherAxis, planeAxes, sectionExtents, unit } from '../domain/geometry';
 
 // ============================================================================
@@ -725,12 +725,27 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     // así quedan canto contra canto con otra tabla (madera | vidrio | madera)
     const kept = d.mount === 'calada' ? Object.fromEntries(Object.entries(P.tongues ?? {}).filter(([k]) => edgeTouches(k as 'u0' | 'u1' | 'v0' | 'v1', P, iu, iv, members, cat))) : P.tongues ?? {};
     const tg: NonNullable<PanelPlane['tongues']> = d.mount === 'calada' ? { ...autoTongues(d, P, iu, iv, ni, tn, members, cat), ...kept } : kept;
-    const strips: { min: Vec3; size: Vec3 }[] = [];
-    if (tg.u0) strips.push(box([P.u[0] - tg.u0, P.u[0]], P.v, tn));
-    if (tg.u1) strips.push(box([P.u[1], P.u[1] + tg.u1], P.v, tn));
-    if (tg.v0) strips.push(box(P.u, [P.v[0] - tg.v0, P.v[0]], tn));
-    if (tg.v1) strips.push(box(P.u, [P.v[1], P.v[1] + tg.v1], tn));
-    const face: [number, number] = [P.u[1] - P.u[0] + (tg.u0 ?? 0) + (tg.u1 ?? 0), P.v[1] - P.v[0] + (tg.v0 ?? 0) + (tg.v1 ?? 0)];
+    // ajustes a mano por borde: prender / apagar el calado, profundidad, espesor y altura de la lengüeta
+    const strips: { min: Vec3; size: Vec3; edge: EdgeKey }[] = [];
+    const dep: Partial<Record<EdgeKey, number>> = {};
+    for (const k of ['u0', 'u1', 'v0', 'v1'] as const) {
+      const ov = P.edges?.[k];
+      if (ov?.on === false) continue;
+      // automático: sólo si toca un perfil (con la medida a mano, si la hay); 'on': siempre
+      const dk = ov?.on ? (ov.depth ?? tg[k] ?? 8.5) : tg[k] ? (ov?.depth ?? tg[k]!) : 0;
+      if (!(dk > 0)) continue;
+      const tk = Math.max(0.5, Math.min(T, ov?.t ?? t));
+      const ak = ov?.at != null ? P.n0 + Math.max(0, Math.min(T - tk, ov.at)) : Math.max(P.n0, Math.min(P.n0 + T - tk, ta + (t - tk) / 2));
+      const nk: Rng = [ak, ak + tk];
+      dep[k] = dk;
+      const b = k === 'u0' ? box([P.u[0] - dk, P.u[0]], P.v, nk) : k === 'u1' ? box([P.u[1], P.u[1] + dk], P.v, nk) : k === 'v0' ? box(P.u, [P.v[0] - dk, P.v[0]], nk) : box(P.u, [P.v[1], P.v[1] + dk], nk);
+      strips.push({ ...b, edge: k });
+    }
+    const face: [number, number] = [P.u[1] - P.u[0] + (dep.u0 ?? 0) + (dep.u1 ?? 0), P.v[1] - P.v[0] + (dep.v0 ?? 0) + (dep.v1 ?? 0)];
+    // datos de la lengüeta para el listado: los de la primera (si difieren, cada borde se ve en los planos)
+    const s0 = strips[0];
+    const t0 = s0 ? s0.size[ni] : t;
+    const a0 = s0 ? s0.min[ni] : ta;
     out.push({
       id: `T${String(firstIndex + out.length + 1).padStart(2, '0')}`,
       key: `tabla-extra-${d.id}`,
@@ -741,7 +756,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       color: lk.face.color,
       look: lk,
       edgeRadius: radius(d, T, isGlass),
-      inset: strips.length ? { tongueThickness: t, tongueDepth: Math.max(tg.u0 ?? 0, tg.u1 ?? 0, tg.v0 ?? 0, tg.v1 ?? 0), tongueBottom: ta - P.n0, rebateTop: P.n0 + T - ta - t, rebateBottom: ta - P.n0, cutSize: face, strips } : null,
+      inset: strips.length ? { tongueThickness: t0, tongueDepth: Math.max(...Object.values(dep)), tongueBottom: a0 - P.n0, rebateTop: P.n0 + T - a0 - t0, rebateBottom: a0 - P.n0, cutSize: face, strips } : null,
       ...(P.normal === 'z' ? {} : { normal: P.normal }),
       ...(P.normal === 'z' ? (() => {
         // acostada: recortes para los perfiles verticales que la atraviesan
