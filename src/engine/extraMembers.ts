@@ -701,7 +701,19 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const { materialId, mat, lk } = lookFor(d);
     const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
     // vidrio acostado apoyado: queda levantado sobre sus apoyos de goma
-    const P0 = d.plane!;
+    const Praw = d.plane!;
+    // calada con la lengüeta a una altura dada (la de la ranura): el cuerpo se acomoda para contenerla
+    const Tn = Math.max(3, d.thickness);
+    const glassish = (() => { const lk0 = lookFor(d).lk; return lk0.core === 'vidrio' || lk0.core === 'acrilico'; })();
+    let P0: PanelPlane = Praw;
+    if (d.mount === 'calada' && glassish) {
+      // vidrio calado: no se rebaja; entra entero, centrado en la ranura (aunque antes fuera una madera con lengüeta)
+      const c = Praw.tongueAt != null ? Praw.tongueAt + (Praw.tongueMax ?? Math.min(Praw.tongueT ?? Tn, Tn)) / 2 : Praw.n0 + Tn / 2;
+      P0 = { ...Praw, n0: c - Tn / 2, tongueAt: c - Tn / 2, tongueT: Tn };
+    } else if (d.mount === 'calada' && Praw.tongueAt != null) {
+      const tA = Math.min(Tn, Praw.tongueT ?? Tn);
+      P0 = { ...Praw, n0: Math.min(Praw.tongueAt, Math.max(Praw.tongueAt + tA - Tn, Praw.n0)) };
+    }
     const lift = isGlass && P0.normal === 'z' && d.mount !== 'calada' && !P0.tongues ? extraGlassGap(d) : 0;
     const P = lift ? { ...P0, n0: P0.n0 + lift } : P0;
     const [iu, iv] = planeAxes(P.normal);
@@ -811,9 +823,9 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       const g = 0.5;
       const t = isGlass ? T : Math.max(0, opening - g);
       if (isGlass && T > opening - 2 + 0.01) warnings.push({ severity: 'error', code: 'vidrio-no-entra', message: `Tabla agregada ${i + 1}: ${T} mm no entra en la ranura de ${opening} mm con burlete (máx. ${opening - 2} mm).`, refs: [] });
-      let zb = isGlass ? slotZ - T / 2 : reg.z - T;
-      if (slotZ + t / 2 > zb + T + 0.01 || slotZ - t / 2 < zb - 0.01) zb = slotZ - T / 2;
+      // la lengüeta va en la ranura; la tabla queda al ras de arriba si le alcanza el espesor, si no más abajo
       const tb = slotZ - t / 2;
+      const zb = isGlass ? slotZ - T / 2 : Math.min(tb, Math.max(tb + t - T, reg.z - T));
       const e = Math.min(8, pA.slot.innerDepth - 1);
       // del lado abierto la tabla termina justo donde terminan los perfiles (sin lengüeta)
       const gx0 = S.x0 ? g : 0, gx1 = S.x1 ? g : 0, gy0 = S.y0 ? g : 0, gy1 = S.y1 ? g : 0;

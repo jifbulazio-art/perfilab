@@ -30,9 +30,13 @@ describe('tabla calada en ranuras', () => {
     expect(m.assembly.panels).toHaveLength(1);
     expect(m.assembly.panels[0].size[0]).toBeCloseTo(1500 - 80 - 1, 6);
   });
-  it('18 mm enrasada no alcanza la ranura → error de compatibilidad', () => {
+  it('18 mm enrasada no alcanza la ranura → la lengüeta queda en la ranura y la tabla más abajo (aviso)', () => {
     const m = desk({ topMount: 'calada', topThickness: 18 });
-    expect(m.warnings.some((w) => w.code === 'calado-incompatible')).toBe(true);
+    expect(m.warnings.some((w) => w.code === 'calado-no-llega-al-ras')).toBe(true);
+    const pn = m.assembly.panels[0];
+    const st = pn.inset!.strips[0];
+    expect(st.min[2]).toBeGreaterThanOrEqual(pn.min[2] - 0.01);
+    expect(st.min[2] + st.size[2]).toBeLessThanOrEqual(pn.min[2] + pn.size[2] + 0.01);
     const c = desk({ topMount: 'calada', topThickness: 18, insetAlign: 'centrada' });
     expect(c.warnings.some((w) => w.code === 'calado-incompatible')).toBe(false);
   });

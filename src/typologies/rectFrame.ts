@@ -492,15 +492,19 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
       if (pR.unconfirmed.includes('slot.opening') || pR.unconfirmed.includes('slot.innerDepth')) {
         warnings.push({ severity: 'advertencia', code: 'calado-ranura-sin-confirmar', message: `Tabla calada: el ancho (${opening} mm) y la profundidad de ranura de ${pR.name} no están confirmados por el fabricante. Medir la ranura real antes de calar la tabla.`, refs: [] });
       }
-      const zb = glass || p.insetAlign === 'centrada' ? slotZ - T / 2 : zTop - Math.max(0, p.insetTopOffset) - T;
+      // la lengüeta SIEMPRE va en la ranura; la tabla se acomoda a eso. Si con su espesor no
+      // llega al ras de arriba, queda más abajo (se avisa cuánto espesor haría falta).
       const tb = slotZ - t / 2;
+      const want = glass || p.insetAlign === 'centrada' ? slotZ - T / 2 : zTop - Math.max(0, p.insetTopOffset) - T;
+      const zb = Math.min(tb, Math.max(tb + t - T, want));
       const rebateBottom = tb - zb;
       const rebateTop = zb + T - (slotZ + t / 2);
-      if (rebateBottom < -0.01 || rebateTop < -0.01) {
+      if (!glass && p.insetAlign !== 'centrada' && zb < want - 0.05) {
+        const need = zTop - Math.max(0, p.insetTopOffset) - tb;
         warnings.push({
-          severity: 'error',
-          code: 'calado-incompatible',
-          message: `Tabla calada: con ${T} mm de espesor y esa posición, la ranura (entre ${(slotZ - opening / 2 - (zTop - 40)).toFixed(1)} y ${(slotZ + opening / 2 - (zTop - 40)).toFixed(1)} mm desde la cara inferior del perfil) queda fuera del espesor de la tabla. Aumentar el espesor, usar "centrada en la ranura" o bajar la tabla.`,
+          severity: 'info',
+          code: 'calado-no-llega-al-ras',
+          message: `Tabla calada: con ${T} mm la lengüeta va en la ranura y la cara de arriba queda ${(want - zb).toFixed(1)} mm por debajo del ras del perfil. Para que quede al ras hace falta una tabla de ${Math.ceil(need)} mm o más.`,
           refs: [],
         });
       }
