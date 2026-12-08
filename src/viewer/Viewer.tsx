@@ -571,7 +571,8 @@ function Accessories({ prims, groups, selectedId, onClick }: { prims: AccPrim[];
           <group key={p.id} onDoubleClick={(e) => (e.stopPropagation(), focusPrim(p))}>
             <HardwareMesh p={p} selected={p.id === selectedId} onClick={p.info || p.kind === 'bracket' ? (e) => {
               // con otras herramientas (tabla, perfil, tornillo...) el clic sigue hasta el perfil de atrás
-              if (useStore.getState().tool !== 'seleccionar') return;
+              const t = useStore.getState().tool;
+              if (t !== 'seleccionar' && !(t === 'escuadras' && p.kind === 'bracket')) return;
               e.stopPropagation();
               if (clickAllowed()) onClick(p);
             } : undefined} />
@@ -1016,6 +1017,32 @@ export default function Viewer({ model }: { model: Model }) {
     if (tool === 'escuadras' && p.kind === 'bracket') return toggleBracketSide(model, p.pick.jointKey, p.pick.side, p.pick.used);
     if (p.info) select({ kind: 'accessory', key: p.id });
   };
+  /** Herramienta Escuadras: las internas van dentro de la ranura y el perfil tapa el clic →
+   *  se toma la escuadra (puesta o libre) más cercana al punto cliqueado. */
+  const bracketNear = (P: THREE.Vector3): Extract<AccPrim, { kind: 'bracket' }> | null => {
+    const q: Vec3 = [P.x, -P.z, P.y];
+    const segDist = (a: Vec3, d: Vec3, L: number) => {
+      const t = Math.max(0, Math.min(L, (q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1] + (q[2] - a[2]) * d[2]));
+      return Math.hypot(q[0] - a[0] - d[0] * t, q[1] - a[1] - d[1] * t, q[2] - a[2] - d[2] * t);
+    };
+    let best: Extract<AccPrim, { kind: 'bracket' }> | null = null;
+    let bd = Infinity;
+    for (const p of visibleAcc) {
+      if (p.kind !== 'bracket' || !accGroups.has(p.group)) continue;
+      const d = Math.min(segDist(p.origin, p.X, p.L), segDist(p.origin, p.Y, p.L));
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best && bd < Math.max(25, best.module * 0.6) ? best : null;
+  };
+  const pickBracket = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (!clickAllowed()) return;
+    const b = bracketNear(e.point);
+    if (b) onAccClick(b);
+  };
 
   const finishId = String(project.params.finish ?? 'natural');
   const bareEnds = finishId !== 'natural' && !project.params.cutEndsFinished;
@@ -1114,6 +1141,7 @@ export default function Viewer({ model }: { model: Model }) {
               center={center}
               clip={clipPlanes}
               onSelect={(e) => {
+                if (tool === 'escuadras') return pickBracket(e);
                 e.stopPropagation();
                 if (!clickAllowed()) return;
                 if (useStore.getState().copyPick) return applyCopy(model, m.key);
@@ -1291,6 +1319,7 @@ export default function Viewer({ model }: { model: Model }) {
                     select({ kind: 'panel', key: `tabla-extra-${id}` });
                     return;
                   }
+                  if (tool === 'escuadras') return pickBracket(e);
                   // herramienta Tabla / Medir: el clic sigue hasta el perfil que está detrás de la tabla
                   if (tool === 'tabla' || tool === 'medir') return;
                   e.stopPropagation();
