@@ -605,6 +605,25 @@ function autoTongues(d: ExtraPanel, P: PanelPlane, iu: number, iv: number, ni: n
   return out;
 }
 
+/** ¿El borde k de la tabla sigue apoyado contra la cara de algún perfil paralelo a ese borde? */
+function edgeTouches(k: 'u0' | 'u1' | 'v0' | 'v1', P: PanelPlane, iu: number, iv: number, members: RawMember[], cat: Catalog): boolean {
+  const e = k[0] === 'u' ? iu : iv;
+  const a = k[0] === 'u' ? iv : iu;
+  const c = k[0] === 'u' ? P.u[+k[1]] : P.v[+k[1]];
+  const sgn = k[1] === '0' ? -1 : 1;
+  const along = k[0] === 'u' ? P.v : P.u;
+  return members.some((m) => {
+    if (axisIndex(m.axis) !== a) return false;
+    const pr = cat.profiles.find((q) => q.id === m.profileId);
+    if (!pr) return false;
+    const re = rangeOn(m, pr, AXES[e]);
+    const gap = sgn < 0 ? c - re[1] : re[0] - c;
+    if (gap < -0.6 || gap > 1.5) return false;
+    const ra = rangeOn(m, pr, AXES[a]);
+    return ra[0] < along[1] - 1 && ra[1] > along[0] + 1;
+  });
+}
+
 /** Tablas agregadas (estantes, bases): apoyadas sobre los perfiles límite o caladas en sus ranuras. */
 /** separación vidrio–perfil según el apoyo elegido para la tabla */
 export function extraGlassGap(d: Pick<ExtraPanel, 'glass'>): number {
@@ -702,7 +721,10 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const t = Math.min(T, P.tongueT ?? T);
     const ta = P.tongueAt != null ? Math.max(P.n0, Math.min(P.n0 + T - t, P.tongueAt)) : P.n0 + (T - t) / 2;
     const tn: Rng = [ta, ta + t];
-    const tg = d.mount === 'calada' ? { ...autoTongues(d, P, iu, iv, ni, tn, members, cat), ...(P.tongues ?? {}) } : P.tongues ?? {};
+    // calada: un borde que se despegó del perfil (al achicarla o correrla) pierde su lengüeta;
+    // así quedan canto contra canto con otra tabla (madera | vidrio | madera)
+    const kept = d.mount === 'calada' ? Object.fromEntries(Object.entries(P.tongues ?? {}).filter(([k]) => edgeTouches(k as 'u0' | 'u1' | 'v0' | 'v1', P, iu, iv, members, cat))) : P.tongues ?? {};
+    const tg: NonNullable<PanelPlane['tongues']> = d.mount === 'calada' ? { ...autoTongues(d, P, iu, iv, ni, tn, members, cat), ...kept } : kept;
     const strips: { min: Vec3; size: Vec3 }[] = [];
     if (tg.u0) strips.push(box([P.u[0] - tg.u0, P.u[0]], P.v, tn));
     if (tg.u1) strips.push(box([P.u[1], P.u[1] + tg.u1], P.v, tn));
