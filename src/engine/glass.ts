@@ -1,5 +1,5 @@
 import type { Catalog, ExtraPanel, GlassPad, HardwareUse, Member, Panel, Screw, Warning } from '../domain/types';
-import { axisIndex, sectionExtents } from '../domain/geometry';
+import { axisIndex, memberBox, sectionExtents } from '../domain/geometry';
 import type { GeneratedStructure } from '../typologies/types';
 
 type GlassInfo = NonNullable<GeneratedStructure['finishing']['glass']>;
@@ -158,7 +158,26 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
         // perfiles del borde de la tabla: apoyos cerca de las puntas; los de adentro (travesaños) sólo con "en el medio"
         const edge = Math.min(across - pc[0], pc[1] - across) < 60;
         const at: number[] = [];
-        if (edge) at.push(...(len > 2 * inset + 30 ? [a0 + inset, a1 - inset] : [(a0 + a1) / 2]));
+        // punta que muere contra otro perfil horizontal del mismo nivel (travesaño entre largueros):
+        // ese rincón ya lo apoya el perfil que pasa de largo, sobre la pata → sin goma acá
+        const abuts = (t: number) => {
+          if (Math.abs(t - m.start[i]) > 1 && Math.abs(t - (m.start[i] + m.length)) > 1) return false;
+          const pt = [0, 0];
+          pt[i] = t;
+          pt[j] = across;
+          return members.some((o) => {
+            if (o === m || o.axis === 'z' || o.axis === m.axis) return false;
+            const op = cat.profiles.find((q) => q.id === o.profileId);
+            if (!op) return false;
+            const bx = memberBox(o, op);
+            return Math.abs(bx.max[2] - top) < 1 && pt[0] > bx.min[0] - 1.5 && pt[0] < bx.max[0] + 1.5 && pt[1] > bx.min[1] - 1.5 && pt[1] < bx.max[1] + 1.5;
+          });
+        };
+        if (edge) {
+          const ends = len > 2 * inset + 30 ? [[a0, a0 + inset], [a1, a1 - inset]] : [[NaN, (a0 + a1) / 2]];
+          const free = ends.filter(([e]) => !(abuts(e) || (isNaN(e) && abuts(a0) && abuts(a1))));
+          at.push(...free.map(([, t]) => t));
+        }
         if (d.glass?.mid && (!edge || len > 900)) at.push((a0 + a1) / 2);
         for (const t of at) {
           const x = i === 0 ? t : across;
