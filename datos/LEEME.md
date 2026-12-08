@@ -57,8 +57,18 @@ Todavía no están modelados: el usuario los va a diseñar más adelante. No hay
 
 ### No disponibles en CNC Shop (falta proveedor)
 - Perfil 4040 anodizado negro
-- Tapa terminal 4040
-- Patas niveladoras M8 / M5
+- Tapa terminal 4040 (CNC Shop tiene tapas 2020, 2040 y 4080, no 4040). Para el usuario la tapa
+  también hace de pata: evita que el perfil apoye directo en el piso.
+- Patas niveladoras M8 / M5: existen en la app (`nivelador-m8`, `nivelador-m5`) pero sin precio ni proveedor.
+- Tornillos para el orificio central de los perfiles (fijación de patas y del bloque de unión
+  triple): CNC Shop no los vende. Falta definir la medida: la web no informa el Ø del orificio
+  central ni si viene roscado (sólo aparece en las fotos de cotas). Referencia habitual de
+  perfiles tipo Bosch: 2020 → Ø4,2 para roscar M5; 4040 → Ø6,8 para roscar M8. A confirmar.
+
+### Corte a medida en CNC Shop (corrige lo que dice la app)
+- 4040 y 4080: corte sin cargo (mín. 160 mm, ±0,5 mm).
+- 2020 y 2040 (todos los acabados): **$2.000 por cada tramo menor a 1000 mm** (mín. 160 mm, ±0,5 mm).
+  La nota del proveedor en la app dice "corte sin cargo" para todo: hay que diferenciarlo.
 
 ## Pedidos para la sesión de la app
 
@@ -71,6 +81,8 @@ Todavía no están modelados: el usuario los va a diseñar más adelante. No hay
    (`url`) e imagen (`imagen_url`). La imagen como vista previa al pasar el mouse por el nombre
    (o una miniatura chica fija). Se carga directo desde el link de la imagen, no hace falta
    guardarla en el repo.
+5. Costo de corte de CNC Shop por serie: 2020/2040 cobran $2.000 por tramo menor a 1000 mm;
+   4040/4080 sin cargo (ver arriba).
 
 ## Estado actual
 
