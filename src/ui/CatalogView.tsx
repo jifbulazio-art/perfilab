@@ -1,19 +1,21 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useStore } from '../state/store';
 import type { Catalog, ComponentItem, PriceEntry, ProfileModel, Supplier, SurfaceMaterial } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { buildSection } from '../catalog/section';
 import { getPath, setPath } from '../typologies/types';
 import { download } from '../export/exportRoot';
+import { buildXlsx, type XCell, type XCol } from '../export/xlsx';
 import { Field, NumInput, Switch, ask, pickFile, toast } from './widgets';
 
-type ColType = 'ro' | 'text' | 'num' | 'numNull' | 'bool' | 'select' | 'list' | 'kit' | 'color' | 'date';
+type ColType = 'ro' | 'text' | 'num' | 'numNull' | 'bool' | 'select' | 'list' | 'kit' | 'color' | 'date' | 'custom';
 interface Col {
   path: string;
   label: string;
   type: ColType;
   options?: { value: string; label: string }[];
   w?: number;
+  render?: (obj: Record<string, unknown>) => ReactNode;
 }
 
 function Cell({ obj, col, onChange }: { obj: Record<string, unknown>; col: Col; onChange: (o: Record<string, unknown>) => void }) {
@@ -44,6 +46,8 @@ function Cell({ obj, col, onChange }: { obj: Record<string, unknown>; col: Col; 
       return <input type="color" className="inp" style={{ width: 40, padding: 0, height: 22 }} value={String(v ?? '#cccccc')} onChange={(e) => set(e.target.value)} />;
     case 'ro':
       return <span className="mono small muted">{String(v ?? '')}</span>;
+    case 'custom':
+      return <>{col.render?.(obj)}</>;
     case 'date':
       return <input type="date" className="inp" style={{ width: col.w }} value={String(v ?? '')} onChange={(e) => set(e.target.value)} />;
     default:
@@ -85,6 +89,105 @@ function EditableTable<T extends { id: string }>({ rows, cols, onChange, onDelet
 }
 
 const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** Nombre del producto en la web del proveedor; al pasar el mouse muestra la imagen (cargada directo del link). */
+function ProductName({ name, img, url }: { name: string; img?: string; url?: string }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <span className="prod-name" style={{ width: 260 }}>
+      <span
+        className="nm"
+        onMouseEnter={(e) => img && setAt({ x: e.clientX, y: e.clientY })}
+        onMouseMove={(e) => img && setAt({ x: e.clientX, y: e.clientY })}
+        onMouseLeave={() => setAt(null)}
+        title={img ? undefined : name}
+      >
+        {name || '—'}
+      </span>
+      {url && (
+        <a href={url} target="_blank" rel="noreferrer" title="Abrir en la web del proveedor">
+          ↗
+        </a>
+      )}
+      {at && img && (
+        <span className="prod-prev" style={{ left: Math.min(at.x + 16, window.innerWidth - 236), top: Math.max(8, Math.min(at.y - 110, window.innerHeight - 236)) }}>
+          <img src={img} alt={name} referrerPolicy="no-referrer" />
+        </span>
+      )}
+    </span>
+  );
+}
+
+const IN_USE_OPTS = [
+  { value: '', label: '—' },
+  { value: 'si', label: '● en uso' },
+  { value: 'sugerido', label: '○ sugerido' },
+];
+
+function InUseBadge({ v }: { v: string | null | undefined }) {
+  if (v === 'si') return <span className="inuse si" title="Elegido: lo usás o lo vas a usar">● en uso</span>;
+  if (v === 'sugerido') return <span className="inuse sug" title="Equivalente de otra serie de algo elegido: falta confirmar">○ sugerido</span>;
+  return null;
+}
+
+const soldBy = (p: PriceEntry) => (p.unit === 'barra' ? `tramo de ${p.barLength ?? '?'} mm` : p.packSize ? 'pack' : p.unit === 'm' ? 'metro' : p.unit);
+const packPrice = (p: PriceEntry) => (p.unit === 'barra' ? p.price : p.price * (p.packSize ?? 1));
+const unitPrice = (p: PriceEntry) => (p.unit === 'barra' && p.barLength ? (p.price * 1000) / p.barLength : p.price);
+/** entradas que se generan solas a partir de otra (tramo de 1 m de los perfiles): no se listan ni exportan */
+const isDerived = (p: PriceEntry) => p.id.startsWith('cnc-barra1000-');
+
+function exportPricesXlsx(cat: Catalog) {
+  const itemName = (id: string) => cat.profiles.find((x) => x.id === id)?.name ?? cat.components.find((x) => x.id === id)?.name ?? cat.surfaces.find((x) => x.id === id)?.name ?? id;
+  const supName = (id: string) => cat.suppliers.find((x) => x.id === id)?.name ?? id;
+  const money = '"$" #,##0.00';
+  const cols: XCol[] = [
+    { title: 'En uso', width: 9 },
+    { title: 'Proveedor', width: 20 },
+    { title: 'Código app', width: 24 },
+    { title: 'Descripción (app)', width: 40 },
+    { title: 'Nombre en la web del proveedor', width: 50 },
+    { title: 'Acabado', width: 15 },
+    { title: 'Se vende por', width: 14 },
+    { title: 'Unid./pack', width: 10, fmt: '0' },
+    { title: 'Precio (pack/unidad/m)', width: 16, fmt: money },
+    { title: 'Precio unitario', width: 15, fmt: money },
+    { title: 'Por', width: 7 },
+    { title: 'Moneda', width: 8 },
+    { title: 'Fecha', width: 11 },
+    { title: 'Estado', width: 11 },
+    { title: 'Stock (web)', width: 10, fmt: '0' },
+    { title: 'Link', width: 14 },
+    { title: 'Imagen', width: 12 },
+    { title: 'Vista', width: 14 },
+    { title: 'Notas', width: 60 },
+  ];
+  const order = (p: PriceEntry) => (p.inUse === 'si' ? 0 : p.inUse === 'sugerido' ? 1 : 2);
+  const list = cat.prices.filter((p) => !isDerived(p)).sort((a, b) => order(a) - order(b));
+  const rows: XCell[][] = list.map((p) => [
+    p.inUse === 'si' ? 'sí' : p.inUse ?? '',
+    supName(p.supplierId),
+    p.itemId,
+    itemName(p.itemId),
+    p.supplierName ?? '',
+    p.finish ?? '',
+    soldBy(p),
+    p.packSize ?? 1,
+    packPrice(p),
+    unitPrice(p),
+    p.unit === 'barra' ? 'm' : p.unit,
+    p.currency,
+    p.date,
+    p.status,
+    p.stock ?? null,
+    p.url ? { link: p.url, text: 'ver producto' } : null,
+    p.imageUrl ? { link: p.imageUrl, text: 'ver imagen' } : null,
+    p.imageUrl ? { image: p.imageUrl } : null,
+    p.notes,
+  ]);
+  const data = buildXlsx('Precios', cols, rows, 48);
+  download(`perfilab-precios-${new Date().toISOString().slice(0, 10)}.xlsx`, data as BlobPart, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  toast(`${rows.length} precios exportados a Excel`);
+}
 
 function ProfileEditor({ p, onChange }: { p: ProfileModel; onChange: (p: ProfileModel) => void }) {
   const o = p as unknown as Record<string, unknown>;
@@ -181,6 +284,11 @@ export default function CatalogView() {
   const [tab, setTab] = useState<'perfiles' | 'componentes' | 'superficies' | 'proveedores' | 'precios'>('perfiles');
   const [pid, setPid] = useState(catalog.profiles[0]?.id);
   const [priceFilter, setPriceFilter] = useState('');
+  const [useFilter, setUseFilter] = useState<'' | 'si' | 'uso' | 'sugerido'>('');
+  const inUseOf = (itemId: string) => {
+    const ps = catalog.prices.filter((p) => p.itemId === itemId);
+    return ps.some((p) => p.inUse === 'si') ? 'si' : ps.some((p) => p.inUse === 'sugerido') ? 'sugerido' : null;
+  };
   const prof = catalog.profiles.find((p) => p.id === pid) ?? catalog.profiles[0];
 
   const allItems = [
@@ -273,6 +381,7 @@ export default function CatalogView() {
             onChange={(r) => upsert('components', r)}
             onDelete={(id) => del('components', id)}
             cols={[
+              { path: 'inUse', label: 'En uso', type: 'custom', render: (o) => <InUseBadge v={inUseOf(String(o.id))} /> },
               { path: 'id', label: 'ID', type: 'ro' },
               { path: 'name', label: 'Nombre', type: 'text', w: 240 },
               { path: 'category', label: 'Categoría', type: 'select', options: ['escuadra', 'tornillo', 'tuerca', 'conector', 'nivelador', 'tapa', 'cubreranura', 'fijacion-tablero', 'apoyo-vidrio', 'burlete', 'riel-cajon', 'otro'].map((x) => ({ value: x, label: x })) },
@@ -341,17 +450,17 @@ export default function CatalogView() {
 
       {tab === 'precios' && (
         <>
-          <div className="row" style={{ marginBottom: 6 }}>
+          <div className="row" style={{ marginBottom: 6, flexWrap: 'wrap' }}>
             <button
               className="btn sm primary"
               onClick={() =>
-                upsert('prices', { id: uid('precio'), itemId: priceFilter || catalog.profiles[0].id, supplierId: catalog.suppliers[0].id, price: 0, currency: 'ARS', unit: 'unidad', barLength: null, packSize: null, finish: null, date: new Date().toISOString().slice(0, 10), paymentMethod: 'transferencia', minQty: 1, status: 'estimado', url: '', notes: '' } as PriceEntry)
+                upsert('prices', { id: uid('precio'), itemId: priceFilter || catalog.profiles[0].id, supplierId: catalog.suppliers[0].id, price: 0, currency: 'ARS', unit: 'unidad', barLength: null, packSize: null, finish: null, date: new Date().toISOString().slice(0, 10), paymentMethod: '', minQty: 1, status: 'estimado', url: '', notes: '' } as PriceEntry)
               }
             >
               + Precio
             </button>
-            <span className="small muted">Filtrar por ítem</span>
-            <select className="inp" style={{ width: 320 }} value={priceFilter} onChange={(e) => setPriceFilter(e.target.value)}>
+            <span className="small muted">Ítem</span>
+            <select className="inp" style={{ width: 280 }} value={priceFilter} onChange={(e) => setPriceFilter(e.target.value)}>
               <option value="">(todos)</option>
               {allItems.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -359,27 +468,46 @@ export default function CatalogView() {
                 </option>
               ))}
             </select>
-            <span className="small muted">Un mismo producto puede tener varios precios por proveedor, fecha, forma de pago y cantidad mínima. Usar "confirmado" sólo para cotizaciones recibidas.</span>
+            <span className="small muted">Mostrar</span>
+            <select className="inp" style={{ width: 170 }} value={useFilter} onChange={(e) => setUseFilter(e.target.value as typeof useFilter)}>
+              <option value="">todos los productos</option>
+              <option value="si">sólo en uso</option>
+              <option value="uso">en uso + sugeridos</option>
+              <option value="sugerido">sólo sugeridos</option>
+            </select>
+            <span className="grow" />
+            <button className="btn sm" onClick={() => exportPricesXlsx(catalog)} title="Planilla con proveedor, código, descripción, pack, precios, fecha, stock, link, imagen y notas">
+              Exportar a Excel
+            </button>
+          </div>
+          <div className="small muted" style={{ marginBottom: 6 }}>
+            Un solo precio por producto (en CNC Shop: promedio entre lista y transferencia). Productos en pack: precio por unidad. Pasá el mouse por el nombre para ver la foto. Usar "confirmado" sólo para cotizaciones recibidas.
           </div>
           <EditableTable<PriceEntry>
-            rows={catalog.prices.filter((p) => !priceFilter || p.itemId === priceFilter)}
+            rows={catalog.prices
+              .filter((p) => !isDerived(p) && (!priceFilter || p.itemId === priceFilter))
+              .filter((p) => (useFilter === '' ? true : useFilter === 'uso' ? !!p.inUse : p.inUse === useFilter))
+              .sort((a, b) => (a.inUse === 'si' ? 0 : a.inUse ? 1 : 2) - (b.inUse === 'si' ? 0 : b.inUse ? 1 : 2))}
             onChange={(r) => upsert('prices', r)}
             onDelete={(id) => del('prices', id)}
             cols={[
-              { path: 'itemId', label: 'Ítem', type: 'select', options: allItems, w: 230 },
-              { path: 'supplierId', label: 'Proveedor', type: 'select', options: supOpts, w: 150 },
-              { path: 'price', label: 'Precio', type: 'num', w: 100 },
-              { path: 'currency', label: 'Mon.', type: 'select', options: [{ value: 'ARS', label: 'ARS' }, { value: 'USD', label: 'USD' }] },
-              { path: 'unit', label: 'Unidad', type: 'select', options: ['m', 'unidad', 'm2', 'barra'].map((x) => ({ value: x, label: x })) },
-              { path: 'barLength', label: 'L barra', type: 'numNull', w: 65 },
-              { path: 'paymentMethod', label: 'Pago', type: 'text', w: 100 },
-              { path: 'minQty', label: 'Cant. mín.', type: 'num', w: 55 },
-              { path: 'packSize', label: 'Pack ×', type: 'numNull', w: 55 },
-              { path: 'finish', label: 'Acabado', type: 'select', options: [{ value: '', label: '—' }, { value: 'natural', label: 'natural' }, { value: 'anodizado', label: 'anodizado' }, { value: 'anodizado-negro', label: 'anod. negro' }] },
+              { path: 'inUse', label: 'En uso', type: 'select', options: IN_USE_OPTS, w: 100 },
+              { path: 'supplierName', label: 'Producto (web del proveedor)', type: 'custom', render: (o) => <ProductName name={String(o.supplierName ?? '')} img={o.imageUrl as string | undefined} url={o.url as string | undefined} /> },
+              { path: 'itemId', label: 'Ítem en la app', type: 'select', options: allItems, w: 230 },
+              { path: 'supplierId', label: 'Proveedor', type: 'select', options: supOpts, w: 140 },
+              { path: 'price', label: 'Precio unit.', type: 'num', w: 95 },
+              { path: 'currency', label: 'Mon.', type: 'select', options: [{ value: 'ARS', label: 'ARS' }, { value: 'USD', label: 'USD' }], w: 62 },
+              { path: 'unit', label: 'Unidad', type: 'select', options: ['m', 'unidad', 'm2', 'barra'].map((x) => ({ value: x, label: x })), w: 78 },
+              { path: 'barLength', label: 'L barra', type: 'numNull', w: 60 },
+              { path: 'packSize', label: 'Pack ×', type: 'numNull', w: 50 },
+              { path: 'packPrice', label: 'Precio pack', type: 'custom', render: (o) => ((o as unknown as PriceEntry).packSize ? <span className="mono small">{packPrice(o as unknown as PriceEntry).toLocaleString('es-AR', { maximumFractionDigits: 2 })}</span> : null) },
+              { path: 'finish', label: 'Acabado', type: 'select', options: [{ value: '', label: '—' }, { value: 'natural', label: 'natural' }, { value: 'anodizado', label: 'anodizado' }, { value: 'anodizado-negro', label: 'anod. negro' }], w: 105 },
               { path: 'date', label: 'Fecha', type: 'date', w: 120 },
+              { path: 'stock', label: 'Stock web', type: 'numNull', w: 60 },
               { path: 'status', label: 'Estado', type: 'select', options: [{ value: 'publicado', label: 'publicado (web)' }, { value: 'estimado', label: 'estimado' }, { value: 'confirmado', label: 'confirmado' }] },
-              { path: 'url', label: 'Enlace', type: 'text', w: 160 },
-              { path: 'notes', label: 'Notas', type: 'text', w: 160 },
+              { path: 'minQty', label: 'Cant. mín.', type: 'num', w: 50 },
+              { path: 'url', label: 'Enlace', type: 'text', w: 140 },
+              { path: 'notes', label: 'Notas', type: 'text', w: 220 },
             ]}
           />
         </>

@@ -307,3 +307,13 @@ html.compact .pick-opt { padding: 9px 10px; }
 .edge-h > span:first-child { font-weight: 600; min-width: 62px; }
 .edge-nums { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 5px; margin-top: 5px; align-items: end; }
 .edge-nums label { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--muted); }
+
+/* catálogo de precios: ficha del producto */
+.prod-name { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; }
+.prod-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; border-bottom: 1px dotted var(--muted, #888); }
+.prod-name a { color: var(--accent); text-decoration: none; flex: none; }
+.prod-prev { position: fixed; z-index: 1000; width: 220px; height: 220px; padding: 6px; background: #fff; border-radius: 8px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); pointer-events: none; }
+.prod-prev img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.inuse { font-size: 11px; white-space: nowrap; padding: 1px 6px; border-radius: 9px; }
+.inuse.si { color: var(--accent); background: var(--accent-bg); }
+.inuse.sug { color: #c9a24a; background: rgba(201, 162, 74, 0.12); }

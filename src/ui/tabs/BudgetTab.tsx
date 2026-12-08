@@ -16,7 +16,6 @@ export default function BudgetTab({ model }: { model: Model }) {
   const b = model.budget;
   const cur = b.currency;
   const sup = useMemo(() => supplierComparison(model, catalog, project), [model, catalog, project]);
-  const payMethods = [...new Set(catalog.prices.map((p) => p.paymentMethod))];
   const pp = b.purchase;
   const total = b.total;
   return (
@@ -30,14 +29,6 @@ export default function BudgetTab({ model }: { model: Model }) {
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Método de pago" wide>
-          <select className="inp" value={pur.paymentMethod ?? ''} onChange={(e) => setPur({ paymentMethod: e.target.value || null })}>
-            <option value="">(cualquiera)</option>
-            {payMethods.map((m) => (
-              <option key={m}>{m}</option>
             ))}
           </select>
         </Field>

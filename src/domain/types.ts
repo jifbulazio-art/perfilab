@@ -124,6 +124,8 @@ export interface Supplier {
     minLength: number | null;
     tolerance: number | null;
     costPerCut: number | null; // ARS
+    /** costo por serie de perfil (reemplaza a costPerCut para esas series): cobra `cost` por pieza menor a underLength (null = siempre) */
+    rules?: { nominals: string[]; underLength: number | null; cost: number }[];
   };
   machiningCostPerHole: number | null;
   tappingCostPerThread: number | null;
@@ -150,6 +152,14 @@ export interface PriceEntry {
   status: DataStatus;
   url: string;
   notes: string;
+  /** nombre del producto en la web del proveedor */
+  supplierName?: string;
+  /** imagen del producto (se carga directo del link) */
+  imageUrl?: string;
+  /** stock que mostraba la web a la fecha (unidades de venta) */
+  stock?: number | null;
+  /** elegido por el usuario ('si') o equivalente sugerido */
+  inUse?: 'si' | 'sugerido' | null;
 }
 
 export interface Catalog {

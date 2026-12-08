@@ -64,7 +64,7 @@ describe('Escritorio de referencia 1500×700×750, 4040, configuración A', () =
   it('presupuesto de perfiles con precio de referencia', () => {
     const m = desk();
     const prof = m.budget.lines.filter((l) => l.category === 'Perfiles').reduce((s, l) => s + (l.subtotal ?? 0), 0);
-    expect(prof).toBeCloseTo(7.56 * 56383.45, 2);
+    expect(prof).toBeCloseTo(7.56 * 57867.22, 2);
   });
   it('optimización de barras coloca todas las piezas', () => {
     const m = desk((p) => (p.params = setPath(p.params, 'lower.rear', true)));

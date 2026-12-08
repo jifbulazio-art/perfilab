@@ -1,6 +1,6 @@
 import { panelFace, panelThickness } from '../domain/geometry';
 import type { Assembly, Catalog, ComponentItem, DataStatus, Project, RemnantPiece } from '../domain/types';
-import { resolveBarPrice, resolvePrice } from '../catalog/pricing';
+import { fmtMoney, resolveBarPrice, resolvePrice } from '../catalog/pricing';
 import type { CutList } from './cutlist';
 import { optimizeCuts, type OptPiece, type OptPlan } from './optimizer';
 
@@ -92,7 +92,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
   const lines: BomLine[] = [];
   const sup = (id: string | null | undefined) => cat.suppliers.find((s) => s.id === id) ?? null;
   const prefSup = sup(pur.preferredSupplierId);
-  const q = { supplierId: pur.preferredSupplierId, paymentMethod: pur.paymentMethod, currency: cur };
+  const q = { supplierId: pur.preferredSupplierId, currency: cur };
   const finish = String(project.params.finish ?? 'natural');
   const qp = { ...q, finish };
 
@@ -122,14 +122,47 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       status: pr ? pr.entry.status : 'sin-precio',
       url: pr?.entry.url ?? '',
       priceDate: pr?.entry.date ?? null,
-      note: pr ? `${pr.unitPrice.toLocaleString('es-AR', { maximumFractionDigits: 2 })} / m (${pr.entry.paymentMethod}${pr.entry.finish ? ', ' + pr.entry.finish : ''})${pr.finishFallback ? (finish === 'pintado' ? ' · perfil natural; pintura no incluida' : ' · sin precio para el acabado elegido: se usa el natural') : ''}` : 'Cargar precio por metro en el catálogo',
+      note: pr ? `${pr.unitPrice.toLocaleString('es-AR', { maximumFractionDigits: 2 })} / m${pr.entry.finish ? ` (${pr.entry.finish})` : ''}${pr.finishFallback ? (finish === 'pintado' ? ' · perfil natural; pintura no incluida' : ' · sin precio para el acabado elegido: se usa el natural') : ''}` : 'Cargar precio por metro en el catálogo',
     });
   }
 
   // servicio de corte del proveedor
   const cutSupplier = prefSup ?? sup(cat.prices.find((p) => cl.items.some((i) => i.profileId === p.itemId))?.supplierId);
-  const costPerCut = pur.costPerCutOverride ?? cutSupplier?.cutService.costPerCut ?? null;
-  const cutServiceCost = costPerCut === null ? null : costPerCut * cl.pieces;
+  // costo por pieza: reglas por serie del proveedor (p. ej. 2020/2040 cobran los tramos < 1 m) o costo fijo
+  const pieceCut = (nominal: string, length: number): number | null => {
+    if (pur.costPerCutOverride != null) return pur.costPerCutOverride;
+    const rule = cutSupplier?.cutService.rules?.find((r) => r.nominals.includes(nominal));
+    if (rule) return rule.underLength == null || length < rule.underLength - 1e-6 ? rule.cost : 0;
+    return cutSupplier?.cutService.costPerCut ?? null;
+  };
+  let cutServiceCost: number | null = 0;
+  let charged = 0;
+  const cutDetail = new Map<string, { n: number; cost: number }>();
+  for (const it of cl.items) {
+    const c = pieceCut(it.nominal, it.length);
+    if (c === null) {
+      cutServiceCost = null;
+      break;
+    }
+    cutServiceCost += c * it.qty;
+    if (c > 0) {
+      charged += it.qty;
+      const d = cutDetail.get(it.nominal) ?? { n: 0, cost: 0 };
+      d.n += it.qty;
+      d.cost += c * it.qty;
+      cutDetail.set(it.nominal, d);
+    }
+  }
+  const costPerCut = cutServiceCost === null ? null : charged ? cutServiceCost / charged : 0;
+  const cutRules = pur.costPerCutOverride == null ? cutSupplier?.cutService.rules : undefined;
+  const cutNote = cutServiceCost === null
+    ? 'Costo por corte no informado (puede estar incluido en el precio por metro)'
+    : cutRules?.length
+      ? [
+          ...cutRules.map((r) => `${r.nominals.join('/')}: ${r.cost ? `${fmtMoney(r.cost, 'ARS')} por tramo${r.underLength ? ` menor a ${r.underLength.toLocaleString('es-AR')} mm` : ''}` : 'sin cargo'}`),
+          charged ? `se cobran ${[...cutDetail.entries()].map(([k, d]) => `${d.n} de ${k}`).join(', ')}` : 'ninguna pieza con cargo',
+        ].join(' · ')
+      : '';
   const minLen = cutSupplier?.cutService.minLength ?? null;
   const minLengthViolations = minLen ? cl.items.filter((i) => i.length < minLen).map((i) => ({ mark: i.mark, length: i.length, min: minLen })) : [];
 
@@ -248,7 +281,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       category: 'Cortes y mecanizados',
       description: `Cortes a medida${cutSupplier ? ` (${cutSupplier.name})` : ''}`,
       measures: `tolerancia ${cutSupplier?.cutService.tolerance != null ? `±${cutSupplier.cutService.tolerance} mm` : 's/d'}`,
-      qty: cl.pieces,
+      qty: cutRules?.length ? charged : cl.pieces,
       unit: 'corte',
       material: '',
       supplier: cutSupplier?.name ?? null,
@@ -257,7 +290,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       status: costPerCut === null ? 'sin-precio' : 'estimado',
       url: cutSupplier?.url ?? '',
       priceDate: null,
-      note: costPerCut === null ? 'Costo por corte no informado (puede estar incluido en el precio por metro)' : '',
+      note: cutNote,
     });
   }
   const costHole = pur.costPerHoleOverride ?? cutSupplier?.machiningCostPerHole ?? null;

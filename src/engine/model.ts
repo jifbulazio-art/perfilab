@@ -50,7 +50,7 @@ export function newProjectFromTypology(typologyId: string, name?: string): Proje
     removed: [],
     purchase: {
       preferredSupplierId: 'cncshop',
-      paymentMethod: 'transferencia',
+      paymentMethod: null,
       profileMode: 'cortes',
       stockLengths: [1000, 1500, 2000, 3000, 6000],
       kerf: 3,
