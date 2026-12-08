@@ -24,7 +24,7 @@ varias filas: suelto y pack, distintos acabados o distintos proveedores).
 | moneda | ARS / USD |
 | fecha | fecha de relevamiento (AAAA-MM-DD) |
 | estado | publicado (web) / cotizado (presupuesto del proveedor) / confirmado (compra real) |
-| en_uso | `sí` = el usuario lo usa o lo tiene reservado para usar; vacío = relevado pero no elegido |
+| en_uso | `sí` = elegido por el usuario (lo usa o lo va a usar); `sugerido` = equivalente de otra serie de algo elegido, falta que el usuario confirme; vacío = relevado pero no elegido |
 | stock | stock que muestra la web, en unidades de venta (packs si se vende en pack), a la `fecha`; vacío = sin dato |
 | url | página del producto |
 | imagen_url | imagen principal del producto en la web del proveedor (640 px de ancho, webp liviano) |
@@ -41,13 +41,28 @@ La app no tiene que mostrar ni elegir entre los dos.
 Es el mismo contenido que `precios.csv` en una hoja de Excel, con links clickeables y filtros.
 Se regenera con `python3 datos/generar_excel.py`.
 
+## Lo que usa el usuario (al 2026-12-08)
+
+Perfiles: 2020 y 4040 (principales); 2040 y 4080 en algunos casos. Todos de CNC Shop.
+Los 15 productos elegidos están marcados `en_uso = sí` en `precios.csv` (van primero en la lista).
+
+### Productos nuevos (no existen en la app)
+- `union-triple-externa-2020`: unión triple externa tipo bloque 2020 (elegido).
+- `union-triple-externa-4040`: lo mismo para 4040 (sugerido).
+Hay que crearlos como componentes (categoría conector, serie 20 / serie 40).
+
+### No disponibles en CNC Shop (falta proveedor)
+- Perfil 4040 anodizado negro
+- Tapa terminal 4040
+- Patas niveladoras M8 / M5
+
 ## Pedidos para la sesión de la app
 
 1. Usar un solo precio por producto: el promedio (columna `precio_unitario`), en vez de lista/transferencia.
 2. Agregar en la app un botón "Exportar a Excel" del catálogo de precios, con las mismas
    columnas que `precios.xlsx` (proveedor, código, descripción, pack, precio, precio unitario,
    fecha, stock, link, notas).
-3. Marcar o filtrar los componentes `en_uso`.
+3. Marcar o filtrar los componentes `en_uso` (`sí` / `sugerido`).
 4. Mostrar cada producto con su ficha: nombre en la web del proveedor (`nombre_proveedor`), link
    (`url`) e imagen (`imagen_url`). La imagen como vista previa al pasar el mouse por el nombre
    (o una miniatura chica fija). Se carga directo desde el link de la imagen, no hace falta
@@ -55,7 +70,7 @@ Se regenera con `python3 datos/generar_excel.py`.
 
 ## Estado actual
 
-- `precios.csv`: 39 filas de CNC Shop. Son las mismas que ya tiene la app
+- `precios.csv`: 41 filas de CNC Shop (39 que ya tenía la app + 2 uniones triples externas nuevas). Son las mismas que ya tiene la app
   (`src/catalog/cncshop.ts`); precios verificados de nuevo el 2026-12-08 (sin cambios
   respecto del 2026-12-02), con nombre, imagen y stock de la web.
 - `sin_precio.md`: componentes que la app usa y todavía no tienen precio.

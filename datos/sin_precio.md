@@ -14,13 +14,16 @@ Están en `src/catalog/defaults.ts` pero no tienen ningún precio cargado.
 - `tornillo-madera-4x25`, `tornillo-madera-3.5x16`, `tornillo-madera-4x40`
 
 ## Tapas, burletes y apoyos
-- `tapa-4040` (CNC Shop no la publica), `tapa-3030`
+- `tapa-4040` (CNC Shop no la publica, revisado de nuevo el 2026-12-08), `tapa-3030`
 - `burlete-ranura-8`, `burlete-ranura-6`
 - `tope-goma-acceso-14`, `tope-goma-ranura-m6`, `almohadilla-vidrio`
 
 ## Patas y fijaciones
-- `nivelador-m8`, `nivelador-m5`
+- `nivelador-m8`, `nivelador-m5` (CNC Shop no vende patas niveladoras)
 - `fijacion-tablero-40`, `fijacion-tablero-20`
 
 ## Rieles de cajón (par)
 - `riel-telescopico-45`, `riel-telescopico-cierre-suave`, `riel-telescopico-push`, `riel-epoxi`, `riel-oculto`
+
+## Acabados sin precio
+- Perfil 4040 anodizado negro: CNC Shop no lo vende (sólo 4040 natural).
