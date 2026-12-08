@@ -138,25 +138,30 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
           mine.push({ id: `tope-x${start + pads.length + mine.length + 1}`, kind, itemId: 'tope-goma-acceso-14', base: [sc.from[0], sc.from[1], sc.from[2] + sc.headHeight], top: zb, d: Math.ceil(sc.headDiameter + 1), panel: `tabla-extra-${d.id}` });
         }
       }
-      for (const m of members) {
-        if (m.axis === 'z') continue;
+      const under = members.flatMap((m) => {
+        if (m.axis === 'z') return [];
         const prof = cat.profiles.find((p) => p.id === m.profileId);
-        if (!prof) continue;
+        if (!prof) return [];
         const ext = sectionExtents(m, prof);
         const top = m.start[2] + ext.z / 2;
-        if (top > zb + 0.01 || zb - top > 12) continue;
+        if (top > zb + 0.01 || zb - top > 12) return [];
         const i = axisIndex(m.axis);
         const j = i === 0 ? 1 : 0;
         const across = m.start[j];
         const pa = i === 0 ? px : py;
         const pc = j === 0 ? px : py;
-        if (across < pc[0] || across > pc[1]) continue;
+        if (across < pc[0] || across > pc[1]) return [];
         const a0 = Math.max(m.start[i], pa[0]);
         const a1 = Math.min(m.start[i] + m.length, pa[1]);
+        if (a1 - a0 < 20) return [];
+        return [{ m, prof, top, i, j, across, pc, a0, a1 }];
+      });
+      for (const { m, prof, top, i, j, across, pc, a0, a1 } of under) {
         const len = a1 - a0;
-        if (len < 20) continue;
-        // perfiles del borde de la tabla: apoyos cerca de las puntas; los de adentro (travesaños) sólo con "en el medio"
-        const edge = Math.min(across - pc[0], pc[1] - across) < 60;
+        // perfiles del borde: los de más afuera de cada dirección (aunque la tabla tenga voladizo)
+        // → apoyos cerca de las puntas; los de adentro (travesaños) sólo con "en el medio"
+        const same = under.filter((u) => u.i === i).map((u) => u.across);
+        const edge = Math.min(across - pc[0], pc[1] - across) < 60 || Math.abs(across - Math.min(...same)) < 5 || Math.abs(across - Math.max(...same)) < 5;
         const at: number[] = [];
         // punta que muere contra otro perfil horizontal del mismo nivel (travesaño entre largueros):
         // ese rincón ya lo apoya el perfil que pasa de largo, sobre la pata → sin goma acá
