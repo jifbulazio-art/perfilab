@@ -791,6 +791,12 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     // ajustes a mano por borde: prender / apagar el calado, profundidad, espesor y altura de la lengüeta
     const strips: { min: Vec3; size: Vec3; edge: EdgeKey }[] = [];
     const dep: Partial<Record<EdgeKey, number>> = {};
+    const depthOf = (k: EdgeKey) => {
+      const ov = P.edges?.[k];
+      if (ov?.on === false) return 0;
+      return ov?.on ? (ov.depth ?? tg[k] ?? 15) : tg[k] ? (ov?.depth ?? tg[k]!) : 0;
+    };
+    const vDep: Partial<Record<EdgeKey, number>> = { v0: depthOf('v0'), v1: depthOf('v1') };
     for (const k of ['u0', 'u1', 'v0', 'v1'] as const) {
       const ov = P.edges?.[k];
       if (ov?.on === false) continue;
@@ -804,7 +810,9 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       const ak = free && ov?.at == null ? P.n0 : ov?.at != null ? P.n0 + Math.max(0, Math.min(T - tk, ov.at)) : Math.max(P.n0, Math.min(P.n0 + T - tk, ta + (t - tk) / 2));
       const nk: Rng = [ak, ak + tk];
       dep[k] = dk;
-      const b = k === 'u0' ? box([P.u[0] - dk, P.u[0]], P.v, nk) : k === 'u1' ? box([P.u[1], P.u[1] + dk], P.v, nk) : k === 'v0' ? box(P.u, [P.v[0] - dk, P.v[0]], nk) : box(P.u, [P.v[1], P.v[1] + dk], nk);
+      // las de u llegan hasta las esquinas (por encima de las de v): lengüeta continua en todo el perímetro
+      const vFull: Rng = [P.v[0] - (vDep.v0 ?? 0), P.v[1] + (vDep.v1 ?? 0)];
+      const b = k === 'u0' ? box([P.u[0] - dk, P.u[0]], vFull, nk) : k === 'u1' ? box([P.u[1], P.u[1] + dk], vFull, nk) : k === 'v0' ? box(P.u, [P.v[0] - dk, P.v[0]], nk) : box(P.u, [P.v[1], P.v[1] + dk], nk);
       strips.push({ ...b, edge: k });
     }
     const face: [number, number] = [P.u[1] - P.u[0] + (dep.u0 ?? 0) + (dep.u1 ?? 0), P.v[1] - P.v[0] + (dep.v0 ?? 0) + (dep.v1 ?? 0)];
@@ -893,8 +901,11 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       const strips: { min: Vec3; size: Vec3 }[] = [];
       if (S.y0) strips.push({ min: [body.min[0], ya - e, tb], size: [body.size[0], ext, t] });
       if (S.y1) strips.push({ min: [body.min[0], yb - g, tb], size: [body.size[0], ext, t] });
-      if (S.x0) strips.push({ min: [xa - e, body.min[1], tb], size: [ext, body.size[1], t] });
-      if (S.x1) strips.push({ min: [xb - g, body.min[1], tb], size: [ext, body.size[1], t] });
+      // costados hasta las esquinas (lengüeta continua en todo el perímetro)
+      const yLo = S.y0 ? ya - e : body.min[1];
+      const yHi = S.y1 ? yb - g + ext : body.min[1] + body.size[1];
+      if (S.x0) strips.push({ min: [xa - e, yLo, tb], size: [ext, yHi - yLo, t] });
+      if (S.x1) strips.push({ min: [xb - g, yLo, tb], size: [ext, yHi - yLo, t] });
       const closedLen = (S.y0 ? body.size[0] : 0) + (S.y1 ? body.size[0] : 0) + (S.x0 ? body.size[1] : 0) + (S.x1 ? body.size[1] : 0);
       if (isGlass && hardware) hardware.push({ itemId: pA.series === '20' ? 'burlete-ranura-6' : 'burlete-ranura-8', qty: Math.round(closedLen / 10) / 100, jointId: null, reason: `Burlete de la tabla agregada ${i + 1}` });
       const notches = verticalNotches(members, cat, [body.min[0], body.min[0] + body.size[0]], [body.min[1], body.min[1] + body.size[1]], zb, T);

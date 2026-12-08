@@ -458,7 +458,7 @@ function assemblySheet(model: Model, cat: Catalog, project: Project): Sheet {
   if (asm.panels.some((p) => p.inset)) {
     const caladas = asm.panels.filter((p) => p.inset);
     const t = caladas[0].inset!;
-    steps.splice(Math.max(1, steps.length - 2), 0, `Calar las tablas (${caladas.map((p) => p.id).join(', ')}): lengüeta perimetral de ${t.tongueThickness.toFixed(1)} × ${t.tongueDepth.toFixed(1)} mm con esquinas recortadas. Insertarlas en las ranuras ANTES de cerrar el último lado del bastidor superior.`);
+    steps.splice(Math.max(1, steps.length - 2), 0, `Calar las tablas (${caladas.map((p) => p.id).join(', ')}): lengüeta perimetral de ${t.tongueThickness.toFixed(1)} × ${t.tongueDepth.toFixed(1)} mm continua en todo el perímetro. Insertarlas en las ranuras ANTES de cerrar el último lado del bastidor superior.`);
   } else if (asm.panels.length) steps.push('Apoyar la tabla, centrar voladizos y fijar desde abajo.');
   const dg = [...new Set(asm.panels.map((p) => p.group).filter(Boolean))];
   if (dg.length) steps.push(`Armar ${dg.length === 1 ? 'el cajón' : `los ${dg.length} cajones`} (ver hoja «Cajones»): caja con cola y tornillos, fondo en la ranura, rieles al cajón y al mueble, y por último el frente regulado desde adentro.`);

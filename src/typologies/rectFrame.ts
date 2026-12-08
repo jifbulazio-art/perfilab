@@ -530,8 +530,9 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
         const strips = [
           { min: [body.min[0], ya - e, zt] as Vec3, size: [body.size[0], ext, t] as Vec3 },
           { min: [body.min[0], yb - g, zt] as Vec3, size: [body.size[0], ext, t] as Vec3 },
-          { min: [xa - e, body.min[1], zt] as Vec3, size: [ext, body.size[1], t] as Vec3 },
-          { min: [xb - g, body.min[1], zt] as Vec3, size: [ext, body.size[1], t] as Vec3 },
+          // las de los costados llegan hasta las esquinas: lengüeta continua en todo el perímetro
+          { min: [xa - e, ya - e, zt] as Vec3, size: [ext, body.size[1] + 2 * ext, t] as Vec3 },
+          { min: [xb - g, ya - e, zt] as Vec3, size: [ext, body.size[1] + 2 * ext, t] as Vec3 },
         ];
         const panel: Panel = {
           id: `T${String(i + 1).padStart(2, '0')}`,

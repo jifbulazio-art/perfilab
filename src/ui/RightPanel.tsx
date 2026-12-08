@@ -1224,7 +1224,7 @@ export default function RightPanel({ model }: { model: Model }) {
               </>
             )}
           </dl>
-          {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>Las esquinas de la lengüeta van recortadas. La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
+          {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>La lengüeta es continua en todo el perímetro (también en las esquinas). La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
           {!panel.normal && !clearPanel(panel) && <GrainControl panel={panel} />}
           {panel.works?.length ? <div className="small" style={{ marginTop: 6 }}><b>Trabajos:</b> {panel.works.join(' · ')}</div> : null}
           {!panel.key.startsWith('tabla-extra-') && !panel.key.startsWith('cajon-') && <div className="small muted" style={{ marginTop: 6 }}>Es la tabla del diseño base. Cualquier perfil que la atraviese la recorta (o la divide en partes). Si preferís armar vos las tablas, apagá "Superficie de apoyo" a la izquierda y usá + Tabla.</div>}

@@ -286,7 +286,7 @@ export interface PanelInset {
   rebateTop: number; // material a rebajar desde la cara superior
   rebateBottom: number; // material a rebajar desde la cara inferior
   cutSize: [number, number]; // medida de corte del tablero (con lengüetas)
-  strips: { min: Vec3; size: Vec3; edge?: EdgeKey }[]; // lengüetas (esquinas recortadas)
+  strips: { min: Vec3; size: Vec3; edge?: EdgeKey }[]; // lengüetas (las de los costados cubren las esquinas)
 }
 
 export type EdgeKey = 'u0' | 'u1' | 'v0' | 'v1';

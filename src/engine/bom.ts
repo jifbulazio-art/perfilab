@@ -220,7 +220,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
       lk.edge.type === 'tapacanto-madera' ? `tapacanto ${lk.edge.species}` : lk.edge.type === 'tapacanto-melamina' ? 'tapacanto melamínico' : 'cantos a la vista',
       lk.coat ? `laca/barniz ${lk.coat}` : null,
     ].filter(Boolean).join(', ').replace(/-negro/g, ' teñido negro');
-    const insetTxt = pn.inset ? `Calado perimetral: lengüeta ${r1(pn.inset.tongueThickness)} × ${r1(pn.inset.tongueDepth)} mm (rebaje ${r1(pn.inset.rebateTop)} arriba / ${r1(pn.inset.rebateBottom)} abajo), esquinas de la lengüeta recortadas.` : '';
+    const insetTxt = pn.inset ? `Calado perimetral: lengüeta ${r1(pn.inset.tongueThickness)} × ${r1(pn.inset.tongueDepth)} mm (rebaje ${r1(pn.inset.rebateTop)} arriba / ${r1(pn.inset.rebateBottom)} abajo), continua en todo el perímetro.` : '';
     lines.push({
       ref: pn.id,
       itemId: pn.materialId,

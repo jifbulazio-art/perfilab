@@ -35,7 +35,7 @@ export function glassSupports(info: GlassInfo, panels: Panel[], members: Member[
     const serie = cat.profiles.find((p) => p.id === members[0]?.profileId)?.series ?? '40';
     const item = serie === '20' ? 'burlete-ranura-6' : 'burlete-ranura-8';
     hardware.push({ itemId: item, qty: Math.round(meters * 100) / 100, jointId: null, reason: 'Burlete del vidrio calado (perímetro de las ranuras)' });
-    notes.push('Vidrio calado: colocar el burlete en la ranura y el vidrio ANTES de cerrar el último lado del bastidor. Esquinas del vidrio recortadas (no se rebaja).');
+    notes.push('Vidrio calado: colocar el burlete en la ranura y el vidrio ANTES de cerrar el último lado del bastidor. El vidrio entra entero en la ranura (no se rebaja).');
     return pads;
   }
   const zFrame = top.min[2] - info.gap;
