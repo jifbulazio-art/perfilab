@@ -262,7 +262,7 @@ function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip,
     <group name={pn.id} onPointerMove={onMove} onPointerOut={onOut}>
       <Board normal={pn.normal} grain={pn.grain} notches={pn.notches} outline={pn.outline} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
       {pn.inset?.strips.map((st, i) => (
-        <Board key={i} normal={pn.normal} grain={pn.grain} min={st.min} size={st.size} look={{ ...pn.look, edge: { type: 'visible', species: pn.look.coreSpecies, color: pn.look.coreColor } }} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
+        <Board key={i} normal={pn.normal} grain={pn.grain} min={st.min} size={st.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
       ))}
     </group>
   );
@@ -659,6 +659,29 @@ export default function Viewer({ model }: { model: Model }) {
     if (!ab) return { error: 'de ese lado no hay perfiles que formen un vano' };
     return { a: key, thickness: boardT, overhang: 0, mount: 'calada', bounds: ab.bounds, hint: ab.hint };
   };
+  /** Tabla apoyada sobre otra tabla: sobre su cara de arriba o sobre una de sus lengüetas (galce). */
+  const restDef = (pn: Panel, hit: Vec3): Omit<ExtraPanel, 'id'> => {
+    const r5 = (v: number) => Math.round(v / 5) * 5;
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    const top = pn.min[2] + pn.size[2];
+    const base = pn.key.split('~')[0];
+    const st = (pn.inset?.strips ?? []).find((x) => Math.abs(x.min[2] + x.size[2] - hit[2]) < 0.8 && hit[0] > x.min[0] - 0.5 && hit[0] < x.min[0] + x.size[0] + 0.5 && hit[1] > x.min[1] - 0.5 && hit[1] < x.min[1] + x.size[1] + 0.5);
+    if (st && Math.abs(top - hit[2]) > 0.8) {
+      // lengüeta: la tabla nueva arranca en el canto de la tabla y sale 100 mm, a lo largo de toda la lengüeta
+      const e = st.size[0] < st.size[1] ? 0 : 1;
+      const a = 1 - e;
+      const out = st.min[e] + st.size[e] / 2 < pn.min[e] + pn.size[e] / 2 ? -1 : 1;
+      const c = out < 0 ? pn.min[e] : pn.min[e] + pn.size[e];
+      const r: [number, number] = out < 0 ? [c - 100, c] : [c, c + 100];
+      const al: [number, number] = [st.min[a], st.min[a] + st.size[a]];
+      const rect = (x: [number, number], y: [number, number]): [number, number][] => [[r1(x[0]), r1(y[0])], [r1(x[1]), r1(y[0])], [r1(x[1]), r1(y[1])], [r1(x[0]), r1(y[1])]];
+      const edge = st.edge ?? (e === 0 ? (out < 0 ? 'u0' : 'u1') : out < 0 ? 'v0' : 'v1');
+      const T = Math.max(3, Math.round((top - (st.min[2] + st.size[2])) * 2) / 2);
+      return { a: '', thickness: T, overhang: 0, mount: 'apoyada', outline: e === 0 ? rect(r, al) : rect(al, r), z: st.min[2] + st.size[2], restOn: { panel: base, edge } };
+    }
+    const x0 = r5(hit[0] - 150), y0 = r5(hit[1] - 50);
+    return { a: '', thickness: boardT, overhang: 0, mount: 'apoyada', outline: [[x0, y0], [x0 + 300, y0], [x0 + 300, y0 + 100], [x0, y0 + 100]], z: top, restOn: { panel: base } };
+  };
   const pickPanel = useMemo(() => {
     if (!tpick || !tpick.keys.length) return null;
     return previewPanel({ a: tpick.keys[0], thickness: boardT, overhang: 0, mount: tpick.mount, bounds: tpick.keys, hint: tpick.hint });
@@ -785,6 +808,7 @@ export default function Viewer({ model }: { model: Model }) {
       }
       if (!tcand) return setAddHint('Clic en la cara de arriba de un perfil → tabla apoyada en ese vano; en una cara lateral → calada en las ranuras (puede quedar un lado abierto). Shift+clic: elegir vos los perfiles límite y Enter.');
       if ('error' in tcand) return setAddHint(`No se puede: ${tcand.error}.`);
+      if (tcand.def.restOn) return setAddHint(`Tabla apoyada sobre ${model.assembly.panels.find((p) => p.key.split('~')[0] === tcand.def.restOn!.panel)?.id ?? 'la tabla'}${tcand.def.restOn.edge ? ' (sobre su lengüeta: espesor para quedar al ras)' : ''}, ${Math.round(tcand.panel.size[0])} × ${Math.round(tcand.panel.size[1])} × ${tcand.def.thickness} mm · clic para agregar · después la estirás con las manijas`);
       return setAddHint(`Nueva tabla ${tcand.def.mount} de ${Math.round(tcand.panel.size[0])} × ${Math.round(tcand.panel.size[1])} mm · clic para agregar · Shift+clic: elegir los perfiles límite`);
     }
     if (tool === 'cajon') {
@@ -931,6 +955,15 @@ export default function Viewer({ model }: { model: Model }) {
     if (tool === 'cajon' && flags.explode === 0) {
       e.stopPropagation();
       return setDcand(drawerAt(e));
+    }
+    if (tool === 'tabla' && tablaMode === 'auto' && !tpick && flags.explode === 0 && e.face && !pn.normal) {
+      // cara de arriba de una tabla o de su lengüeta: tabla nueva apoyada encima (el resto sigue al perfil de atrás)
+      const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
+      if (nW.y < 0.9) return;
+      e.stopPropagation();
+      const def = restDef(pn, [e.point.x, -e.point.z, e.point.y]);
+      const p = previewPanel(def);
+      return setTcand('error' in p ? { error: p.error, fromKey: pn.key } : { def, panel: p, fromKey: pn.key });
     }
     if (tool !== 'agregar' || flags.explode > 0 || !e.face) return;
     e.stopPropagation();
@@ -1249,6 +1282,15 @@ export default function Viewer({ model }: { model: Model }) {
                 clip={clipPlanes}
                 selected={(selection?.kind === 'panel' && (selection.key === pn.key || (selection.key.startsWith('cajon-') && pn.key.startsWith(selection.key.split('-').slice(0, 2).join('-') + '-')))) || multiSel.includes(pn.key)}
                 onSelect={(e) => {
+                  // herramienta Tabla: clic en la cara de arriba de una tabla o lengüeta → tabla apoyada encima
+                  if (tool === 'tabla' && tcand && !('error' in tcand) && tcand.fromKey === pn.key && tcand.def.restOn) {
+                    e.stopPropagation();
+                    if (!clickAllowed()) return;
+                    const id = addPanel(tcand.def);
+                    setTcand(null);
+                    select({ kind: 'panel', key: `tabla-extra-${id}` });
+                    return;
+                  }
                   // herramienta Tabla / Medir: el clic sigue hasta el perfil que está detrás de la tabla
                   if (tool === 'tabla' || tool === 'medir') return;
                   e.stopPropagation();
@@ -1268,7 +1310,7 @@ export default function Viewer({ model }: { model: Model }) {
                   select({ kind: 'panel', key: pn.key });
                 }}
                 onMove={onPanelMove(pn)}
-                onOut={() => tool === 'agregar' && setCand((c) => (c && c.fromKey === pn.key ? null : c))}
+                onOut={() => (tool === 'agregar' ? setCand((c) => (c && c.fromKey === pn.key ? null : c)) : tool === 'tabla' && setTcand((c) => (c && c.fromKey === pn.key ? null : c)))}
               />
               </group>
             ))}

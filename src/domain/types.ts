@@ -636,6 +636,8 @@ export interface ExtraPanel {
    */
   insetAlign?: 'ras' | 'centrada' | 'libre';
   insetDrop?: number;
+  /** apoyada sobre otra tabla (su cara de arriba o la de una de sus lengüetas): sigue su altura */
+  restOn?: { panel: string; edge?: EdgeKey };
 }
 
 export interface ExtraGlassSupport {

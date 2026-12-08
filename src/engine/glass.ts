@@ -113,7 +113,7 @@ export function glassSupports(info: GlassInfo, panels: Panel[], members: Member[
 export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Member[], screws: Screw[], cat: Catalog, hardware: HardwareUse[], notes: string[], start = 0): GlassPad[] {
   const pads: GlassPad[] = [];
   for (const d of defs) {
-    if (d.mount === 'calada') continue;
+    if (d.mount === 'calada' || d.restOn) continue;
     const pns = panels.filter((p) => p.key.split('~')[0] === `tabla-extra-${d.id}` && !p.inset && !p.normal && (p.look.core === 'vidrio' || p.look.core === 'acrilico'));
     if (!pns.length) continue;
     const kind = d.glass?.support ?? 'adhesivo';

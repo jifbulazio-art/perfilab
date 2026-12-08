@@ -1360,6 +1360,13 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
           <option value="calada">Calada en las ranuras</option>
         </ActSelect>
       </Field>}
+      {def.restOn && (
+        <div className="note" style={{ marginTop: 6 }}>
+          Apoyada sobre {model.assembly.panels.find((p) => p.key.split('~')[0] === def.restOn!.panel)?.id ?? '(tabla eliminada)'}
+          {def.restOn.edge ? ', encima de su lengüeta' : ', encima de su cara de arriba'}: si esa {def.restOn.edge ? 'lengüeta' : 'tabla'} sube o baja, ésta la sigue (sin topes de goma).{' '}
+          <button className="btn sm" onClick={() => useStore.getState().updateExtraPanel(def.id, { restOn: undefined, z: model.assembly.panels.find((p) => p.key === `tabla-extra-${def.id}`)?.min[2] ?? def.z })}>Soltar</button>
+        </div>
+      )}
       {def.outline && isRectOutline(def.outline) && <RectFields def={def} />}
       {def.mount === 'calada' && <InsetHeight def={def} model={model} />}
       {(def.plane || def.mount === 'calada') && <EdgeTongues def={def} model={model} />}
@@ -1690,7 +1697,7 @@ function RectFields({ def }: { def: import('../domain/types').ExtraPanel }) {
       </Field>
       {def.z != null && (
         <Field label="Altura (cara de abajo)">
-          <NumInput value={r1(def.z + lift)} unit="mm" step={5} onChange={(v) => v != null && useStore.getState().updateExtraPanel(def.id, { z: v - lift, a: '', ...(lift ? { glass: def.glass ?? {} } : {}) })} />
+          <NumInput value={r1(def.z + lift)} unit="mm" step={5} onChange={(v) => v != null && useStore.getState().updateExtraPanel(def.id, { z: v - lift, a: '', restOn: undefined, ...(lift ? { glass: def.glass ?? {} } : {}) })} />
         </Field>
       )}
     </>

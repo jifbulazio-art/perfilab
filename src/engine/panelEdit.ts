@@ -69,6 +69,6 @@ export function movePanelPatch(def: ExtraPanel, k: 0 | 1 | 2, d: number, z0: num
     return { plane: { ...P, [w]: [r1(P[w][0] + d), r1(P[w][1] + d)] } };
   }
   // (glass: marca que la altura ya es la del usuario, no la de un proyecto viejo)
-  if (k === 2) return { a: '', z: r1(z0 + d), glass: def.glass ?? {} };
+  if (k === 2) return { a: '', z: r1(z0 + d), glass: def.glass ?? {}, restOn: undefined };
   return { outline: (def.outline ?? []).map((q) => (k === 0 ? [r1(q[0] + d), q[1]] : [q[0], r1(q[1] + d)]) as [number, number]) };
 }

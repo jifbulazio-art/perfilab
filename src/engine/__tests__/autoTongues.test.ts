@@ -77,3 +77,25 @@ it('calada: al ras / centrada / libre mueven la tabla, la lengüeta queda en la 
   p.extraPanels = [{ ...d, id: 'x', thickness: 18, insetAlign: 'ras' }];
   expect(buildModel(p, cat).warnings.some((w) => w.code === 'calado-espesor-insuficiente')).toBe(true);
 });
+
+it('galce en borde libre (12 mm abajo) + vidrio de 6 apoyado encima: al ras, y sigue la altura del galce', () => {
+  const p = base();
+  const d = betweenPanelDef('larguero-inf-F', 'larguero-inf-T', 'calada', 1, 18, raw(p) as never, cat) as ExtraPanel;
+  const P = d.plane!;
+  const plane = { ...P, u: [P.u[0], 600] as [number, number], edges: { u1: { on: true } } };
+  p.extraPanels = [
+    { ...d, id: 'x', plane },
+    { id: 'v', a: '', thickness: 6, overhang: 0, mount: 'apoyada', materialId: 'vidrio-templado', outline: [[600, 100], [700, 100], [700, 500], [600, 500]], z: 0, restOn: { panel: 'tabla-extra-x', edge: 'u1' } },
+  ];
+  const m = buildModel(p, cat).assembly.panels;
+  const w = m.find((x) => x.key === 'tabla-extra-x')!;
+  const g = w.inset!.strips.find((s) => s.edge === 'u1')!;
+  expect(g.size[2]).toBeCloseTo(12);
+  expect(g.min[2]).toBeCloseTo(w.min[2]);
+  const v = m.find((x) => x.key === 'tabla-extra-v')!;
+  expect(v.min[2] + v.size[2]).toBeCloseTo(w.min[2] + w.size[2]);
+  // galce 2 mm más bajo → el vidrio baja 2 mm
+  p.extraPanels[0] = { ...d, id: 'x', plane: { ...plane, edges: { u1: { on: true, t: 10 } } } };
+  const v2 = buildModel(p, cat).assembly.panels.find((x) => x.key === 'tabla-extra-v')!;
+  expect(v2.min[2]).toBeCloseTo(v.min[2] - 2);
+});

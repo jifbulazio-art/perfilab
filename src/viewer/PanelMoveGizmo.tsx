@@ -45,7 +45,7 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
     if (!d0.plane && !(d0.outline && d0.outline.length >= 3)) return;
     cadBlock.active = true;
     const glass = parts[0].look.core === 'vidrio' || parts[0].look.core === 'acrilico';
-    const z0 = d0.z ?? lo[2] - (glass ? extraGlassGap(d0) : 0);
+    const z0 = d0.restOn ? lo[2] - (glass ? extraGlassGap(d0) : 0) : d0.z ?? lo[2] - (glass ? extraGlassGap(d0) : 0);
     // imán: bordes de la tabla contra / a ras de las caras de los perfiles cercanos
     const snaps: { d: number; label: string }[] = [];
     for (const m of model.assembly.members) {

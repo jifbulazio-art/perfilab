@@ -683,6 +683,14 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const pts = d.outline!;
     const A = members.find((m) => m.key === d.a);
     let zTop = A ? rangeOn(A, cat.profiles.find((p) => p.id === A.profileId)!, 'z')[1] : d.z;
+    // apoyada sobre otra tabla: la altura sale de esa tabla (o de su lengüeta), sin topes de goma
+    const base = d.restOn ? [...existing, ...out].find((p) => p.key.split('~')[0] === d.restOn!.panel) : undefined;
+    let onPanel = false;
+    if (base) {
+      const st = d.restOn!.edge ? base.inset?.strips.find((x) => x.edge === d.restOn!.edge) : undefined;
+      zTop = st ? st.min[2] + st.size[2] : base.min[2] + base.size[2];
+      onPanel = true;
+    }
     if (zTop === undefined) {
       warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: no se sabe a qué altura va. No se incluye.`, refs: [] });
       return;
@@ -690,7 +698,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const { materialId, mat, lk } = lookFor(d);
     const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
     const T = Math.max(3, d.thickness);
-    if (isGlass && !A && !d.glass) {
+    if (isGlass && !A && !d.glass && !onPanel) {
       // proyectos viejos: la altura guardada ya incluía la separación del vidrio → bajar a la cara del perfil
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
@@ -707,7 +715,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
         .filter((t) => t < zTop! - 0.01 && t >= zTop! - 12);
       if (tops.length) zTop = Math.max(...tops);
     }
-    const z0 = zTop + (isGlass ? extraGlassGap(d) : 0);
+    const z0 = zTop + (isGlass && !onPanel ? extraGlassGap(d) : 0);
     const bx: Rng = [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];
     const by: Rng = [Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1]))];
     const notches = verticalNotches(members, cat, bx, by, z0, T).filter((n) => rectTouchesPolygon(n, pts));
@@ -787,10 +795,13 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       const ov = P.edges?.[k];
       if (ov?.on === false) continue;
       // automático: sólo si toca un perfil (con la medida a mano, si la hay); 'on': siempre
-      const dk = ov?.on ? (ov.depth ?? tg[k] ?? 8.5) : tg[k] ? (ov?.depth ?? tg[k]!) : 0;
+      // borde libre (sin perfil) con calado prendido a mano: es un apoyo (galce), con medidas propias:
+      // abajo de todo, dejando 6 mm arriba (un vidrio de 6 queda al ras) y 15 mm de saliente
+      const free = !!ov?.on && !tg[k];
+      const dk = ov?.on ? (ov.depth ?? tg[k] ?? 15) : tg[k] ? (ov?.depth ?? tg[k]!) : 0;
       if (!(dk > 0)) continue;
-      const tk = Math.max(0.5, Math.min(T, ov?.t ?? t));
-      const ak = ov?.at != null ? P.n0 + Math.max(0, Math.min(T - tk, ov.at)) : Math.max(P.n0, Math.min(P.n0 + T - tk, ta + (t - tk) / 2));
+      const tk = Math.max(0.5, Math.min(T, ov?.t ?? (free ? Math.max(3, T - 6) : t)));
+      const ak = free && ov?.at == null ? P.n0 : ov?.at != null ? P.n0 + Math.max(0, Math.min(T - tk, ov.at)) : Math.max(P.n0, Math.min(P.n0 + T - tk, ta + (t - tk) / 2));
       const nk: Rng = [ak, ak + tk];
       dep[k] = dk;
       const b = k === 'u0' ? box([P.u[0] - dk, P.u[0]], P.v, nk) : k === 'u1' ? box([P.u[1], P.u[1] + dk], P.v, nk) : k === 'v0' ? box(P.u, [P.v[0] - dk, P.v[0]], nk) : box(P.u, [P.v[1], P.v[1] + dk], nk);
