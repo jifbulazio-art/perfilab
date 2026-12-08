@@ -74,7 +74,7 @@ Todavía no están modelados: el usuario los va a diseñar más adelante. No hay
 
 ## Estado actual
 
-- `precios.csv`: 52 filas de CNC Shop (39 que ya tenía la app + 2 uniones triples externas + 6 ejes lineales + 5 soportes SK). Son las mismas que ya tiene la app
-  (`src/catalog/cncshop.ts`); precios verificados de nuevo el 2026-12-08 (sin cambios
-  respecto del 2026-12-02), con nombre, imagen y stock de la web.
+- `precios.csv`: 52 filas de CNC Shop (39 que ya tenía la app + 2 uniones triples externas + 6 ejes lineales + 5 soportes SK).
+  Los 39 de la app (`src/catalog/cncshop.ts`) se verificaron de nuevo el 2026-12-08 (sin cambios
+  respecto del 2026-12-02). Todas las filas tienen nombre, imagen y stock de la web.
 - `sin_precio.md`: componentes que la app usa y todavía no tienen precio.
