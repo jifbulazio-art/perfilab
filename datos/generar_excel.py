@@ -14,7 +14,8 @@ cols = [  # (columna csv, título, ancho, formato)
     ('en_uso', 'En uso', 8, None),
     ('proveedor', 'Proveedor', 11, None),
     ('item_id', 'Código app', 24, None),
-    ('descripcion', 'Descripción', 44, None),
+    ('descripcion', 'Descripción (app)', 40, None),
+    ('nombre_proveedor', 'Nombre en la web del proveedor', 50, None),
     ('acabado', 'Acabado', 15, None),
     ('se_vende_por', 'Se vende por', 12, None),
     ('unidades_por_pack', 'Unid./pack', 10, '0'),
@@ -24,13 +25,14 @@ cols = [  # (columna csv, título, ancho, formato)
     ('moneda', 'Moneda', 8, None),
     ('fecha', 'Fecha', 11, None),
     ('estado', 'Estado', 11, None),
-    ('stock', 'Stock', 9, None),
+    ('stock', 'Stock (web)', 10, '0'),
     ('url', 'Link', 50, None),
+    ('imagen_url', 'Imagen', 30, None),
     ('notas', 'Notas', 60, None),
     ('ref_precio_lista', 'Ref. precio lista', 15, '"$" #,##0.00'),
     ('ref_precio_transferencia', 'Ref. precio transf.', 15, '"$" #,##0.00'),
 ]
-num = {'unidades_por_pack', 'precio', 'precio_unitario', 'ref_precio_lista', 'ref_precio_transferencia'}
+num = {'stock', 'unidades_por_pack', 'precio', 'precio_unitario', 'ref_precio_lista', 'ref_precio_transferencia'}
 
 wb = Workbook()
 ws = wb.active
@@ -46,10 +48,13 @@ for r in rows:
         v = r.get(key, '')
         vals.append(float(v) if key in num and v != '' else v)
     ws.append(vals)
-    link = ws.cell(row=ws.max_row, column=[c[0] for c in cols].index('url') + 1)
-    if link.value:
-        link.hyperlink = link.value
-        link.style = 'Hyperlink'
+    for key in ('url', 'imagen_url'):
+        link = ws.cell(row=ws.max_row, column=[c[0] for c in cols].index(key) + 1)
+        if link.value:
+            link.hyperlink = link.value
+            link.style = 'Hyperlink'
+            if key == 'imagen_url':
+                link.value = 'ver imagen'
 for i, (_, _, width, fmt) in enumerate(cols, start=1):
     ws.column_dimensions[get_column_letter(i)].width = width
     if fmt:

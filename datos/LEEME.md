@@ -14,6 +14,7 @@ varias filas: suelto y pack, distintos acabados o distintos proveedores).
 | proveedor | id del proveedor como en la app (`cncshop`, …) |
 | item_id | id del componente/perfil en la app (`src/catalog/defaults.ts`). Si es nuevo, se propone uno. |
 | descripcion | nombre del componente en la app |
+| nombre_proveedor | nombre exacto del producto en la web del proveedor |
 | acabado | sólo perfiles: natural / anodizado / anodizado-negro |
 | se_vende_por | unidad / pack / metro |
 | unidades_por_pack | 1 si se vende suelto |
@@ -24,8 +25,9 @@ varias filas: suelto y pack, distintos acabados o distintos proveedores).
 | fecha | fecha de relevamiento (AAAA-MM-DD) |
 | estado | publicado (web) / cotizado (presupuesto del proveedor) / confirmado (compra real) |
 | en_uso | `sí` = el usuario lo usa o lo tiene reservado para usar; vacío = relevado pero no elegido |
-| stock | lo que informa el proveedor; vacío = sin dato |
+| stock | stock que muestra la web, en unidades de venta (packs si se vende en pack), a la `fecha`; vacío = sin dato |
 | url | página del producto |
+| imagen_url | imagen principal del producto en la web del proveedor (640 px de ancho, webp liviano) |
 | notas | aclaraciones (qué incluye, mínimos, etc.) |
 | ref_precio_lista / ref_precio_transferencia | los dos precios publicados, sólo como referencia para ver cambios |
 
@@ -46,9 +48,14 @@ Se regenera con `python3 datos/generar_excel.py`.
    columnas que `precios.xlsx` (proveedor, código, descripción, pack, precio, precio unitario,
    fecha, stock, link, notas).
 3. Marcar o filtrar los componentes `en_uso`.
+4. Mostrar cada producto con su ficha: nombre en la web del proveedor (`nombre_proveedor`), link
+   (`url`) e imagen (`imagen_url`). La imagen como vista previa al pasar el mouse por el nombre
+   (o una miniatura chica fija). Se carga directo desde el link de la imagen, no hace falta
+   guardarla en el repo.
 
 ## Estado actual
 
-- `precios.csv`: 39 filas de CNC Shop, relevadas el 2026-12-02. Son las mismas que
-  ya tiene la app (`src/catalog/cncshop.ts`), pasadas a esta carpeta como base.
+- `precios.csv`: 39 filas de CNC Shop. Son las mismas que ya tiene la app
+  (`src/catalog/cncshop.ts`); precios verificados de nuevo el 2026-12-08 (sin cambios
+  respecto del 2026-12-02), con nombre, imagen y stock de la web.
 - `sin_precio.md`: componentes que la app usa y todavía no tienen precio.
