@@ -8,6 +8,7 @@ import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { cadBlock, dragGuard } from './CadControls';
 import { groupOthers, movePatches } from './group';
+import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 
 // ============================================================================
 // Mover un perfil agregado (tecla M): flechas sobre los dos ejes en los que se
@@ -154,7 +155,7 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     const group = field === 'abs' ? groupOthers(project, model, m.key) : [];
     // tolerancia del imán: ~5 px en pantalla, expresada en mm (antes era grande y "pegaba" de a 40 mm)
     const dist = camera.position.distanceTo(toW(c));
-    const tol = Math.max(2, Math.min(12, dist * 0.005));
+    const tol = snapTol(camera, dist);
     let t0: number | null = null;
     let raf = 0;
     let pending: number | null = null;
@@ -175,8 +176,9 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
       const t = param(ev);
       if (t === null || t0 === null) return;
       const want = w0 + (t - t0);
-      // Alt: sin imán (cada 5 mm)
-      const near = ev.altKey ? undefined : tg.filter((x) => Math.abs(x.v - want) < tol).sort((a, b) => Math.abs(a.v - want) - Math.abs(b.v - want))[0];
+      // Shift: sin imán, de a 1 mm · Alt: sin imán, de a 5 mm
+      const free = freeDrag(ev);
+      const near = ev.altKey || free ? undefined : tg.filter((x) => Math.abs(x.v - want) < tol).sort((a, b) => Math.abs(a.v - want) - Math.abs(b.v - want))[0];
       if (near) {
         pending = start + (near.v - w0);
         label = near.label;
@@ -184,7 +186,7 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
         sp[kk] = near.v;
         snapPt = sp;
       } else {
-        pending = start + Math.round((want - w0) / 5) * 5;
+        pending = start + stepRound(want - w0, free);
         label = '';
         snapPt = null;
       }
@@ -198,7 +200,7 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
             useStore.getState().updateExtraMembers({ ...movePatches(group, kk, pending - start), [def.id]: { start: st, length: m.length } });
           } else useStore.getState().updateExtraMember(def.id, { [field]: pending });
           setSnapAt(snapPt);
-          useStore.getState().setAddHint(`Moviendo ${group.length ? `${group.length + 1} piezas` : m.id} en ${axis.toUpperCase()} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label} (Alt: sin imán)` : ''}`);
+          useStore.getState().setAddHint(`Moviendo ${group.length ? `${group.length + 1} piezas` : m.id} en ${axis.toUpperCase()} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
         });
     };
     const up = () => {

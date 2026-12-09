@@ -8,6 +8,7 @@ import type { Model } from '../engine/model';
 import { movePanelPatch, ownGeometryPatch } from '../engine/panelEdit';
 import { extraGlassGap } from '../engine/extraMembers';
 import { cadBlock, dragGuard } from './CadControls';
+import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 
 // ============================================================================
 // Mover una tabla agregada (tecla M): flechas en X, Y y Z. De a 5 mm, con imán
@@ -64,7 +65,7 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
     u[k] = 1;
     const P0 = toW(c);
     const U = toW(u).normalize();
-    const tol = Math.max(4, Math.min(40, camera.position.distanceTo(P0) * 0.012));
+    const tol = snapTol(camera, camera.position.distanceTo(P0));
     const param = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
@@ -82,14 +83,15 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
       const t = param(ev);
       if (t === null || t0 === null) return;
       const want = t - t0;
-      const near = snaps.filter((s) => Math.abs(s.d - want) < tol).sort((a, b) => Math.abs(a.d - want) - Math.abs(b.d - want))[0];
-      pending = near ? { d: near.d, label: near.label } : { d: Math.round(want / 5) * 5 };
+      const free = freeDrag(ev);
+      const near = free ? undefined : snaps.filter((s) => Math.abs(s.d - want) < tol).sort((a, b) => Math.abs(a.d - want) - Math.abs(b.d - want))[0];
+      pending = near ? { d: near.d, label: near.label } : { d: stepRound(want, free) };
       if (!raf)
         raf = requestAnimationFrame(() => {
           raf = 0;
           if (!pending) return;
           useStore.getState().updateExtraPanel(def.id, movePanelPatch(d0, k, pending.d, z0));
-          useStore.getState().setAddHint(`Moviendo la tabla (${NAMES[k]}): ${Math.round(pending.d * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''}`);
+          useStore.getState().setAddHint(`Moviendo la tabla (${NAMES[k]}): ${Math.round(pending.d * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
         });
     };
     const up = () => {

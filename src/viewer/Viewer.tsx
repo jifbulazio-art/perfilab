@@ -34,6 +34,7 @@ import BoxSelect from './BoxSelect';
 import { toast } from '../ui/widgets';
 import PanelMoveGizmo from './PanelMoveGizmo';
 import { groupOthers, stretchPatches } from './group';
+import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
   natural: { color: '#c9cdd2', metalness: 0.82, roughness: 0.38, brushed: 1 },
@@ -404,25 +405,31 @@ function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; m
     }
     let raf = 0;
     let pending: { length: number; to?: string; label?: string; guide?: Vec3 } | null = null;
-    const move = (ev: PointerEvent) => {
+    // punto del eje más cercano al rayo del mouse (medido desde donde se agarró la bolita: sin salto inicial)
+    const param = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1), camera);
-      // punto del eje más cercano al rayo del mouse
       const w0 = P0.clone().sub(ray.ray.origin);
       const b = U.dot(ray.ray.direction);
       const d = U.dot(w0);
       const e2 = ray.ray.direction.dot(w0);
       const den = 1 - b * b;
-      if (den < 1e-6) return;
-      const t = (b * e2 - d) / den;
+      return den < 1e-6 ? null : (b * e2 - d) / den;
+    };
+    const tGrab = param(e.nativeEvent) ?? 0;
+    const move = (ev: PointerEvent) => {
+      const t1 = param(ev);
+      if (t1 === null) return;
+      const t = t1 - tGrab;
       const L = Math.max(10, m.length + t);
-      const tol = Math.max(6, Math.min(30, camera.position.distanceTo(P0) * 0.01));
+      const tol = snapTol(camera, camera.position.distanceTo(P0));
+      const free = freeDrag(ev);
       // entre imanes a la misma distancia, primero los que dejan el perfil unido ("hasta") y el mismo largo
       const rank = (f: (typeof faces)[number]) => Math.abs(f.at - L) + (f.key ? -0.01 : 0) + (f.guide ? 0.005 : 0);
-      const near = faces.filter((f) => Math.abs(f.at - L) < tol).sort((a, c) => rank(a) - rank(c))[0];
+      const near = free ? undefined : faces.filter((f) => Math.abs(f.at - L) < tol).sort((a, c) => rank(a) - rank(c))[0];
       // varios imanes en el mismo punto: se nombran todos
       const same = near ? [...new Set(faces.filter((f) => Math.abs(f.at - near.at) < 0.05).map((f) => f.label))] : [];
-      pending = near ? { length: near.at, to: faces.find((f) => Math.abs(f.at - near.at) < 0.05 && f.key)?.key, label: same.slice(0, 3).join(' · '), guide: faces.find((f) => Math.abs(f.at - near.at) < 0.05 && f.guide)?.guide } : { length: Math.round(L / 5) * 5 };
+      pending = near ? { length: near.at, to: faces.find((f) => Math.abs(f.at - near.at) < 0.05 && f.key)?.key, label: same.slice(0, 3).join(' · '), guide: faces.find((f) => Math.abs(f.at - near.at) < 0.05 && f.guide)?.guide } : { length: stepRound(L, free) };
       if (!raf)
         raf = requestAnimationFrame(() => {
           raf = 0;
@@ -433,7 +440,7 @@ function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; m
           if (sign > 0) tipNow[i] = m.start[i] + pending.length;
           else tipNow[i] = m.start[i] + m.length - pending.length;
           useStore.getState().setSnapGuide(pending.guide ? [tipNow, pending.guide] : null);
-          useStore.getState().setAddHint(`Largo ${Math.round(pending.length * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''}${original ? ` · original ${Math.round(original)} mm` : ''}${detaches ? ' · el perfil se suelta y queda como pieza independiente' : ''}`);
+          useStore.getState().setAddHint(`Largo ${Math.round(pending.length * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}${original ? ` · original ${Math.round(original)} mm` : ''}${detaches ? ' · el perfil se suelta y queda como pieza independiente' : ''}`);
         });
     };
     const up = () => {

@@ -8,6 +8,7 @@ import { axisIndex, planeAxes, sectionExtents } from '../domain/geometry';
 import { cadBlock, dragGuard } from './CadControls';
 import { ownGeometryPatch } from '../engine/panelEdit';
 import type { Panel } from '../domain/types';
+import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 
 type Rng = [number, number];
 type Box = [Rng, Rng, Rng];
@@ -122,7 +123,7 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model }: { axis: 0
     let raf = 0;
     let pending: { at: number; label?: string } | null = null;
     const ok = (v: number) => (side ? v >= fixed + minSize - 0.01 : v <= fixed - minSize + 0.01);
-    const move = (pe: PointerEvent) => {
+    const param = (pe: PointerEvent) => {
       const rc = el.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((pe.clientX - rc.left) / rc.width) * 2 - 1, -((pe.clientY - rc.top) / rc.height) * 2 + 1), camera);
       const w0 = P0w.clone().sub(ray.ray.origin);
@@ -130,19 +131,26 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model }: { axis: 0
       const d = U.dot(w0);
       const e2 = ray.ray.direction.dot(w0);
       const den = 1 - b * b;
-      if (den < 1e-6) return;
-      const t = (b * e2 - d) / den;
+      return den < 1e-6 ? null : (b * e2 - d) / den;
+    };
+    // se mide desde donde se agarró la bolita (sin salto inicial)
+    const tGrab = param(ev.nativeEvent) ?? 0;
+    const move = (pe: PointerEvent) => {
+      const t1 = param(pe);
+      if (t1 === null) return;
+      const t = t1 - tGrab;
       let at = base + t - (side ? 1 : -1) * (r + 3);
       at = side ? Math.max(fixed + minSize, at) : Math.min(fixed - minSize, at);
-      const tol = Math.max(6, Math.min(30, camera.position.distanceTo(P0w) * 0.01));
-      const near = snaps.filter((s) => Math.abs(s.at - at) < tol && ok(s.at)).sort((a, c) => Math.abs(a.at - at) - Math.abs(c.at - at))[0];
-      pending = near ? { at: near.at, label: near.label } : { at: Math.round(at / 5) * 5 };
+      const tol = snapTol(camera, camera.position.distanceTo(P0w));
+      const free = freeDrag(pe);
+      const near = free ? undefined : snaps.filter((s) => Math.abs(s.at - at) < tol && ok(s.at)).sort((a, c) => Math.abs(a.at - at) - Math.abs(c.at - at))[0];
+      pending = near ? { at: near.at, label: near.label } : { at: stepRound(at, free) };
       if (!raf)
         raf = requestAnimationFrame(() => {
           raf = 0;
           if (!pending) return;
           apply(pending.at);
-          useStore.getState().setAddHint(`${SIZE_NAME[axis]} ${Math.round(Math.abs(pending.at - fixed) * 10) / 10} mm · borde ${EDGE_NAME[axis][side]}${pending.label ? ` · imán: ${pending.label}` : ''}`);
+          useStore.getState().setAddHint(`${SIZE_NAME[axis]} ${Math.round(Math.abs(pending.at - fixed) * 10) / 10} mm · borde ${EDGE_NAME[axis][side]}${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
         });
     };
     const up = () => {
