@@ -655,6 +655,34 @@ function edgeTouches(k: 'u0' | 'u1' | 'v0' | 'v1', P: PanelPlane, iu: number, iv
   });
 }
 
+/** Tramo del borde que tocan los perfiles (a lo largo del borde): la lengüeta sólo va ahí. null = ninguno. */
+function edgeCover(k: 'u0' | 'u1' | 'v0' | 'v1', P: PanelPlane, iu: number, iv: number, members: RawMember[], cat: Catalog, tn?: Rng, ni?: number): Rng | null {
+  const e = k[0] === 'u' ? iu : iv;
+  const a = k[0] === 'u' ? iv : iu;
+  const c = k[0] === 'u' ? P.u[+k[1]] : P.v[+k[1]];
+  const sgn = k[1] === '0' ? -1 : 1;
+  const along = k[0] === 'u' ? P.v : P.u;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const m of members) {
+    if (axisIndex(m.axis) !== a) continue;
+    const pr = cat.profiles.find((q) => q.id === m.profileId);
+    if (!pr) continue;
+    const re = rangeOn(m, pr, AXES[e]);
+    const gap = sgn < 0 ? c - re[1] : re[0] - c;
+    if (gap < -0.6 || gap > 1.5) continue;
+    if (tn && ni != null) {
+      const rn = rangeOn(m, pr, AXES[ni]);
+      if (rn[0] > tn[1] - 0.1 || rn[1] < tn[0] + 0.1) continue;
+    }
+    const ra = rangeOn(m, pr, AXES[a]);
+    if (!(ra[0] < along[1] - 1 && ra[1] > along[0] + 1)) continue;
+    lo = Math.min(lo, ra[0]);
+    hi = Math.max(hi, ra[1]);
+  }
+  return lo < hi ? [Math.max(along[0], lo), Math.min(along[1], hi)] : null;
+}
+
 /** Tablas agregadas (estantes, bases): apoyadas sobre los perfiles límite o caladas en sus ranuras. */
 /** separación vidrio–perfil según el apoyo elegido para la tabla */
 export function extraGlassGap(d: Pick<ExtraPanel, 'glass'>): number {
@@ -797,6 +825,15 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       return ov?.on ? (ov.depth ?? tg[k] ?? 15) : tg[k] ? (ov?.depth ?? tg[k]!) : 0;
     };
     const vDep: Partial<Record<EdgeKey, number>> = { v0: depthOf('v0'), v1: depthOf('v1') };
+    // tramo de cada borde con lengüeta: donde lo toca el perfil (si la tabla se estira más allá del
+    // final del perfil, ahí no hay ranura → sin lengüeta). Borde libre con calado a mano: todo el borde.
+    const span = (k: EdgeKey): Rng => {
+      const full: Rng = k[0] === 'u' ? P.v : P.u;
+      if (d.mount !== 'calada' || (P.edges?.[k]?.on && !tg[k])) return full;
+      return edgeCover(k, P, iu, iv, members, cat, tn, ni) ?? full;
+    };
+    const near = (x: number, y: number) => Math.abs(x - y) < 0.6;
+    const vSpan = { v0: span('v0'), v1: span('v1') };
     for (const k of ['u0', 'u1', 'v0', 'v1'] as const) {
       const ov = P.edges?.[k];
       if (ov?.on === false) continue;
@@ -811,8 +848,12 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       const nk: Rng = [ak, ak + tk];
       dep[k] = dk;
       // las de u llegan hasta las esquinas (por encima de las de v): lengüeta continua en todo el perímetro
-      const vFull: Rng = [P.v[0] - (vDep.v0 ?? 0), P.v[1] + (vDep.v1 ?? 0)];
-      const b = k === 'u0' ? box([P.u[0] - dk, P.u[0]], vFull, nk) : k === 'u1' ? box([P.u[1], P.u[1] + dk], vFull, nk) : k === 'v0' ? box(P.u, [P.v[0] - dk, P.v[0]], nk) : box(P.u, [P.v[1], P.v[1] + dk], nk);
+      // (sólo en la esquina donde la lengüeta del otro borde también llega)
+      const sp = span(k);
+      const uEdge = k === 'u0' ? P.u[0] : P.u[1];
+      const reach = (vk: 'v0' | 'v1') => near(vSpan[vk][k === 'u0' ? 0 : 1], uEdge);
+      const vFull: Rng = [near(sp[0], P.v[0]) && reach('v0') ? P.v[0] - (vDep.v0 ?? 0) : sp[0], near(sp[1], P.v[1]) && reach('v1') ? P.v[1] + (vDep.v1 ?? 0) : sp[1]];
+      const b = k === 'u0' ? box([P.u[0] - dk, P.u[0]], vFull, nk) : k === 'u1' ? box([P.u[1], P.u[1] + dk], vFull, nk) : k === 'v0' ? box(sp, [P.v[0] - dk, P.v[0]], nk) : box(sp, [P.v[1], P.v[1] + dk], nk);
       strips.push({ ...b, edge: k });
     }
     const face: [number, number] = [P.u[1] - P.u[0] + (dep.u0 ?? 0) + (dep.u1 ?? 0), P.v[1] - P.v[0] + (dep.v0 ?? 0) + (dep.v1 ?? 0)];

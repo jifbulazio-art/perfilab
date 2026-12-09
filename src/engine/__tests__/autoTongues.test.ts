@@ -99,3 +99,22 @@ it('galce en borde libre (12 mm abajo) + vidrio de 6 apoyado encima: al ras, y s
   const v2 = buildModel(p, cat).assembly.panels.find((x) => x.key === 'tabla-extra-v')!;
   expect(v2.min[2]).toBeCloseTo(v.min[2] - 2);
 });
+
+it('calada estirada más allá del final del perfil: la lengüeta termina donde termina el perfil', () => {
+  const p = base();
+  p.params = { ...p.params, lower: { ...(p.params.lower as object), sides: false } };
+  const d = betweenPanelDef('larguero-inf-F', 'larguero-inf-T', 'calada', 1, 15, raw(p) as never, cat) as ExtraPanel;
+  const P = d.plane!;
+  const plane = { ...P, u: [P.u[0], P.u[1] + 300] as [number, number] };
+  p.extraPanels = [{ ...d, id: 'x', plane }];
+  const pn = panel(p);
+  const iu = P.normal === 'x' ? 1 : 0;
+  const lF = raw(p).find((m) => m.key === 'larguero-inf-F')!;
+  const endF = lF.start[iu] + lF.length;
+  const sv = pn.inset!.strips.filter((s) => s.edge === 'v0' || s.edge === 'v1');
+  expect(sv.length).toBe(2);
+  for (const s of sv) expect(s.min[iu] + s.size[iu]).toBeLessThanOrEqual(endF + 0.6);
+  expect(pn.inset!.strips.some((s) => s.edge === 'u1')).toBe(false);
+  // la tabla sí sigue hasta donde se estiró
+  expect(pn.min[iu] + pn.size[iu]).toBeGreaterThan(endF + 200);
+});
