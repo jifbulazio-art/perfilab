@@ -340,6 +340,8 @@ export interface Panel {
   group?: string;
   /** trabajos además del corte (ranuras, agujeros, ruteado) para planos y lista de materiales */
   works?: string[];
+  /** agujeros pasantes de arriba abajo (tornillos a través de la tabla), con cajeado para la cabeza */
+  holes?: { at: [number, number]; d: number; cb?: { d: number; depth: number }; tag?: string }[];
   /** medida de corte si no es la cara visible (p. ej. fondo de cajón que entra en ranuras) */
   cut?: [number, number];
 }
@@ -727,4 +729,8 @@ export interface FreeScrew {
   sign: number; // +1 / −1: cara de entrada (lado de la cabeza)
   pos: number; // a lo largo de A desde su extremo A (mm)
   offset: number; // sobre el tercer eje, respecto del centro de A (mm)
+  /** desde arriba, atravesando la tabla apoyada sobre A (cabeza cajeada al ras); x, y absolutos */
+  through?: boolean;
+  x?: number;
+  y?: number;
 }

@@ -273,3 +273,132 @@ export function boardOutlineEdges(outline: [number, number][], notches: { c: [nu
   all.dispose();
   return out;
 }
+
+export interface BoardHole {
+  c: [number, number];
+  r: number;
+  cb?: { r: number; depth: number };
+}
+
+/** Agujeros pasantes (con cajeado desde arriba) restados a una tabla acostada (local: centrada, espesor en z). */
+export function subtractHoles(base: THREE.BufferGeometry, holes: BoardHole[], thickness: number): THREE.BufferGeometry {
+  if (!holes.length) return base;
+  const key = `agujeros|${base.uuid}|${thickness}|${holes.map((h) => `${h.c.map((v) => v.toFixed(1))}:${h.r}:${h.cb ? `${h.cb.r}/${h.cb.depth}` : ''}`).join(';')}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  let g = base;
+  try {
+    const ev = new Evaluator();
+    ev.useGroups = true;
+    ev.attributes = ['position', 'normal', 'uv'];
+    let res = new Brush(base, [matFace, matEdge]);
+    res.updateMatrixWorld();
+    const cut = (r: number, h: number, z: number, x: number, y: number) => {
+      const b = new Brush(new THREE.CylinderGeometry(r, r, h, 32), matEdge);
+      b.rotation.set(Math.PI / 2, 0, 0);
+      b.position.set(x, y, z);
+      b.updateMatrixWorld();
+      res = ev.evaluate(res, b, SUBTRACTION) as Brush;
+    };
+    for (const h of holes) {
+      cut(h.r, thickness + 4, 0, h.c[0], h.c[1]);
+      if (h.cb) cut(h.cb.r, h.cb.depth + 2, thickness / 2 - h.cb.depth / 2 + 1, h.c[0], h.c[1]);
+    }
+    const mats = (Array.isArray(res.material) ? res.material : [res.material]) as THREE.Material[];
+    for (const gr of res.geometry.groups) gr.materialIndex = mats[gr.materialIndex ?? 0] === matFace ? 0 : 1;
+    g = res.geometry;
+  } catch {
+    /* sin agujeros si falla */
+  }
+  if (cache.size > 300) cache.clear();
+  cache.set(key, g);
+  return g;
+}
+
+/** Suma a las aristas de la tabla los círculos de los agujeros y cajeados. */
+export function withHoleEdges(edges: THREE.BufferGeometry, holes: BoardHole[], thickness: number): THREE.BufferGeometry {
+  if (!holes.length) return edges;
+  const pos = Array.from((edges.getAttribute('position') as THREE.BufferAttribute).array as Float32Array);
+  const ring = (x: number, y: number, r: number, z: number) => {
+    const n = 32;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const b = ((k + 1) / n) * Math.PI * 2;
+      pos.push(x + r * Math.cos(a), y + r * Math.sin(a), z, x + r * Math.cos(b), y + r * Math.sin(b), z);
+    }
+  };
+  const t = thickness / 2;
+  for (const h of holes) {
+    ring(h.c[0], h.c[1], h.r, -t);
+    if (h.cb) {
+      ring(h.c[0], h.c[1], h.cb.r, t);
+      ring(h.c[0], h.c[1], h.cb.r, t - h.cb.depth);
+      ring(h.c[0], h.c[1], h.r, t - h.cb.depth);
+    } else ring(h.c[0], h.c[1], h.r, t);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return g;
+}
+
+/**
+ * Tabla de cantos rectos con agujeros y cajeados armada sin CSG (sin grietas en
+ * la cara): una capa de abajo con los agujeros de paso y una de arriba, del alto
+ * del cajeado, con los agujeros grandes. Local: centrada, espesor en z. Grupos 0 = caras, 1 = cantos.
+ */
+export function holedBoardGeometry(outline: [number, number][], thickness: number, holes: BoardHole[], grainX = true): THREE.BufferGeometry {
+  const key = `perforada|${grainX}|${thickness}|${outline.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(';')}|${holes.map((h) => `${h.c.map((v) => v.toFixed(1))}:${h.r}:${h.cb ? `${h.cb.r}/${h.cb.depth}` : ''}`).join(';')}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  let area = 0;
+  for (let i = 0; i < outline.length; i++) {
+    const a = outline[i];
+    const b = outline[(i + 1) % outline.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  const pts = area < 0 ? [...outline].reverse() : outline;
+  const cb = Math.max(0, ...holes.map((h) => h.cb?.depth ?? 0));
+  const slab = (z0: number, depth: number, radius: (h: BoardHole) => number) => {
+    const sh = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
+    for (const h of holes) {
+      const path = new THREE.Path();
+      path.absarc(h.c[0], h.c[1], radius(h), 0, Math.PI * 2, true);
+      sh.holes.push(path);
+    }
+    const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 32 }).toNonIndexed();
+    g.translate(0, 0, z0);
+    g.computeVertexNormals();
+    return g;
+  };
+  const parts = cb > 0 ? [slab(-thickness / 2, thickness - cb, (h) => h.r), slab(thickness / 2 - cb, cb, (h) => (h.cb ? h.cb.r : h.r))] : [slab(-thickness / 2, thickness, (h) => h.r)];
+  // unir conservando los grupos (0 = tapas, 1 = cantos y paredes de los agujeros)
+  const P: number[] = [], N: number[] = [], U: number[] = [];
+  const sides: { p: number[]; n: number[]; u: number[] } = { p: [], n: [], u: [] };
+  for (const g of parts) {
+    const pos = g.getAttribute('position');
+    const nor = g.getAttribute('normal');
+    for (const gr of g.groups) {
+      const to = gr.materialIndex === 0 ? { p: P, n: N, u: U } : sides;
+      for (let i = gr.start; i < gr.start + gr.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        to.p.push(x, y, z);
+        to.n.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+        const pz = (z + thickness / 2) / thickness;
+        if (gr.materialIndex === 0) to.u.push(grainX ? x : y, grainX ? y : x);
+        else to.u.push(Math.abs(nor.getX(i)) > Math.abs(nor.getY(i)) ? y : x, pz);
+      }
+    }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute([...P, ...sides.p], 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute([...N, ...sides.n], 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute([...U, ...sides.u], 2));
+  out.addGroup(0, P.length / 3, 0);
+  out.addGroup(P.length / 3, sides.p.length / 3, 1);
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  if (cache.size > 300) cache.clear();
+  cache.set(key, out);
+  return out;
+}

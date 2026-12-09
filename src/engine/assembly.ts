@@ -165,8 +165,18 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   const pairs = blocked.filter((w) => w.code === 'tornillos-enfrentados').map((w) => w.refs);
   res.warnings = res.warnings.filter((w) => !(w.code === 'tornillos-enfrentados' && pairs.some((r) => r.every((id) => w.refs.includes(id)))));
   res.warnings.push(...blocked);
-  const free = resolveFreeScrews(project.freeScrews ?? [], members, catalog);
+  const free = resolveFreeScrews(project.freeScrews ?? [], members, catalog, panels);
   res.screws.push(...free.screws);
+  // tablas atravesadas por tornillos desde arriba: agujeros y cajeados para planos y lista
+  for (const pn of panels) {
+    if (!pn.holes?.length) continue;
+    const by = new Map<string, string[]>();
+    for (const h of pn.holes) {
+      const k = `Ø${h.d} pasante${h.cb ? ` con cajeado Ø${h.cb.d} × ${h.cb.depth} mm desde arriba (cabeza al ras)` : ''}`;
+      by.set(k, [...(by.get(k) ?? []), h.tag ?? '?']);
+    }
+    pn.works = [...(pn.works ?? []), ...[...by].map(([k, tags]) => `${tags.length} agujero${tags.length > 1 ? 's' : ''} ${k} · tornillo${tags.length > 1 ? 's' : ''} ${tags.join(', ')}`)];
+  }
   res.hardware.push(...extraHw);
   res.hardware.push(...free.hardware);
   res.warnings.push(...free.warnings);

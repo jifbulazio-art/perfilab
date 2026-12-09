@@ -1,4 +1,4 @@
-import type { Axis, Catalog, FreeScrew, HardwareUse, Member, Screw, Vec3, Warning } from '../domain/types';
+import type { Axis, Catalog, FreeScrew, HardwareUse, Member, Panel, ProfileModel, Screw, Vec3, Warning } from '../domain/types';
 import { AXES, axisIndex, otherAxis, sectionExtents, unit } from '../domain/geometry';
 import { CLEARANCE, NOMINAL_D } from '../catalog/defaults';
 import { axialThread, borePositions, CORNER_THREAD } from './joints';
@@ -62,10 +62,11 @@ export interface FreeScrewResult {
   warnings: Warning[];
 }
 
-export function resolveFreeScrews(defs: FreeScrew[], members: Member[], cat: Catalog): FreeScrewResult {
+export function resolveFreeScrews(defs: FreeScrew[], members: Member[], cat: Catalog, panels: Panel[] = []): FreeScrewResult {
   const out: FreeScrewResult = { screws: [], hardware: [], warnings: [] };
   defs.forEach((def, i) => {
     const tag = `T${i + 1}`;
+    if (def.through) return throughScrew(def, tag, members, panels, cat, out);
     const A = members.find((m) => m.key === def.a);
     if (!A) {
       out.warnings.push({ severity: 'advertencia', code: 'tornillo-sin-pieza', message: `Tornillo ${tag}: la pieza donde estaba ya no existe.`, refs: [] });
@@ -195,6 +196,158 @@ export function findScrewCandidate(aKey: string, hit: Vec3, normal: Vec3, member
   const to: Vec3 = [...p];
   to[di] = from[di] - sign * (ext[dir] + 12);
   return { def, from, to, snapped, label };
+}
+
+// ============================================================================
+// Tornillo desde arriba a través de una tabla apoyada sobre los perfiles: la
+// tabla lleva un agujero pasante y un cajeado del alto de la cabeza (queda al
+// ras); el tornillo enrosca en el orificio axial de un perfil vertical que
+// termina debajo, o en una tuerca martillo de la ranura de arriba de un
+// perfil horizontal.
+// ============================================================================
+
+/** Cara de apoyo de A (arriba): punta de un perfil vertical o cara superior de uno horizontal. */
+function supportTop(A: RawMember, pA: ProfileModel): number {
+  return A.axis === 'z' ? A.start[2] + A.length : A.start[2] + sectionExtents(A, pA).z / 2;
+}
+
+function inPoly(p: [number, number], poly: [number, number][]): boolean {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+/** Tabla acostada que apoya sobre `z` y cubre el punto. */
+function boardAt(panels: Panel[], x: number, y: number, z: number): Panel | undefined {
+  return panels.find((pn) => !pn.normal && Math.abs(pn.min[2] - z) < 1 && x > pn.min[0] && x < pn.min[0] + pn.size[0] && y > pn.min[1] && y < pn.min[1] + pn.size[1] && (!pn.outline || inPoly([x, y], pn.outline)));
+}
+
+/** Medidas del tornillo y del cajeado para una tabla de espesor T. */
+export function throughSpec(A: RawMember, pA: ProfileModel, x: number, y: number, T: number, cat: Catalog) {
+  let thread: string;
+  let onBore: 'centro' | 'esquina' | null = null;
+  let nut: string | null = null;
+  if (A.axis === 'z') {
+    const vAxis = otherAxis(A.axis, A.widthAxis);
+    const u = [x, y, 0][axisIndex(A.widthAxis)] - A.start[axisIndex(A.widthAxis)];
+    const v = [x, y, 0][axisIndex(vAxis)] - A.start[axisIndex(vAxis)];
+    const bore = borePositions(pA).find((bp) => Math.hypot(bp.uv[0] - u, bp.uv[1] - v) < 0.6);
+    onBore = bore ? bore.kind : null;
+    thread = onBore === 'esquina' ? CORNER_THREAD : axialThread(pA).thread;
+  } else {
+    const n = cat.components.filter((c) => c.category === 'tuerca' && c.id.startsWith('tuerca-martillo') && (c.series ?? []).includes(pA.series)).sort((a, b) => (NOMINAL_D[b.thread ?? ''] ?? 0) - (NOMINAL_D[a.thread ?? ''] ?? 0))[0];
+    nut = n?.id ?? null;
+    thread = n?.thread ?? (pA.series === '20' ? 'M5' : 'M8');
+  }
+  const d = NOMINAL_D[thread] ?? 8;
+  const probe = cat.components.find((c) => c.category === 'tornillo' && c.standard === 'DIN 912' && c.thread === thread);
+  const dk = probe?.headDiameter ?? d * 1.6;
+  const k = probe?.headHeight ?? d;
+  // cajeado: alto de la cabeza + 0,5 (queda apenas hundida); si la tabla es muy fina, cabeza a la vista
+  const cbDepth = T - (k + 0.5) >= 4 ? k + 0.5 : 0;
+  const grip = T - cbDepth;
+  const need = A.axis === 'z' ? grip + ENGAGEMENT * d : grip + pA.slot.neckDepth + Math.max(4, d * 0.6);
+  const screw = cat.components.filter((c) => c.category === 'tornillo' && c.standard === 'DIN 912' && c.thread === thread && (c.length ?? 0) >= need).sort((a, b) => (a.length ?? 0) - (b.length ?? 0))[0];
+  return { thread, d, dk, k, cbDepth, cbD: Math.ceil(dk + 1), clearance: CLEARANCE[thread] ?? d + 1, grip, need, screw, onBore, nut };
+}
+
+function throughScrew(def: FreeScrew, tag: string, members: Member[], panels: Panel[], cat: Catalog, out: FreeScrewResult) {
+  const A = members.find((m) => m.key === def.a);
+  if (!A) {
+    out.warnings.push({ severity: 'advertencia', code: 'tornillo-sin-pieza', message: `Tornillo ${tag}: el perfil donde enroscaba ya no existe.`, refs: [] });
+    return;
+  }
+  const pA = cat.profiles.find((p) => p.id === A.profileId)!;
+  const x = def.x ?? A.start[0];
+  const y = def.y ?? A.start[1];
+  const zs = supportTop(A, pA);
+  const pn = boardAt(panels, x, y, zs);
+  if (!pn) {
+    out.warnings.push({ severity: 'advertencia', code: 'tornillo-sin-tabla', message: `Tornillo ${tag}: ya no hay una tabla apoyada sobre ${A.id} en ese punto (se movió o se borró).`, refs: [A.id] });
+    return;
+  }
+  const T = pn.size[2];
+  const sp = throughSpec(A, pA, x, y, T, cat);
+  if (!sp.screw) {
+    out.warnings.push({ severity: 'error', code: 'sin-tornillo', message: `Tornillo ${tag}: no hay DIN 912 ${sp.thread} de ≥ ${Math.ceil(sp.need)} mm en el catálogo.`, refs: [A.id] });
+    return;
+  }
+  const L = sp.screw.length ?? sp.need;
+  const top = pn.min[2] + T;
+  const from: Vec3 = [x, y, top - sp.cbDepth];
+  const to: Vec3 = [x, y, from[2] - L];
+  out.screws.push({ jointId: tag, itemId: sp.screw.id, from, to, diameter: sp.d, headDiameter: sp.screw.headDiameter ?? sp.dk, headHeight: sp.screw.headHeight ?? sp.k, hidden: false, jointKey: `libre:${def.id}`, uv: [0, 0] });
+  out.hardware.push({ itemId: sp.screw.id, qty: 1, jointId: null, reason: `Tornillo ${tag} (a través de ${pn.id})` });
+  pn.holes = [...(pn.holes ?? []), { at: [x, y], d: sp.clearance, cb: sp.cbDepth ? { d: sp.cbD, depth: Math.round(sp.cbDepth * 10) / 10 } : undefined, tag }];
+  if (!sp.cbDepth) out.warnings.push({ severity: 'info', code: 'tabla-fina-cabeza', message: `Tornillo ${tag}: ${pn.id} es muy fina para hundir la cabeza (${T} mm); la cabeza queda a la vista sobre la tabla.`, refs: [pn.id] });
+  const engagement = L - sp.grip;
+  if (A.axis === 'z') {
+    A.machining.push({ kind: 'roscado-extremo', position: A.length, face: 'B', axis: 'z', offset: 0, diameter: sp.d, depth: Math.ceil(engagement + 3), thread: sp.thread, jointId: tag, note: `Rosca ${sp.thread} para el tornillo ${tag} (desde arriba, a través de ${pn.id})${sp.onBore ? '' : ' · ¡no coincide con un orificio axial!'}` });
+    if (!sp.onBore) out.warnings.push({ severity: 'advertencia', code: 'tornillo-fuera-de-orificio', message: `Tornillo ${tag}: no coincide con un orificio axial de ${A.id} (habría que perforar y roscar el aluminio macizo).`, refs: [A.id] });
+  } else {
+    if (sp.nut) out.hardware.push({ itemId: sp.nut, qty: 1, jointId: null, reason: `Tuerca del tornillo ${tag} (en la ranura de arriba de ${A.id})` });
+    if (engagement > pA.slot.innerDepth + 2) out.warnings.push({ severity: 'advertencia', code: 'tornillo-largo', message: `Tornillo ${tag}: ${sp.thread}×${L} sobresale ${Math.round(engagement - pA.slot.innerDepth)} mm más allá del fondo de la ranura de ${A.id}; conviene uno más corto.`, refs: [A.id] });
+  }
+}
+
+export interface BoardScrewCandidate {
+  def: Omit<FreeScrew, 'id'>;
+  from: Vec3;
+  to: Vec3;
+  snapped: 'orificio' | 'ranura';
+  label: string;
+  note: string;
+}
+
+/** Apuntando a la cara de arriba de una tabla: se imanta a los orificios de los perfiles verticales que terminan debajo, o al eje de la ranura de arriba de un perfil horizontal. */
+export function findBoardScrewCandidate(pn: Panel, hit: Vec3, normal: Vec3, members: RawMember[], cat: Catalog): BoardScrewCandidate | { error: string } {
+  if (pn.normal || normal[2] < 0.7) return { error: 'apuntá a la cara de arriba de una tabla acostada' };
+  if (pn.look.core === 'vidrio' || pn.look.core === 'acrilico') return { error: 'el vidrio no se perfora acá' };
+  const zb = pn.min[2];
+  const T = pn.size[2];
+  let best: { d: number; A: RawMember; x: number; y: number; snapped: 'orificio' | 'ranura'; label: string } | null = null;
+  for (const A of members) {
+    const pA = cat.profiles.find((p) => p.id === A.profileId);
+    if (!pA || Math.abs(supportTop(A, pA) - zb) > 1) continue;
+    const ext = sectionExtents(A, pA);
+    if (A.axis === 'z') {
+      const vAxis = otherAxis(A.axis, A.widthAxis);
+      for (const bp of borePositions(pA)) {
+        const w: Vec3 = [...A.start];
+        w[axisIndex(A.widthAxis)] += bp.uv[0];
+        w[axisIndex(vAxis)] += bp.uv[1];
+        const dd = Math.hypot(w[0] - hit[0], w[1] - hit[1]);
+        if (dd < Math.max(25, pA.module * 0.8) && (!best || dd < best.d)) best = { d: dd, A, x: w[0], y: w[1], snapped: 'orificio', label: `${A.id ?? A.key} · ${bp.label}` };
+      }
+    } else {
+      const i = axisIndex(A.axis);
+      const crossAx = otherAxis(A.axis, 'z');
+      const j = axisIndex(crossAx);
+      const t = hit[i] - A.start[i];
+      if (t < 6 || t > A.length - 6) continue;
+      const off = hit[j] - A.start[j];
+      if (Math.abs(off) > ext[crossAx] / 2 + 6) continue;
+      const slots = Array.from({ length: Math.max(1, Math.round(ext[crossAx] / pA.module)) }, (_, k) => -ext[crossAx] / 2 + pA.module / 2 + k * pA.module);
+      const c = slots.reduce((a, b) => (Math.abs(b - off) < Math.abs(a - off) ? b : a));
+      const dd = Math.abs(c - off) + 30; // prioridad a los orificios de las patas
+      const p: [number, number] = [0, 0];
+      p[i] = A.start[i] + Math.min(A.length - 6, Math.max(6, Math.round(t / 5) * 5));
+      p[j] = A.start[j] + c;
+      if (!best || dd < best.d) best = { d: dd, A, x: p[0], y: p[1], snapped: 'ranura', label: `${A.id ?? A.key} · ranura de arriba` };
+    }
+  }
+  if (!best) return { error: 'no hay un perfil justo debajo de la tabla en ese punto' };
+  const pA = cat.profiles.find((p) => p.id === best!.A.profileId)!;
+  const sp = throughSpec(best.A, pA, best.x, best.y, T, cat);
+  const L = sp.screw?.length ?? sp.need;
+  const from: Vec3 = [best.x, best.y, zb + T - sp.cbDepth];
+  const to: Vec3 = [best.x, best.y, from[2] - L];
+  const note = `${sp.thread}×${sp.screw?.length ?? '?'} · agujero Ø${sp.clearance}${sp.cbDepth ? ` + cajeado Ø${sp.cbD} × ${Math.round(sp.cbDepth * 10) / 10} mm (cabeza al ras)` : ' (tabla fina: cabeza a la vista)'}${best.snapped === 'ranura' ? ' · con tuerca martillo' : ''}`;
+  return { def: { a: best.A.key, dir: 'z', sign: 1, pos: 0, offset: 0, through: true, x: best.x, y: best.y }, from, to, snapped: best.snapped, label: best.label, note };
 }
 
 export const unitAxis = unit;

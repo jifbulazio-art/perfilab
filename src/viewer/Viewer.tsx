@@ -11,14 +11,14 @@ import { memberCenter } from '../engine/assembly';
 import { memberToFixed } from '../engine/freeze';
 import { memberBox, sectionExtents } from '../domain/geometry';
 import { memberMatrix, profileGeometry } from './profileGeometry';
-import { boardOutlineEdges, drilledGeometry, notchedBoardGeometry, subtractNotches, polygonBoardGeometry } from './csg';
+import { boardOutlineEdges, drilledGeometry, holedBoardGeometry, notchedBoardGeometry, subtractHoles, subtractNotches, polygonBoardGeometry, withHoleEdges, type BoardHole } from './csg';
 import { setExportRoot } from '../export/exportRoot';
 import { brushedTexture, panelFaceMaterial, roundedBoardGeometry } from './textures';
 import { applyCopy } from '../ui/copyActions';
 import { autoBounds, betweenPanelDef, findBridgeCandidate, findPanelPostCandidate, resolveExtraPanels, type BridgeCandidate } from '../engine/extraMembers';
 import { findDrawerOpening } from '../engine/drawers';
 import { buildAccessories, type AccPrim } from '../engine/accessories';
-import { findScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
+import { findBoardScrewCandidate, findScrewCandidate, type BoardScrewCandidate, type ScrewCandidate } from '../engine/freeScrews';
 import { HardwareMesh } from './hardware';
 import PolyPicker from './PolyPicker';
 import MoveGizmo from './MoveGizmo';
@@ -205,7 +205,7 @@ function MirrorFace({ sx, sy, z, radius, outline, tint, kind, onSelect }: { sx: 
   return <primitive object={refl} position={[0, 0, z]} onClick={onSelect} />;
 }
 
-function Board({ min, size: wsize, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches: wnotches, outline: woutline, grain: wgrain, normal, profile }: { grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline']; normal?: 'x' | 'y'; profile?: Panel['edgeProfile'] }) {
+function Board({ min, size: wsize, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches: wnotches, outline: woutline, grain: wgrain, normal, profile, holes: wholes }: { holes?: Panel['holes']; grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline']; normal?: 'x' | 'y'; profile?: Panel['edgeProfile'] }) {
   const pos: Vec3 = [min[0] + wsize[0] / 2, min[1] + wsize[1] / 2, min[2] + wsize[2] / 2 + lift];
   // tabla parada: se arma acostada (espesor en z) y se gira; sin recortes ni forma libre
   const size = useMemo<Vec3>(() => (normal === 'y' ? [wsize[0], wsize[2], wsize[1]] : normal === 'x' ? [wsize[2], wsize[1], wsize[0]] : wsize), [normal, wsize]);
@@ -213,9 +213,25 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
   const notches = normal ? undefined : wnotches;
   const outline = normal ? undefined : woutline;
   const grain = normal ? undefined : wgrain;
-  const nkey = JSON.stringify(notches ?? []) + JSON.stringify(outline ?? []) + (grain ?? '') + JSON.stringify(profile ?? null);
+  const holes = normal ? undefined : wholes;
+  const nkey = JSON.stringify(notches ?? []) + JSON.stringify(outline ?? []) + (grain ?? '') + JSON.stringify(profile ?? null) + JSON.stringify(holes ?? []);
   const gx = grain ? grain === 'x' : undefined;
   const { geo, edges } = useMemo(() => {
+    const hl: BoardHole[] = (holes ?? []).map((h) => ({ c: [h.at[0] - pos[0], h.at[1] - pos[1]], r: h.d / 2, cb: h.cb ? { r: h.cb.d / 2, depth: h.cb.depth } : undefined }));
+    if (hl.length && !profile) {
+      // cantos rectos: agujeros armados en la forma (sin grietas de CSG en la cara)
+      const ol: [number, number][] = outline && outline.length >= 3 ? outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]) : [[-size[0] / 2, -size[1] / 2], [size[0] / 2, -size[1] / 2], [size[0] / 2, size[1] / 2], [-size[0] / 2, size[1] / 2]];
+      const loc = (notches ?? []).map((n) => ({ c: [(n.min[0] + n.max[0]) / 2 - pos[0], (n.min[1] + n.max[1]) / 2 - pos[1]] as [number, number], s: [n.max[0] - n.min[0], n.max[1] - n.min[1]] as [number, number] }));
+      const base = holedBoardGeometry(ol, size[2], hl, gx ?? size[0] >= size[1]);
+      const g = loc.length ? subtractNotches(base, loc, size[2]) : base;
+      return { geo: g, edges: withHoleEdges(boardOutlineEdges(ol, loc, g), hl, size[2]) };
+    }
+    const r = raw();
+    if (!hl.length) return r;
+    return { geo: subtractHoles(r.geo, hl, size[2]), edges: withHoleEdges(r.edges, hl, size[2]) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size, radius, nkey, min, normal]);
+  function raw() {
     const loc = (notches ?? []).map((n) => ({ c: [(n.min[0] + n.max[0]) / 2 - pos[0], (n.min[1] + n.max[1]) / 2 - pos[1]] as [number, number], s: [n.max[0] - n.min[0], n.max[1] - n.min[1]] as [number, number] }));
     if (profile || (outline && outline.length >= 3 && radius > 0.05)) {
       // contorno propio (círculo, esquinas) y/o canto perfilado arriba y abajo
@@ -231,9 +247,8 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       return { geo: g, edges: boardOutlineEdges(ol, loc, g) };
     }
     const g = notchedBoardGeometry(roundedBoardGeometry(size[0], size[1], size[2], radius, gx), loc, size[2], gx);
-    return { geo: g, edges: new THREE.EdgesGeometry(g, 30) };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size, radius, nkey, min, normal]);
+    return { geo: g, edges: new THREE.EdgesGeometry(g, 30) as THREE.BufferGeometry };
+  }
   const previewing = useStore((s) => !!s.preview || s.pickOpen);
   const tint = selected && !previewing;
   const mats = useMemo(() => {
@@ -270,7 +285,7 @@ function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip,
   const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
   return (
     <group name={pn.id} onPointerMove={onMove} onPointerOut={onOut}>
-      <Board normal={pn.normal} grain={pn.grain} notches={pn.notches} outline={pn.outline} profile={pn.edgeProfile} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
+      <Board holes={pn.holes} normal={pn.normal} grain={pn.grain} notches={pn.notches} outline={pn.outline} profile={pn.edgeProfile} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
       {pn.inset?.strips.map((st, i) => (
         <Board key={i} normal={pn.normal} grain={pn.grain} min={st.min} size={st.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
       ))}
@@ -773,7 +788,7 @@ export default function Viewer({ model }: { model: Model }) {
   useEffect(() => {
     if (tool !== 'agregar') setCand(null);
   }, [tool]);
-  const [scand, setScand] = useState<(ScrewCandidate & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
+  const [scand, setScand] = useState<((ScrewCandidate | BoardScrewCandidate) & { fromKey: string }) | { error: string; fromKey: string } | null>(null);
   const moving = useStore((s) => s.moving);
   useEffect(() => {
     if (tool !== 'tornillo') return setScand(null);
@@ -781,15 +796,16 @@ export default function Viewer({ model }: { model: Model }) {
   useEffect(() => {
     if (tool !== 'tornillo') return;
     const what = moving ? 'Mover tornillo' : 'Nuevo tornillo';
-    if (!scand) return setAddHint(`${what}: pasá el mouse sobre la cara de un perfil (se imanta a los orificios de la pieza de atrás).`);
+    if (!scand) return setAddHint(`${what}: pasá el mouse sobre la cara de un perfil (se imanta a los orificios de la pieza de atrás), o sobre la cara de arriba de una tabla para atornillarla desde arriba a los perfiles de abajo.`);
     if ('error' in scand) return setAddHint(`No se puede: ${scand.error}.`);
+    if ('note' in scand) return setAddHint(`${what} desde arriba, a través de la tabla · ${scand.snapped === 'orificio' ? `enrosca en ${scand.label}` : `${scand.label}`} · ${scand.note} · clic para colocar`);
     const mm = Math.round(scand.def.pos);
     setAddHint(`${what} en ${model.assembly.members.find((m) => m.key === scand.def.a)?.id} a ${mm} mm · ${scand.snapped === 'orificio' ? `enrosca en ${scand.label}` : scand.snapped === 'ranura' ? 'sobre el eje de la ranura (cabeza escondida)' : 'posición libre'} · clic para colocar`);
   }, [tool, scand, moving, model.assembly.members, setAddHint]);
   const placeScrew = (key: string) => {
     if (!scand || 'error' in scand || scand.fromKey !== key) return;
     const st = useStore.getState();
-    if (moving && 'freeId' in moving) st.updateFreeScrew(moving.freeId, scand.def);
+    if (moving && 'freeId' in moving) st.updateFreeScrew(moving.freeId, { through: undefined, x: undefined, y: undefined, ...scand.def });
     else {
       if (moving && 'jointKey' in moving) {
         const cur = model.assembly.screws.filter((s) => s.jointKey === moving.jointKey).map((s) => s.uv);
@@ -972,6 +988,14 @@ export default function Viewer({ model }: { model: Model }) {
     if (tool === 'cajon' && flags.explode === 0) {
       e.stopPropagation();
       return setDcand(drawerAt(e));
+    }
+    if (tool === 'tornillo' && flags.explode === 0 && e.face && !pn.normal) {
+      const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
+      // sólo la cara de arriba: en los cantos el mouse sigue hasta el perfil de atrás
+      if (nW.y < 0.7) return;
+      e.stopPropagation();
+      const c = findBoardScrewCandidate(pn, [e.point.x, -e.point.z, e.point.y], [nW.x, -nW.z, nW.y], model.assembly.members, catalog);
+      return setScand({ ...c, fromKey: pn.key } as typeof scand);
     }
     if (tool === 'tabla' && tablaMode === 'auto' && !tpick && flags.explode === 0 && e.face && !pn.normal) {
       // cara de arriba de una tabla o de su lengüeta: tabla nueva apoyada encima (el resto sigue al perfil de atrás)
@@ -1336,6 +1360,11 @@ export default function Viewer({ model }: { model: Model }) {
                     return;
                   }
                   if (tool === 'escuadras') return pickBracket(e);
+                  if (tool === 'tornillo' && scand && !('error' in scand) && scand.fromKey === pn.key) {
+                    e.stopPropagation();
+                    if (!clickAllowed()) return;
+                    return placeScrew(pn.key);
+                  }
                   // herramienta Tabla / Medir: el clic sigue hasta el perfil que está detrás de la tabla
                   if (tool === 'tabla' || tool === 'medir') return;
                   e.stopPropagation();
