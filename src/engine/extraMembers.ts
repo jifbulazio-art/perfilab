@@ -749,7 +749,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
         .filter((t) => t < zTop! - 0.01 && t >= zTop! - 12);
       if (tops.length) zTop = Math.max(...tops);
     }
-    const z0 = zTop + (isGlass && !onPanel ? extraGlassGap(d) : 0);
+    const z0 = zTop + (isGlass && !d.restOn?.edge ? extraGlassGap(d) : 0);
     const bx: Rng = [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];
     const by: Rng = [Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[1]))];
     const notches = verticalNotches(members, cat, bx, by, z0, T).filter((n) => rectTouchesPolygon(n, pts));

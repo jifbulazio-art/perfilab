@@ -1364,7 +1364,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       {def.restOn && (
         <div className="note" style={{ marginTop: 6 }}>
           Apoyada sobre {model.assembly.panels.find((p) => p.key.split('~')[0] === def.restOn!.panel)?.id ?? '(tabla eliminada)'}
-          {def.restOn.edge ? ', encima de su lengüeta' : ', encima de su cara de arriba'}: si esa {def.restOn.edge ? 'lengüeta' : 'tabla'} sube o baja, ésta la sigue (sin topes de goma).{' '}
+          {def.restOn.edge ? ', encima de su lengüeta' : ', encima de su cara de arriba'}: si esa {def.restOn.edge ? 'lengüeta' : 'tabla'} sube o baja, ésta la sigue.{' '}
           <button className="btn sm" onClick={() => useStore.getState().updateExtraPanel(def.id, { restOn: undefined, z: model.assembly.panels.find((p) => p.key === `tabla-extra-${def.id}`)?.min[2] ?? def.z })}>Soltar</button>
         </div>
       )}

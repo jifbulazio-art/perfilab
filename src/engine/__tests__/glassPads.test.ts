@@ -39,3 +39,33 @@ it('Comenzar con tapa de vidrio apoyada: la tapa queda a la misma altura y conse
   expect(top.min[2]).toBeCloseTo(before.min[2], 2);
   expect((m.assembly.pads ?? []).filter((x) => x.panel).length).toBeGreaterThanOrEqual(4);
 });
+
+it('vidrio apoyado sobre una tabla de madera (no sobre perfiles): lleva almohadillas sobre la tabla', () => {
+  const p = newProjectFromTypology('escritorio');
+  const sq: [number, number][] = [[300, 200], [900, 200], [900, 500], [300, 500]];
+  const g: [number, number][] = [[400, 250], [800, 250], [800, 450], [400, 450]];
+  for (const restOn of [undefined, { panel: 'tabla-extra-w' }]) {
+    p.extraPanels = [
+      { id: 'w', a: '', thickness: 18, overhang: 0, mount: 'apoyada', outline: sq, z: 1200 },
+      { id: 'g', a: '', thickness: 6, overhang: 0, mount: 'apoyada', outline: g, z: 1218, materialId: 'vidrio-templado', ...(restOn ? { restOn } : {}) },
+    ];
+    const m = buildModel(p, cat);
+    const gl = m.assembly.panels.find((x) => x.key === 'tabla-extra-g')!;
+    expect(gl.min[2]).toBeCloseTo(1220, 3);
+    const pads = (m.assembly.pads ?? []).filter((x) => x.panel === 'tabla-extra-g');
+    expect(pads.length).toBe(4);
+    for (const pd of pads) {
+      expect(pd.base[2]).toBeCloseTo(1218, 3);
+      expect(pd.top).toBeCloseTo(1220, 3);
+    }
+  }
+  // tabla redonda debajo: los apoyos quedan dentro del círculo
+  p.extraPanels = [
+    { id: 'w', a: '', thickness: 18, overhang: 0, mount: 'apoyada', outline: [[300, 0], [900, 0], [900, 600], [300, 600]], z: 1200, shape: 'circulo' },
+    { id: 'g', a: '', thickness: 6, overhang: 0, mount: 'apoyada', outline: [[300, 0], [900, 0], [900, 600], [300, 600]], z: 1218, materialId: 'vidrio-templado', shape: 'circulo' },
+  ];
+  const m = buildModel(p, cat);
+  const pads = (m.assembly.pads ?? []).filter((x) => x.panel === 'tabla-extra-g');
+  expect(pads.length).toBe(4);
+  for (const pd of pads) expect(Math.hypot(pd.base[0] - 600, pd.base[1] - 300)).toBeLessThan(295);
+});

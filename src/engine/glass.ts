@@ -113,7 +113,7 @@ export function glassSupports(info: GlassInfo, panels: Panel[], members: Member[
 export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Member[], screws: Screw[], cat: Catalog, hardware: HardwareUse[], notes: string[], start = 0): GlassPad[] {
   const pads: GlassPad[] = [];
   for (const d of defs) {
-    if (d.mount === 'calada' || d.restOn) continue;
+    if (d.mount === 'calada') continue;
     const pns = panels.filter((p) => p.key.split('~')[0] === `tabla-extra-${d.id}` && !p.inset && !p.normal && (p.look.core === 'vidrio' || p.look.core === 'acrilico'));
     if (!pns.length) continue;
     const kind = d.glass?.support ?? 'adhesivo';
@@ -199,12 +199,55 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
         }
       }
     }
+    // tablas justo debajo (madera, MDF…): almohadillas adhesivas cerca de las esquinas de la zona de apoyo
+    let onBoards = 0;
+    for (const pn of pns) {
+      const zb = pn.min[2];
+      const own = `tabla-extra-${d.id}`;
+      for (const b of panels) {
+        if (b.key.split('~')[0] === own || b.normal || b.look.core === 'vidrio' || b.look.core === 'acrilico') continue;
+        const top = b.min[2] + b.size[2];
+        if (top > zb + 0.01 || zb - top > 12) continue;
+        const x0 = Math.max(pn.min[0], b.min[0]);
+        const x1 = Math.min(pn.min[0] + pn.size[0], b.min[0] + b.size[0]);
+        const y0 = Math.max(pn.min[1], b.min[1]);
+        const y1 = Math.min(pn.min[1] + pn.size[1], b.min[1] + b.size[1]);
+        if (x1 - x0 < 20 || y1 - y0 < 20) continue;
+        const both = (x: number, y: number) => (!pn.outline || pointInPolygon([x, y], pn.outline)) && (!b.outline || pointInPolygon([x, y], b.outline));
+        const along = (a: number, c: number) => {
+          const ins = Math.min(inset, (c - a) / 2);
+          const t = c - a > 2 * ins + 30 ? [a + ins, c - ins] : [(a + c) / 2];
+          if (t.length === 2 && (d.glass?.mid || c - a > 900)) t.splice(1, 0, (a + c) / 2);
+          return t;
+        };
+        const xs = along(x0, x1);
+        const ys = along(y0, y1);
+        const cand: [number, number][] = [];
+        for (const x of xs) for (const y of ys) if (x === xs[0] || x === xs[xs.length - 1] || y === ys[0] || y === ys[ys.length - 1]) cand.push([x, y]);
+        // contorno curvo (tabla redonda, esquinas con radio): acercar al centro hasta que el apoyo quede adentro
+        const cx = (x0 + x1) / 2;
+        const cy = (y0 + y1) / 2;
+        for (const [x, y] of cand) {
+          let q: [number, number] | null = null;
+          for (let f = 1; f > 0.05 && !q; f -= 0.05) {
+            const P: [number, number] = [cx + (x - cx) * f, cy + (y - cy) * f];
+            if (both(P[0], P[1]) && both(P[0] + 8, P[1]) && both(P[0] - 8, P[1]) && both(P[0], P[1] + 8) && both(P[0], P[1] - 8)) q = P;
+          }
+          if (!q || near(q[0], q[1])) continue;
+          mine.push({ id: `tope-x${start + pads.length + mine.length + 1}`, kind: 'adhesivo', itemId: 'almohadilla-vidrio', base: [q[0], q[1], top], top: zb, d: 12, panel: own });
+          onBoards++;
+        }
+      }
+    }
     const name = d.name ?? pns[0].label.split(' ').slice(0, 3).join(' ');
     if (!mine.length) {
-      notes.push(`${name}: no se encontraron perfiles justo debajo para poner los apoyos del vidrio.`);
+      notes.push(`${name}: no se encontraron perfiles ni tablas justo debajo para poner los apoyos del vidrio.`);
       continue;
     }
-    hardware.push({ itemId: mine[0].itemId, qty: mine.length, jointId: null, reason: `Apoyos de goma de ${name}` });
+    const byItem = new Map<string, number>();
+    for (const p of mine) byItem.set(p.itemId, (byItem.get(p.itemId) ?? 0) + 1);
+    for (const [itemId, qty] of byItem) hardware.push({ itemId, qty, jointId: null, reason: `Apoyos de goma de ${name}` });
+    if (onBoards && kind !== 'adhesivo') notes.push(`${name}: sobre la tabla de abajo van almohadillas adhesivas (${onBoards}); los topes de ranura/acceso sólo sirven sobre perfiles.`);
     if (kind === 'acceso' && drilled) notes.push(`${name}: ${drilled} apoyos van en agujeros hechos a propósito en la cara superior del perfil (mismo Ø que el acceso a la cabeza de los tornillos); el resto, en los agujeros de acceso de los tornillos.`);
     pads.push(...mine);
   }
