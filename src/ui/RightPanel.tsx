@@ -23,6 +23,7 @@ import { buildModel } from '../engine/model';
 import { betweenPanelDef, extraGlassGap, isRectOutline } from '../engine/extraMembers';
 import { panelFace, panelThickness, planeAxes, sectionExtents } from '../domain/geometry';
 import { ownGeometryPatch } from '../engine/panelEdit';
+import { shapeAllowed } from '../engine/panelShape';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
   const g = buildSection(p);
@@ -1373,12 +1374,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       <Field label="Espesor">
         <NumInput value={def.thickness} onChange={(v) => update(def.id, planeThickness(def, Math.max(3, v ?? 18)))} unit="mm" step={1} />
       </Field>
-      {!isGlassMaterial(def.materialId ?? project.params.topMaterial) && <Field
-        label={<>Redondeo de aristas{def.edgeRadius != null && <a href="#" className="small" style={{ marginLeft: 6, color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), update(def.id, { edgeRadius: undefined }))}>usar el general</a>}</>}
-        help="Sólo esta tabla. Sin cambiar, usa el de Terminación (panel izquierdo). 0 = canto vivo."
-      >
-        <NumInput value={def.edgeRadius ?? Number(project.params.topEdgeRadius ?? 2)} onChange={(v) => update(def.id, { edgeRadius: Math.max(0, v ?? 0) })} unit="mm" step={0.5} min={0} max={10} />
-      </Field>}
+      <ShapeFields def={def} model={model} glass={isGlassMaterial(def.materialId ?? project.params.topMaterial)} />
       {(def.mount ?? 'apoyada') === 'apoyada' && !def.outline && !def.plane && <Field label="Voladizo (c/lado)" help="Cuánto sobresale la tabla del borde exterior de los perfiles. Negativo: queda más chica.">
         <NumInput value={def.overhang} onChange={(v) => update(def.id, { overhang: v ?? 0 })} unit="mm" step={5} />
       </Field>}
@@ -1743,5 +1739,114 @@ function EndCapControls({ m }: { m: Member }) {
         </div>
       ))}
     </div>
+  );
+}
+
+const CORNER_NAMES = ['Frente izq.', 'Frente der.', 'Fondo der.', 'Fondo izq.'];
+
+/** Forma en planta (rectangular / circular), esquinas y perfil del canto arriba y abajo. */
+function ShapeFields({ def, model, glass }: { def: import('../domain/types').ExtraPanel; model: Model; glass: boolean }) {
+  const project = useProject();
+  const [each, setEach] = useState(false);
+  const parts = model.assembly.panels.filter((p) => p.key.split('~')[0] === `tabla-extra-${def.id}`);
+  const pn = parts[0];
+  if (!pn) return null;
+  const upd = (patch: Partial<import('../domain/types').ExtraPanel>) => useStore.getState().updateExtraPanel(def.id, patch);
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const canShape = shapeAllowed(def) && !pn.normal && parts.length === 1 && (!def.outline || isRectOutline(def.outline));
+  const circle = def.shape === 'circulo';
+  // diámetro / pasar a círculo: la tabla toma medidas propias, cuadrada alrededor de su centro
+  const setDiameter = (D: number, extra: Partial<import('../domain/types').ExtraPanel> = {}) => {
+    const st = useStore.getState();
+    const dcur = (st.current().extraPanels ?? []).find((d) => d.id === def.id);
+    if (!dcur) return;
+    const own = ownGeometryPatch(dcur, parts) ?? {};
+    const d0 = { ...dcur, ...own };
+    const cx = pn.min[0] + pn.size[0] / 2;
+    const cy = pn.min[1] + pn.size[1] / 2;
+    const a: [number, number] = [r1(cx - D / 2), r1(cx + D / 2)];
+    const b: [number, number] = [r1(cy - D / 2), r1(cy + D / 2)];
+    if (d0.plane) st.updateExtraPanel(def.id, { ...own, ...extra, plane: { ...d0.plane, u: a, v: b } });
+    else if (d0.outline) st.updateExtraPanel(def.id, { ...own, ...extra, outline: [[a[0], b[0]], [a[1], b[0]], [a[1], b[1]], [a[0], b[1]]] });
+  };
+  const corners = def.corners ?? [];
+  const c0 = corners[0] ?? { type: 'recta', size: 20 };
+  const allSame = corners.length === 0 || corners.every((c) => c && c.type === c0.type && Math.abs(c.size - c0.size) < 0.05);
+  const setCorner = (i: number | 'all', c: import('../domain/types').CornerCut) => {
+    const next = [0, 1, 2, 3].map((k) => (i === 'all' || i === k ? c : corners[k] ?? { type: 'recta' as const, size: 20 }));
+    upd({ corners: next.every((x) => x.type === 'recta') ? undefined : next });
+  };
+  const cornerRow = (label: string, c: import('../domain/types').CornerCut, i: number | 'all') => (
+    <div className="edge-row" key={String(i)}>
+      <span className="small" style={{ width: 70 }}>{label}</span>
+      <select className="inp" style={{ width: 110 }} value={c.type} onChange={(e) => setCorner(i, { type: e.target.value as 'recta', size: c.size || 20 })}>
+        <option value="recta">Viva</option>
+        <option value="radio">Redondeada</option>
+        <option value="chaflan">Chaflán</option>
+      </select>
+      {c.type !== 'recta' && <NumInput value={c.size} onChange={(v) => v != null && setCorner(i, { ...c, size: Math.max(0, v) })} unit="mm" step={5} min={0} width={60} />}
+    </div>
+  );
+  const general = Number(project.params.topEdgeRadius ?? 2);
+  const baseR = def.edgeRadius ?? general;
+  const baseProf: import('../domain/types').EdgeProfile = { type: baseR > 0.05 ? 'redondeado' : 'recto', size: baseR };
+  const top = def.edgeTop ?? baseProf;
+  const bottom = def.edgeBottom ?? baseProf;
+  const edgeRow = (label: string, e: import('../domain/types').EdgeProfile, k: 'edgeTop' | 'edgeBottom') => (
+    <div className="edge-row" key={k}>
+      <span className="small" style={{ width: 70 }}>{label}</span>
+      <select className="inp" style={{ width: 110 }} value={e.type} onChange={(ev) => upd({ [k]: { type: ev.target.value as 'recto', size: e.size > 0.05 ? e.size : ev.target.value === 'chaflan' ? 5 : 2 } })}>
+        <option value="recto">Viva</option>
+        <option value="redondeado">Redondeada</option>
+        <option value="chaflan">Chaflán 45°</option>
+      </select>
+      {e.type !== 'recto' && <NumInput value={r1(e.size)} onChange={(v) => v != null && upd({ [k]: { ...e, size: Math.max(0, v) } })} unit="mm" step={1} min={0} width={60} />}
+    </div>
+  );
+  return (
+    <>
+      {canShape && (
+        <Field label="Forma" help="Circular: la tabla queda redonda, centrada en el mismo lugar. Se agranda con la manija o con el diámetro.">
+          <select
+            className="inp"
+            value={circle ? 'circulo' : 'rect'}
+            onChange={(e) => (e.target.value === 'circulo' ? setDiameter(r1(Math.min(pn.size[0], pn.size[1])), { shape: 'circulo' }) : upd({ shape: undefined }))}
+          >
+            <option value="rect">Rectangular</option>
+            <option value="circulo">Circular</option>
+          </select>
+        </Field>
+      )}
+      {canShape && circle && (
+        <Field label="Diámetro">
+          <NumInput value={r1(pn.size[0])} onChange={(v) => v != null && v >= 20 && setDiameter(v)} unit="mm" step={10} min={20} />
+        </Field>
+      )}
+      {canShape && !circle && (
+        <div className="edge-tongues" style={{ marginTop: 6 }}>
+          <div className="small muted" style={{ marginBottom: 4 }}>
+            Esquinas (en planta){' '}
+            <a href="#" className="small" onClick={(e) => (e.preventDefault(), setEach(!each))}>
+              {each || !allSame ? 'todas iguales' : 'cada una'}
+            </a>
+          </div>
+          {each || !allSame ? CORNER_NAMES.map((n, i) => cornerRow(n, corners[i] ?? { type: 'recta', size: 20 }, i)) : cornerRow('Todas', c0, 'all')}
+        </div>
+      )}
+      {!glass && (
+        <div className="edge-tongues" style={{ marginTop: 6 }}>
+          <div className="small muted" style={{ marginBottom: 4 }}>
+            Aristas del canto{' '}
+            {(def.edgeTop || def.edgeBottom || def.edgeRadius != null) && (
+              <a href="#" className="small" style={{ color: '#ffb02e' }} onClick={(e) => (e.preventDefault(), upd({ edgeTop: undefined, edgeBottom: undefined, edgeRadius: undefined }))}>
+                usar el general (R{general})
+              </a>
+            )}
+          </div>
+          {edgeRow('Arriba', top, 'edgeTop')}
+          {edgeRow('Abajo', bottom, 'edgeBottom')}
+        </div>
+      )}
+    </>
   );
 }

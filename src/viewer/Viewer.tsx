@@ -35,6 +35,7 @@ import { toast } from '../ui/widgets';
 import PanelMoveGizmo from './PanelMoveGizmo';
 import { groupOthers, stretchPatches } from './group';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
+import { roundProfile, shapedBoardGeometry } from './boardShape';
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
   natural: { color: '#c9cdd2', metalness: 0.82, roughness: 0.38, brushed: 1 },
@@ -204,7 +205,7 @@ function MirrorFace({ sx, sy, z, radius, outline, tint, kind, onSelect }: { sx: 
   return <primitive object={refl} position={[0, 0, z]} onClick={onSelect} />;
 }
 
-function Board({ min, size: wsize, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches: wnotches, outline: woutline, grain: wgrain, normal }: { grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline']; normal?: 'x' | 'y' }) {
+function Board({ min, size: wsize, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches: wnotches, outline: woutline, grain: wgrain, normal, profile }: { grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline']; normal?: 'x' | 'y'; profile?: Panel['edgeProfile'] }) {
   const pos: Vec3 = [min[0] + wsize[0] / 2, min[1] + wsize[1] / 2, min[2] + wsize[2] / 2 + lift];
   // tabla parada: se arma acostada (espesor en z) y se gira; sin recortes ni forma libre
   const size = useMemo<Vec3>(() => (normal === 'y' ? [wsize[0], wsize[2], wsize[1]] : normal === 'x' ? [wsize[2], wsize[1], wsize[0]] : wsize), [normal, wsize]);
@@ -212,10 +213,17 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
   const notches = normal ? undefined : wnotches;
   const outline = normal ? undefined : woutline;
   const grain = normal ? undefined : wgrain;
-  const nkey = JSON.stringify(notches ?? []) + JSON.stringify(outline ?? []) + (grain ?? '');
+  const nkey = JSON.stringify(notches ?? []) + JSON.stringify(outline ?? []) + (grain ?? '') + JSON.stringify(profile ?? null);
   const gx = grain ? grain === 'x' : undefined;
   const { geo, edges } = useMemo(() => {
     const loc = (notches ?? []).map((n) => ({ c: [(n.min[0] + n.max[0]) / 2 - pos[0], (n.min[1] + n.max[1]) / 2 - pos[1]] as [number, number], s: [n.max[0] - n.min[0], n.max[1] - n.min[1]] as [number, number] }));
+    if (profile || (outline && outline.length >= 3 && radius > 0.05)) {
+      // contorno propio (círculo, esquinas) y/o canto perfilado arriba y abajo
+      const ol: [number, number][] = outline && outline.length >= 3 ? outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]) : [[-size[0] / 2, -size[1] / 2], [size[0] / 2, -size[1] / 2], [size[0] / 2, size[1] / 2], [-size[0] / 2, size[1] / 2]];
+      const base = shapedBoardGeometry(ol, size[2], profile?.top ?? roundProfile(radius), profile?.bottom ?? roundProfile(radius), gx ?? size[0] >= size[1]);
+      const g = loc.length ? notchedBoardGeometry(base, loc, size[2], gx) : base;
+      return { geo: g, edges: new THREE.EdgesGeometry(g, 25) };
+    }
     if (outline && outline.length >= 3) {
       const ol = outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]);
       const g = polygonBoardGeometry(ol, size[2], loc, gx ?? size[0] >= size[1]);
@@ -261,7 +269,7 @@ function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip,
   const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
   return (
     <group name={pn.id} onPointerMove={onMove} onPointerOut={onOut}>
-      <Board normal={pn.normal} grain={pn.grain} notches={pn.notches} outline={pn.outline} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
+      <Board normal={pn.normal} grain={pn.grain} notches={pn.notches} outline={pn.outline} profile={pn.edgeProfile} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
       {pn.inset?.strips.map((st, i) => (
         <Board key={i} normal={pn.normal} grain={pn.grain} min={st.min} size={st.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
       ))}

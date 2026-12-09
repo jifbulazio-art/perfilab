@@ -328,6 +328,10 @@ export interface Panel {
   notches?: { min: [number, number]; max: [number, number] }[];
   /** forma libre: contorno en planta (coordenadas absolutas); min/size es su caja */
   outline?: [number, number][];
+  /** perfil del canto arriba / abajo (si falta: edgeRadius en todas las aristas) */
+  edgeProfile?: { top: EdgeProfile; bottom: EdgeProfile };
+  /** forma para listas y planos: 'circular Ø600', 'esquinas R30'… */
+  shapeNote?: string;
   /** dirección de la veta en la cara (eje del mueble); sin dato: a lo largo del lado más largo */
   grain?: 'x' | 'y';
   /** tabla parada: eje perpendicular a sus caras (sin dato = z, acostada) */
@@ -648,6 +652,25 @@ export interface ExtraPanel {
   insetDrop?: number;
   /** apoyada sobre otra tabla (su cara de arriba o la de una de sus lengüetas): sigue su altura */
   restOn?: { panel: string; edge?: EdgeKey };
+  /** forma en planta (tablas acostadas no caladas): rectángulo (por defecto) o círculo inscripto */
+  shape?: 'rect' | 'circulo';
+  /** esquinas del rectángulo en planta: [x0y0, x1y0, x1y1, x0y1] */
+  corners?: CornerCut[];
+  /** perfil del canto en la arista de arriba y en la de abajo (sin definir = redondeo de aristas) */
+  edgeTop?: EdgeProfile;
+  edgeBottom?: EdgeProfile;
+}
+
+/** Esquina de una tabla en planta: viva, redondeada (radio) o con chaflán (cateto). */
+export interface CornerCut {
+  type: 'recta' | 'radio' | 'chaflan';
+  size: number;
+}
+
+/** Perfil de una arista del canto (arriba o abajo). */
+export interface EdgeProfile {
+  type: 'recto' | 'redondeado' | 'chaflan';
+  size: number;
 }
 
 export interface ExtraGlassSupport {

@@ -33,8 +33,8 @@ function boardWorks(pn: Panel): string[] {
   const w = [...(pn.works ?? [])];
   if (pn.inset) w.push(`Calado perimetral: lengüeta ${r1(pn.inset.tongueThickness)} × ${r1(pn.inset.tongueDepth)} mm (rebaje ${r1(pn.inset.rebateTop)} arriba / ${r1(pn.inset.rebateBottom)} abajo), continua en todo el perímetro`);
   if (pn.notches?.length) w.push(`${pn.notches.length} recorte(s) para que pasen perfiles`);
-  if (pn.outline) w.push(`Forma libre de ${pn.outline.length} lados (medida = rectángulo que la contiene)`);
-  if (pn.edgeRadius) w.push(`Redondeo de aristas R${r1(pn.edgeRadius)}`);
+  if (pn.outline && !pn.shapeNote) w.push(`Forma libre de ${pn.outline.length} lados (medida = rectángulo que la contiene)`);
+  if (pn.edgeRadius && !pn.edgeProfile) w.push(`Redondeo de aristas R${r1(pn.edgeRadius)}`);
   const lk = pn.look;
   if (lk?.edge?.type === 'tapacanto-madera') w.push(`Tapacanto ${lk.edge.species}`);
   else if (lk?.edge?.type === 'tapacanto-melamina') w.push('Tapacanto melamínico');

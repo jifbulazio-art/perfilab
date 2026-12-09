@@ -1,3 +1,4 @@
+import { applyPanelShape } from './panelShape';
 import type { Axis, Catalog, ExtraMember, ExtraPanel, Joint, JointSpec, Member, Panel, PanelLook, PanelPlane, EdgeKey, ProfileModel, Vec3, Warning } from '../domain/types';
 import { AXES, axisIndex, otherAxis, planeAxes, sectionExtents, unit } from '../domain/geometry';
 
@@ -692,6 +693,11 @@ export function extraGlassGap(d: Pick<ExtraPanel, 'glass'>): number {
 
 export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[], existing: Panel[] = [], defaultEdgeRadius = 2, lookOf?: (d: ExtraPanel) => PanelLook): Panel[] {
   const out: Panel[] = [];
+  const shaped = (d: ExtraPanel) => {
+    // forma en planta y perfil del canto de la tabla recién agregada
+    const k = out.length - 1;
+    if (k >= 0 && out[k].key === `tabla-extra-${d.id}`) out[k] = applyPanelShape(out[k], d);
+  };
   /** redondeo de aristas: el de la tabla, o el general (Terminación); vidrio siempre 1 mm */
   const radius = (d: ExtraPanel, T: number, glass: boolean) => (glass ? 1 : Math.max(0, Math.min(d.edgeRadius ?? defaultEdgeRadius, T / 2 - 0.5)));
   const lookFor = (d: ExtraPanel) => {
@@ -880,7 +886,7 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       })() : {}),
     });
   };
-  defs.forEach((d, i) => {
+  const one = (d: ExtraPanel, i: number) => {
     const fail = (msg: string) => warnings.push({ severity: 'advertencia', code: 'tabla-agregada-invalida', message: `Tabla agregada ${i + 1}: ${msg}. No se incluye.`, refs: [] });
     if (d.plane) return planePanel(d, i);
     // límites: elegidos a mano, o el vano junto a la pieza en la que se hizo clic
@@ -998,6 +1004,10 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
       inset: null,
       edgeRadius: radius(d, T, isGlass),
     });
+  };
+  defs.forEach((d, i) => {
+    one(d, i);
+    shaped(d);
   });
   return out;
 }

@@ -36,16 +36,21 @@ export default function PanelHandles({ pkey, model }: { pkey: string; model: Mod
   const ni = axisIndex(normal) as 0 | 1 | 2;
   return (
     <>
-      {(axes as (0 | 1 | 2)[]).flatMap((a) =>
-        ([0, 1] as const).map((side) => (
-          <EdgeHandle key={`${a}${side}`} axis={a} side={side} box={box} ni={ni} other={axes[0] === a ? axes[1] : axes[0]} def={def} parts={parts} model={model} />
-        )),
+      {def.shape === 'circulo' && normal === 'z' ? (
+        // círculo: una sola manija, agranda el diámetro desde el centro
+        <EdgeHandle axis={0} side={1} box={box} ni={2} other={1} def={def} parts={parts} model={model} circle />
+      ) : (
+        (axes as (0 | 1 | 2)[]).flatMap((a) =>
+          ([0, 1] as const).map((side) => (
+            <EdgeHandle key={`${a}${side}`} axis={a} side={side} box={box} ni={ni} other={axes[0] === a ? axes[1] : axes[0]} def={def} parts={parts} model={model} />
+          )),
+        )
       )}
     </>
   );
 }
 
-function EdgeHandle({ axis, side, box, ni, other, def, parts, model }: { axis: 0 | 1 | 2; side: 0 | 1; box: Box; ni: 0 | 1 | 2; other: 0 | 1 | 2; def: ExtraPanel; parts: Panel[]; model: Model }) {
+function EdgeHandle({ axis, side, box, ni, other, def, parts, model, circle }: { axis: 0 | 1 | 2; side: 0 | 1; box: Box; ni: 0 | 1 | 2; other: 0 | 1 | 2; def: ExtraPanel; parts: Panel[]; model: Model; circle?: boolean }) {
   const { camera, gl } = useThree();
   const catalog = useStore((s) => s.catalog);
   const [hot, setHot] = useState(false);
@@ -72,11 +77,22 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model }: { axis: 0
       cadBlock.active = false;
       return;
     }
-    const fixed = box[axis][1 - side];
+    const center: Vec3 = [(box[0][0] + box[0][1]) / 2, (box[1][0] + box[1][1]) / 2, (box[2][0] + box[2][1]) / 2];
+    const fixed = circle ? center[axis] - (box[axis][1] - box[axis][0]) / 2 : box[axis][1 - side];
     const start = box[axis][side];
     const minSize = 20;
     let apply: (at: number) => void;
-    if (d0.plane) {
+    if (circle) {
+      // diámetro = 2 × distancia del centro al borde; queda cuadrada alrededor del mismo centro
+      apply = (at) => {
+        const R = Math.max(minSize / 2, at - center[axis]);
+        const r = (v: number) => Math.round(v * 10) / 10;
+        const a = [r(center[0] - R), r(center[0] + R)] as Rng;
+        const b = [r(center[1] - R), r(center[1] + R)] as Rng;
+        if (d0.plane) useStore.getState().updateExtraPanel(def.id, { plane: { ...d0.plane, u: a, v: b } });
+        else useStore.getState().updateExtraPanel(def.id, { outline: [[a[0], b[0]], [a[1], b[0]], [a[1], b[1]], [a[0], b[1]]] });
+      };
+    } else if (d0.plane) {
       // tabla entre perfiles: cambia el rango del borde sobre su plano
       const P0 = d0.plane;
       const [iu] = planeAxes(P0.normal);
@@ -150,7 +166,7 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model }: { axis: 0
           raf = 0;
           if (!pending) return;
           apply(pending.at);
-          useStore.getState().setAddHint(`${SIZE_NAME[axis]} ${Math.round(Math.abs(pending.at - fixed) * 10) / 10} mm · borde ${EDGE_NAME[axis][side]}${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
+          useStore.getState().setAddHint(`${circle ? 'Diámetro' : SIZE_NAME[axis]} ${Math.round((circle ? 2 * Math.max(minSize / 2, pending.at - center[axis]) : Math.abs(pending.at - fixed)) * 10) / 10} mm${circle ? '' : ` · borde ${EDGE_NAME[axis][side]}`}${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
         });
     };
     const up = () => {
