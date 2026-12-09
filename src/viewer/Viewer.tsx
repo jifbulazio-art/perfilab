@@ -11,7 +11,7 @@ import { memberCenter } from '../engine/assembly';
 import { memberToFixed } from '../engine/freeze';
 import { memberBox, sectionExtents } from '../domain/geometry';
 import { memberMatrix, profileGeometry } from './profileGeometry';
-import { boardOutlineEdges, drilledGeometry, notchedBoardGeometry, polygonBoardGeometry } from './csg';
+import { boardOutlineEdges, drilledGeometry, notchedBoardGeometry, subtractNotches, polygonBoardGeometry } from './csg';
 import { setExportRoot } from '../export/exportRoot';
 import { brushedTexture, panelFaceMaterial, roundedBoardGeometry } from './textures';
 import { applyCopy } from '../ui/copyActions';
@@ -35,7 +35,7 @@ import { toast } from '../ui/widgets';
 import PanelMoveGizmo from './PanelMoveGizmo';
 import { groupOthers, stretchPatches } from './group';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
-import { roundProfile, shapedBoardGeometry } from './boardShape';
+import { roundProfile, shapedBoardGeometry, shapedEdges } from './boardShape';
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
   natural: { color: '#c9cdd2', metalness: 0.82, roughness: 0.38, brushed: 1 },
@@ -221,8 +221,9 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       // contorno propio (círculo, esquinas) y/o canto perfilado arriba y abajo
       const ol: [number, number][] = outline && outline.length >= 3 ? outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]) : [[-size[0] / 2, -size[1] / 2], [size[0] / 2, -size[1] / 2], [size[0] / 2, size[1] / 2], [-size[0] / 2, size[1] / 2]];
       const base = shapedBoardGeometry(ol, size[2], profile?.top ?? roundProfile(radius), profile?.bottom ?? roundProfile(radius), gx ?? size[0] >= size[1]);
-      const g = loc.length ? notchedBoardGeometry(base, loc, size[2], gx) : base;
-      return { geo: g, edges: new THREE.EdgesGeometry(g, 25) };
+      // los recortes se restan a la forma real (no se rearma como rectángulo)
+      const g = loc.length ? subtractNotches(base, loc, size[2]) : base;
+      return { geo: g, edges: shapedEdges(g, base.userData.loops ?? [], loc) };
     }
     if (outline && outline.length >= 3) {
       const ol = outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]);

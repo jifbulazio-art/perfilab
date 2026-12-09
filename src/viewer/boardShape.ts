@@ -175,7 +175,46 @@ export function shapedBoardGeometry(outline: [number, number][], T: number, top:
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.addGroup(sideCount, pos.length / 3 - sideCount, 0);
   g.addGroup(0, sideCount, 1);
+  // contornos reales (para dibujar sólo las aristas de verdad después de restar recortes)
+  g.userData.loops = [...loops.values()];
   return g;
+}
+
+/**
+ * Aristas de una tabla con forma (y recortes): las que no son horizontales (esquinas, chaflanes)
+ * y las horizontales que caen sobre un contorno real o sobre el borde de un recorte; no las
+ * líneas sueltas que deja la triangulación de la resta.
+ */
+export function shapedEdges(geo: THREE.BufferGeometry, loops: [number, number][][], notches: { c: [number, number]; s: [number, number] }[]): THREE.BufferGeometry {
+  const all = new THREE.EdgesGeometry(geo, 25);
+  if (!notches.length) return all;
+  const segs: [number, number, number, number][] = [];
+  for (const L of loops) L.forEach((a, i) => {
+    const b = L[(i + 1) % L.length];
+    segs.push([a[0], a[1], b[0], b[1]]);
+  });
+  for (const n of notches) {
+    const x0 = n.c[0] - n.s[0] / 2, x1 = n.c[0] + n.s[0] / 2, y0 = n.c[1] - n.s[1] / 2, y1 = n.c[1] + n.s[1] / 2;
+    segs.push([x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]);
+  }
+  const onSeg = (x: number, y: number) =>
+    segs.some(([ax, ay, bx, by]) => {
+      const dx = bx - ax, dy = by - ay;
+      const L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      return Math.hypot(ax + t * dx - x, ay + t * dy - y) < 0.2;
+    });
+  const p = all.getAttribute('position');
+  const keep: number[] = [];
+  for (let i = 0; i < p.count; i += 2) {
+    const flat = Math.abs(p.getZ(i) - p.getZ(i + 1)) < 1e-3;
+    if (flat && !(onSeg(p.getX(i), p.getY(i)) && onSeg(p.getX(i + 1), p.getY(i + 1)) && onSeg((p.getX(i) + p.getX(i + 1)) / 2, (p.getY(i) + p.getY(i + 1)) / 2))) continue;
+    keep.push(p.getX(i), p.getY(i), p.getZ(i), p.getX(i + 1), p.getY(i + 1), p.getZ(i + 1));
+  }
+  all.dispose();
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+  return out;
 }
 
 /** Perfil de canto por defecto: el redondeo de aristas en las dos. */

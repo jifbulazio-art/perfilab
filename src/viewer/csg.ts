@@ -146,6 +146,39 @@ const matFace = new THREE.MeshBasicMaterial();
 const matEdge = new THREE.MeshBasicMaterial();
 
 /**
+ * Recortes rectangulares (para que pasen perfiles) restados a una tabla de cualquier forma
+ * (círculo, esquinas, canto perfilado): conserva el contorno y el canto. Grupos 0 = caras, 1 = canto.
+ */
+export function subtractNotches(base: THREE.BufferGeometry, notches: { c: [number, number]; s: [number, number] }[], thickness: number): THREE.BufferGeometry {
+  if (!notches.length) return base;
+  const key = `resta|${base.uuid}|${notches.map((n) => `${n.c.map((v) => v.toFixed(1))}:${n.s.map((v) => v.toFixed(1))}`).join(';')}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  let g = base;
+  try {
+    const ev = new Evaluator();
+    ev.useGroups = true;
+    ev.attributes = ['position', 'normal', 'uv'];
+    let res = new Brush(base, [matFace, matEdge]);
+    res.updateMatrixWorld();
+    for (const n of notches) {
+      const box = new Brush(new THREE.BoxGeometry(n.s[0], n.s[1], thickness + 4), matEdge);
+      box.position.set(n.c[0], n.c[1], 0);
+      box.updateMatrixWorld();
+      res = ev.evaluate(res, box, SUBTRACTION) as Brush;
+    }
+    const mats = (Array.isArray(res.material) ? res.material : [res.material]) as THREE.Material[];
+    for (const gr of res.geometry.groups) gr.materialIndex = mats[gr.materialIndex ?? 0] === matFace ? 0 : 1;
+    g = res.geometry;
+  } catch {
+    /* sin recortes si falla: se ve la tabla entera */
+  }
+  if (cache.size > 300) cache.clear();
+  cache.set(key, g);
+  return g;
+}
+
+/**
  * Tabla de forma libre (contorno local, centrado en la tabla) con recortes
  * rectangulares. Grupos: 0 = caras, 1 = cantos. UV en mm como las otras tablas.
  */
