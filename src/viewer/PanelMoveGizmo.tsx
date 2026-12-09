@@ -9,6 +9,7 @@ import { movePanelPatch, ownGeometryPatch } from '../engine/panelEdit';
 import { extraGlassGap } from '../engine/extraMembers';
 import { cadBlock, dragGuard } from './CadControls';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
+import { groupOthers, movePanelsPatches, movePatches, panelGroupOthers } from './group';
 
 // ============================================================================
 // Mover una tabla agregada (tecla M): flechas en X, Y y Z. De a 5 mm, con imán
@@ -41,12 +42,16 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
     const dcur = (st.current().extraPanels ?? []).find((d) => d.id === def.id);
     if (!dcur) return;
     const own = ownGeometryPatch(dcur, parts);
-    if (own) st.updateExtraPanel(def.id, own);
     const d0: ExtraPanel = { ...dcur, ...(own ?? {}) };
     if (!d0.plane && !(d0.outline && d0.outline.length >= 3)) return;
     cadBlock.active = true;
     const glass = parts[0].look.core === 'vidrio' || parts[0].look.core === 'acrilico';
     const z0 = d0.restOn ? lo[2] - (glass ? extraGlassGap(d0) : 0) : d0.z ?? lo[2] - (glass ? extraGlassGap(d0) : 0);
+    // selección múltiple: las otras tablas y piezas sueltas se mueven lo mismo
+    const pg = panelGroupOthers(project, model, pkey);
+    const mg = groupOthers(project, model, pkey);
+    if (own || Object.keys(pg.own).length) st.updateExtras({}, { ...pg.own, ...(own ? { [def.id]: own } : {}) });
+    const count = 1 + pg.items.length + mg.length;
     // imán: bordes de la tabla contra / a ras de las caras de los perfiles cercanos
     const snaps: { d: number; label: string }[] = [];
     for (const m of model.assembly.members) {
@@ -90,8 +95,8 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
         raf = requestAnimationFrame(() => {
           raf = 0;
           if (!pending) return;
-          useStore.getState().updateExtraPanel(def.id, movePanelPatch(d0, k, pending.d, z0));
-          useStore.getState().setAddHint(`Moviendo la tabla (${NAMES[k]}): ${Math.round(pending.d * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
+          useStore.getState().updateExtras(movePatches(mg, k, pending.d), { ...movePanelsPatches(pg.items, k, pending.d), [def.id]: movePanelPatch(d0, k, pending.d, z0) });
+          useStore.getState().setAddHint(`Moviendo ${count > 1 ? `${count} piezas` : 'la tabla'} (${NAMES[k]}): ${Math.round(pending.d * 10) / 10} mm${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
         });
     };
     const up = () => {

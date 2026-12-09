@@ -98,12 +98,25 @@ export default function BoxSelect({ model }: { model: Model }) {
         }
         if (hit) keys.push(m.key);
       }
-      // tablas: entra si su centro cae dentro del recuadro
+      // tablas: entra si el recuadro toca cualquier parte (una arista o una cara de su caja)
+      const inRect = (q: [number, number]) => q[0] >= rect.x0 && q[0] <= rect.x1 && q[1] >= rect.y0 && q[1] <= rect.y1;
+      const inQuad = (pt: [number, number], Q: [number, number][]) => {
+        let c = false;
+        for (let a = 0, b = Q.length - 1; a < Q.length; b = a++) if (Q[a][1] > pt[1] !== Q[b][1] > pt[1] && pt[0] < ((Q[b][0] - Q[a][0]) * (pt[1] - Q[a][1])) / (Q[b][1] - Q[a][1]) + Q[a][0]) c = !c;
+        return c;
+      };
       if (useStore.getState().flags.showTop)
         for (const pn of model.assembly.panels) {
           if (hidden.has(pn.key)) continue;
-          const q = scr([pn.min[0] + pn.size[0] / 2, pn.min[1] + pn.size[1] / 2, pn.min[2] + pn.size[2] / 2]);
-          if (q && q[0] >= rect.x0 && q[0] <= rect.x1 && q[1] >= rect.y0 && q[1] <= rect.y1) keys.push(pn.key);
+          const [x0, y0, z0] = pn.min;
+          const [x1, y1, z1] = [x0 + pn.size[0], y0 + pn.size[1], z0 + pn.size[2]];
+          const C = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]].map((p) => scr(p as [number, number, number]));
+          if (C.some((q) => !q)) continue;
+          const P = C as [number, number][];
+          const E = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+          const mid: [number, number] = [(rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2];
+          const faces = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+          if (P.some(inRect) || E.some(([a, b]) => segHitsRect(P[a], P[b], rect)) || faces.some((f) => inQuad(mid, f.map((i) => P[i])))) keys.push(pn.key);
         }
       const st = useStore.getState();
       if (keys.length) st.addMulti(keys);

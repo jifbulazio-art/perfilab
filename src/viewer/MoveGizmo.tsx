@@ -7,7 +7,7 @@ import { otherAxis, sectionExtents } from '../domain/geometry';
 import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { cadBlock, dragGuard } from './CadControls';
-import { groupOthers, movePatches } from './group';
+import { groupOthers, movePanelsPatches, movePatches, panelGroupOthers } from './group';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 
 // ============================================================================
@@ -122,9 +122,11 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     const kk = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
     if (field === 'abs') {
       const group = groupOthers(project, model, m.key);
+      const pg = panelGroupOthers(project, model, m.key);
       const st = [...m.start] as Vec3;
       st[kk] += d;
-      useStore.getState().updateExtraMembers({ ...movePatches(group, kk, d), [def.id]: { start: st, length: m.length } });
+      if (Object.keys(pg.own).length) useStore.getState().updateExtras({}, pg.own);
+      useStore.getState().updateExtras({ ...movePatches(group, kk, d), [def.id]: { start: st, length: m.length } }, movePanelsPatches(pg.items, kk as 0 | 1 | 2, d));
     } else useStore.getState().updateExtraMember(def.id, { [field]: (def[field] ?? 0) + d });
     useStore.getState().setAddHint(`Movido ${d > 0 ? '+' : ''}${d} mm en ${axis.toUpperCase()} (${NAMES[axis]}) · podés escribir otro número o seguir arrastrando`);
   };
@@ -153,6 +155,8 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     const tg = targets(axis, field);
     // selección múltiple: las demás piezas sueltas se corren lo mismo
     const group = field === 'abs' ? groupOthers(project, model, m.key) : [];
+    const pg = field === 'abs' ? panelGroupOthers(project, model, m.key) : { items: [], own: {} };
+    if (Object.keys(pg.own).length) useStore.getState().updateExtras({}, pg.own);
     // tolerancia del imán: ~5 px en pantalla, expresada en mm (antes era grande y "pegaba" de a 40 mm)
     const dist = camera.position.distanceTo(toW(c));
     const tol = snapTol(camera, dist);
@@ -197,10 +201,10 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
           if (field === 'abs') {
             const st = [...m.start] as Vec3;
             st[kk] = pending;
-            useStore.getState().updateExtraMembers({ ...movePatches(group, kk, pending - start), [def.id]: { start: st, length: m.length } });
+            useStore.getState().updateExtras({ ...movePatches(group, kk, pending - start), [def.id]: { start: st, length: m.length } }, movePanelsPatches(pg.items, kk as 0 | 1 | 2, pending - start));
           } else useStore.getState().updateExtraMember(def.id, { [field]: pending });
           setSnapAt(snapPt);
-          useStore.getState().setAddHint(`Moviendo ${group.length ? `${group.length + 1} piezas` : m.id} en ${axis.toUpperCase()} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
+          useStore.getState().setAddHint(`Moviendo ${group.length + pg.items.length ? `${group.length + pg.items.length + 1} piezas` : m.id} en ${axis.toUpperCase()} (${NAMES[axis]}): ${Math.round((pending - start) * 10) / 10} mm${label ? ` · imán: ${label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
         });
     };
     const up = () => {

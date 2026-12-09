@@ -93,6 +93,8 @@ interface State {
   setClipboard: (keys: string[]) => void;
   addExtraPanel: (def: Omit<ExtraPanel, 'id'>) => string;
   updateExtraPanel: (id: string, patch: Partial<ExtraPanel>) => void;
+  /** varias piezas y tablas a la vez (un solo paso de deshacer) */
+  updateExtras: (members: Record<string, Partial<ExtraMember>>, panels: Record<string, Partial<ExtraPanel>>) => void;
   addDrawer: (def: Omit<DrawerDef, 'id'>) => string;
   /** sólo vista: cajones abiertos en el 3D */
   drawersOpen: Record<string, boolean>;
@@ -330,6 +332,8 @@ export const useStore = create<State>()(
       },
       updateDrawer: (id, patch) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, drawers: (p.drawers ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
       removeDrawer: (id) => set((s) => ({ selection: null, multi: [], projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, drawers: (p.drawers ?? []).filter((e) => e.id !== id) }) : p)) })),
+      updateExtras: (mp, pp) =>
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (mp[e.id] ? { ...e, ...mp[e.id] } : e)), extraPanels: (p.extraPanels ?? []).map((e) => (pp[e.id] ? { ...e, ...pp[e.id] } : e)) }) : p)) })),
       updateExtraPanel: (id, patch) => set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: (p.extraPanels ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
       addExtraMember: (def) => {
         const id = Math.random().toString(36).slice(2, 8);
