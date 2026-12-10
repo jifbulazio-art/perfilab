@@ -274,6 +274,9 @@ export function boardOutlineEdges(outline: [number, number][], notches: { c: [nu
   return out;
 }
 
+/** redondeo (lijado) del borde de los agujeros y cajeados, en mm */
+export const HOLE_FILLET = 0.8;
+
 export interface BoardHole {
   c: [number, number];
   r: number;
@@ -300,9 +303,20 @@ export function subtractHoles(base: THREE.BufferGeometry, holes: BoardHole[], th
       b.updateMatrixWorld();
       res = ev.evaluate(res, b, SUBTRACTION) as Brush;
     };
+    // borde lijado: cono chico arriba de cada borde visible
+    const rim = (r: number, zTop: number, x: number, y: number) => {
+      const f = HOLE_FILLET;
+      const b = new Brush(new THREE.CylinderGeometry(r + f + 0.5, r, f + 0.5, 32), matEdge);
+      b.rotation.set(Math.PI / 2, 0, 0);
+      b.position.set(x, y, zTop - f + (f + 0.5) / 2);
+      b.updateMatrixWorld();
+      res = ev.evaluate(res, b, SUBTRACTION) as Brush;
+    };
     for (const h of holes) {
       cut(h.r, thickness + 4, 0, h.c[0], h.c[1]);
       if (h.cb) cut(h.cb.r, h.cb.depth + 2, thickness / 2 - h.cb.depth / 2 + 1, h.c[0], h.c[1]);
+      if (h.cb && h.cb.r - h.r > 2 * HOLE_FILLET) rim(h.r, thickness / 2 - h.cb.depth, h.c[0], h.c[1]);
+      rim(h.cb ? h.cb.r : h.r, thickness / 2, h.c[0], h.c[1]);
     }
     const mats = (Array.isArray(res.material) ? res.material : [res.material]) as THREE.Material[];
     for (const gr of res.geometry.groups) gr.materialIndex = mats[gr.materialIndex ?? 0] === matFace ? 0 : 1;
@@ -331,10 +345,10 @@ export function withHoleEdges(edges: THREE.BufferGeometry, holes: BoardHole[], t
   for (const h of holes) {
     ring(h.c[0], h.c[1], h.r, -t);
     if (h.cb) {
-      ring(h.c[0], h.c[1], h.cb.r, t);
+      ring(h.c[0], h.c[1], h.cb.r + HOLE_FILLET, t);
       ring(h.c[0], h.c[1], h.cb.r, t - h.cb.depth);
-      ring(h.c[0], h.c[1], h.r, t - h.cb.depth);
-    } else ring(h.c[0], h.c[1], h.r, t);
+      ring(h.c[0], h.c[1], h.r + (h.cb.r - h.r > 2 * HOLE_FILLET ? HOLE_FILLET : 0), t - h.cb.depth);
+    } else ring(h.c[0], h.c[1], h.r + HOLE_FILLET, t);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -370,7 +384,85 @@ export function holedBoardGeometry(outline: [number, number][], thickness: numbe
     g.computeVertexNormals();
     return g;
   };
-  const parts = cb > 0 ? [slab(-thickness / 2, thickness - cb, (h) => h.r), slab(thickness / 2 - cb, cb, (h) => (h.cb ? h.cb.r : h.r))] : [slab(-thickness / 2, thickness, (h) => h.r)];
+  // borde lijado de los agujeros: se saca la tapa de arriba de la capa, se bajan las paredes de los
+  // agujeros visibles HOLE_FILLET y se agrega una tapa nueva con los agujeros agrandados + el cuarto de caña
+  const fillet = (g: THREE.BufferGeometry, topZ: number, radius: (h: BoardHole) => number, vis: (h: BoardHole) => boolean) => {
+    const f = HOLE_FILLET;
+    const fh = holes.filter((h) => vis(h) && radius(h) > f);
+    if (!fh.length) return g;
+    const pos = g.getAttribute('position');
+    const caps: number[] = [];
+    const sides: number[] = [];
+    for (const gr of g.groups) {
+      for (let i = gr.start; i < gr.start + gr.count; i += 3) {
+        const tri: number[] = [];
+        let allTop = true;
+        for (let k = 0; k < 3; k++) {
+          let z = pos.getZ(i + k);
+          const x = pos.getX(i + k), y = pos.getY(i + k);
+          if (Math.abs(z - topZ) > 1e-4) allTop = false;
+          else if (gr.materialIndex !== 0 && fh.some((h) => Math.abs(Math.hypot(x - h.c[0], y - h.c[1]) - radius(h)) < 0.05)) z = topZ - f;
+          tri.push(x, y, z);
+        }
+        if (gr.materialIndex === 0 && allTop) continue;
+        (gr.materialIndex === 0 ? caps : sides).push(...tri);
+      }
+    }
+    // tapa nueva
+    const sh = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
+    for (const h of holes) {
+      const path = new THREE.Path();
+      path.absarc(h.c[0], h.c[1], radius(h) + (fh.includes(h) ? f : 0), 0, Math.PI * 2, true);
+      sh.holes.push(path);
+    }
+    const cap = new THREE.ShapeGeometry(sh, 32).toNonIndexed();
+    const cp = cap.getAttribute('position');
+    for (let i = 0; i < cp.count; i += 3) {
+      const a = [0, 1, 2].map((k) => [cp.getX(i + k), cp.getY(i + k)]);
+      const cr = (a[1][0] - a[0][0]) * (a[2][1] - a[0][1]) - (a[1][1] - a[0][1]) * (a[2][0] - a[0][0]);
+      for (const k of cr >= 0 ? [0, 1, 2] : [0, 2, 1]) caps.push(a[k][0], a[k][1], topZ);
+    }
+    cap.dispose();
+    // cuarto de caña: mismos puntos que la pared (getPoints(32) del mismo arco)
+    const steps = 4;
+    for (const h of fh) {
+      const R = radius(h);
+      const path = new THREE.Path();
+      path.absarc(h.c[0], h.c[1], R, 0, Math.PI * 2, true);
+      const ring = path.getPoints(32);
+      const at = (q: THREE.Vector2, j: number): [number, number, number] => {
+        const phi = (j / steps) * (Math.PI / 2);
+        const dx = q.x - h.c[0], dy = q.y - h.c[1];
+        const L = Math.hypot(dx, dy) || 1;
+        const rr = R + f - f * Math.cos(phi);
+        return [h.c[0] + (dx / L) * rr, h.c[1] + (dy / L) * rr, topZ - f + f * Math.sin(phi)];
+      };
+      for (let k = 0; k < ring.length - 1; k++) {
+        for (let j = 0; j < steps; j++) {
+          const a = at(ring[k], j), b = at(ring[k + 1], j), c = at(ring[k + 1], j + 1), d = at(ring[k], j + 1);
+          // normal hacia el eje del agujero y hacia arriba
+          const mx = (a[0] + c[0]) / 2 - h.c[0], my = (a[1] + c[1]) / 2 - h.c[1];
+          const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+          const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          const out = -(nx * mx + ny * my) + nz >= 0;
+          const quad = out ? [a, b, c, a, c, d] : [a, c, b, a, d, c];
+          for (const v of quad) sides.push(...v);
+        }
+      }
+    }
+    g.dispose();
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute([...caps, ...sides], 3));
+    out.addGroup(0, caps.length / 3, 0);
+    out.addGroup(caps.length / 3, sides.length / 3, 1);
+    out.computeVertexNormals();
+    return out;
+  };
+  const parts =
+    cb > 0
+      ? [fillet(slab(-thickness / 2, thickness - cb, (h) => h.r), thickness / 2 - cb, (h) => h.r, (h) => !!h.cb && h.cb.r - h.r > 2 * HOLE_FILLET), fillet(slab(thickness / 2 - cb, cb, (h) => (h.cb ? h.cb.r : h.r)), thickness / 2, (h) => (h.cb ? h.cb.r : h.r), () => true)]
+      : [fillet(slab(-thickness / 2, thickness, (h) => h.r), thickness / 2, (h) => h.r, () => true)];
   // unir conservando los grupos (0 = tapas, 1 = cantos y paredes de los agujeros)
   const P: number[] = [], N: number[] = [], U: number[] = [];
   const sides: { p: number[]; n: number[]; u: number[] } = { p: [], n: [], u: [] };

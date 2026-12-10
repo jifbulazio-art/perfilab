@@ -47,3 +47,18 @@ it('recortes: llevan sólo el redondeo chico general, no el chaflán decorativo 
   expect(wallGap).toBeCloseTo(18, 0); // 40 − (20 + 2): el borde de la ranura abajo se mete 2, no 12
   expect(rMin).toBeGreaterThan(0);
 });
+
+it('borde de los agujeros lijado: la tapa de arriba empieza 0.8 mm afuera del agujero', async () => {
+  const { holedBoardGeometry, HOLE_FILLET } = await import('../../viewer/csg');
+  const g = holedBoardGeometry([[-100, -100], [100, -100], [100, 100], [-100, 100]], 25, [{ c: [0, 0], r: 4.5, cb: { r: 7, depth: 8.5 } }]);
+  const pos = g.getAttribute('position');
+  let minTop = Infinity;
+  let fil = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const r = Math.hypot(pos.getX(i), pos.getY(i));
+    if (Math.abs(pos.getZ(i) - 12.5) < 1e-4) minTop = Math.min(minTop, r);
+    if (pos.getZ(i) > 12.5 - HOLE_FILLET + 0.01 && pos.getZ(i) < 12.5 - 0.01) fil++;
+  }
+  expect(minTop).toBeCloseTo(7 + HOLE_FILLET, 1);
+  expect(fil).toBeGreaterThan(0);
+});

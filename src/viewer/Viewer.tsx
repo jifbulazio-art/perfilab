@@ -218,7 +218,7 @@ function MirrorFace({ sx, sy, z, radius, outline, tint, kind, onSelect }: { sx: 
   return <primitive object={refl} position={[0, 0, z]} onClick={onSelect} />;
 }
 
-function Board({ min, size: wsize, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches: wnotches, outline: woutline, grain: wgrain, normal, profile, holes: wholes }: { holes?: Panel['holes']; grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline']; normal?: 'x' | 'y'; profile?: Panel['edgeProfile'] }) {
+function Board({ min, size: wsize, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches: wnotches, outline: woutline, grain: wgrain, normal, profile, holes: wholes, xray }: { xray?: boolean; holes?: Panel['holes']; grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline']; normal?: 'x' | 'y'; profile?: Panel['edgeProfile'] }) {
   const pos: Vec3 = [min[0] + wsize[0] / 2, min[1] + wsize[1] / 2, min[2] + wsize[2] / 2 + lift];
   // tabla parada: se arma acostada (espesor en z) y se gira; sin recortes ni forma libre
   const size = useMemo<Vec3>(() => (normal === 'y' ? [wsize[0], wsize[2], wsize[1]] : normal === 'x' ? [wsize[2], wsize[1], wsize[0]] : wsize), [normal, wsize]);
@@ -271,6 +271,12 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       x.clippingPlanes = clip;
       // seleccionada: tinte amarillo (no mientras se previsualiza una terminación)
       if (tint) x.emissive = new THREE.Color('#5a3a00');
+      // Transparente (rayos X): las tablas también
+      if (xray) {
+        x.transparent = true;
+        x.opacity = Math.min(x.opacity, 0.25);
+        x.depthWrite = false;
+      }
       // vidrio/acrílico apoyado directo: que no "pelee" con la cara de la tabla que toca
       if (look.core === 'vidrio' || look.core === 'acrilico') {
         x.polygonOffset = true;
@@ -279,7 +285,7 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       }
     }
     return m;
-  }, [look, size, textured, seed, technical, tint, clip]);
+  }, [look, size, textured, seed, technical, tint, clip, xray]);
   return (
     <group position={pos} rotation={rot}>
       {technical ? (
@@ -287,7 +293,7 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
           <meshBasicMaterial color={selected ? '#ffe3a6' : '#ffffff'} transparent opacity={0.35} clippingPlanes={clip} depthWrite={false} />
         </mesh>
       ) : (
-        <mesh geometry={geo} material={mats!} onClick={onSelect} castShadow={look.core !== 'vidrio' && look.core !== 'acrilico'} receiveShadow renderOrder={look.core === 'vidrio' || look.core === 'acrilico' ? 2 : 0} />
+        <mesh geometry={geo} material={mats!} onClick={onSelect} castShadow={!xray && look.core !== 'vidrio' && look.core !== 'acrilico'} receiveShadow renderOrder={look.core === 'vidrio' || look.core === 'acrilico' ? 2 : 0} />
       )}
       {!technical && look.core === 'vidrio' && String(look.coreSpecies).startsWith('espejo') && clip.length === 0 && (
         <MirrorFace sx={size[0]} sy={size[1]} z={size[2] / 2 + 0.3} radius={radius} outline={outline?.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number])} tint={tint} kind={String(look.coreSpecies)} onSelect={onSelect} />
@@ -299,14 +305,14 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
   );
 }
 
-function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip, onMove, onOut }: { pn: Panel; explode: number; technical: boolean; textured: boolean; selected: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void; clip: THREE.Plane[]; onMove?: (e: ThreeEvent<PointerEvent>) => void; onOut?: () => void }) {
+function PanelMesh({ pn, explode, technical, textured, selected, onSelect, clip, onMove, onOut, xray }: { xray?: boolean; pn: Panel; explode: number; technical: boolean; textured: boolean; selected: boolean; onSelect: (e: ThreeEvent<MouseEvent>) => void; clip: THREE.Plane[]; onMove?: (e: ThreeEvent<PointerEvent>) => void; onOut?: () => void }) {
   const lift = explode * 350;
   const seed = pn.id.charCodeAt(2) + pn.id.charCodeAt(1);
   return (
     <group name={pn.id} onPointerMove={onMove} onPointerOut={onOut}>
-      <Board holes={pn.holes} normal={pn.normal} grain={pn.grain} notches={pn.notches} outline={pn.outline} profile={pn.edgeProfile} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} />
+      <Board holes={pn.holes} normal={pn.normal} grain={pn.grain} notches={pn.notches} outline={pn.outline} profile={pn.edgeProfile} radius={pn.edgeRadius ?? 0} min={pn.min} size={pn.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed} lift={lift} onSelect={onSelect} xray={xray} />
       {pn.inset?.strips.map((st, i) => (
-        <Board key={i} normal={pn.normal} grain={pn.grain} min={st.min} size={st.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} />
+        <Board key={i} normal={pn.normal} grain={pn.grain} min={st.min} size={st.size} look={pn.look} textured={textured} technical={technical} selected={selected} clip={clip} seed={seed + i} lift={lift} onSelect={onSelect} xray={xray} />
       ))}
     </group>
   );
@@ -1372,6 +1378,7 @@ export default function Viewer({ model }: { model: Model }) {
                 textured={flags.textures}
                 key={pn.key}
                 pn={pn}
+                xray={flags.xray}
                 explode={flags.explode}
                 technical={flags.technical}
                 clip={clipPlanes}
