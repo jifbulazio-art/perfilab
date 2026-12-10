@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, type PersistStorage } from 'zustand/middleware';
 import { baseDesignName } from './designGroups';
 import type { Catalog, DrawerDef, ExtraMember, ExtraPanel, FreeScrew, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
@@ -200,6 +200,49 @@ interface State {
 
   addRemnants: (r: RemnantPiece[]) => void;
   removeRemnant: (id: string) => void;
+}
+
+/**
+ * Guardado en el navegador sin trabar: mientras se arrastra o se escribe, cada cambio
+ * pisaba todo el almacenamiento (diseños, miniaturas, catálogo) en cada cuadro. Ahora se
+ * escribe una vez, un instante después del último cambio (y siempre al cerrar la página).
+ */
+function lazyStorage<S>(): PersistStorage<S> | undefined {
+  if (typeof localStorage === 'undefined') return undefined;
+  let pending: { name: string; value: unknown } | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (!pending) return;
+    const { name, value } = pending;
+    pending = null;
+    try {
+      localStorage.setItem(name, JSON.stringify(value));
+    } catch (e) {
+      console.error('PerfiLab: no se pudo guardar en el navegador', e);
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', flush);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
+  }
+  return {
+    getItem: (name) => {
+      const raw = localStorage.getItem(name);
+      return raw ? JSON.parse(raw) : null;
+    },
+    setItem: (name, value) => {
+      pending = { name, value };
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(flush, 400);
+    },
+    removeItem: (name) => {
+      pending = null;
+      localStorage.removeItem(name);
+    },
+  };
 }
 
 const first = newProjectFromTypology('escritorio', 'Escritorio de referencia 1500×700');
@@ -724,6 +767,7 @@ export const useStore = create<State>()(
     {
       name: 'perfilab-v1',
       version: 13,
+      storage: lazyStorage(),
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {

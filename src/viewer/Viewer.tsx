@@ -41,6 +41,8 @@ import { hideMemberPrims, rotatePrims, viewToW } from './rotation';
 import { rotationOf } from '../state/store';
 import type { ViewRotation } from '../domain/types';
 
+const NO_CLIP: THREE.Plane[] = [];
+
 /** giro sólo de vista alrededor de un eje vertical (en coordenadas del dominio) */
 function RotWrap({ r, children }: { r?: ViewRotation; children: React.ReactNode }) {
   if (!r || !r.angle) return <>{children}</>;
@@ -222,7 +224,10 @@ function MirrorFace({ sx, sy, z, radius, outline, tint, kind, onSelect }: { sx: 
 function Board({ min, size: wsize, look, textured, technical, selected, clip, seed, lift, onSelect, radius = 0, notches: wnotches, outline: woutline, grain: wgrain, normal, profile, holes: wholes, xray }: { xray?: boolean; holes?: Panel['holes']; grain?: 'x' | 'y'; min: Vec3; size: Vec3; look: Panel['look']; textured: boolean; technical: boolean; selected: boolean; clip: THREE.Plane[]; seed: number; lift: number; onSelect: (e: ThreeEvent<MouseEvent>) => void; radius?: number; notches?: Panel['notches']; outline?: Panel['outline']; normal?: 'x' | 'y'; profile?: Panel['edgeProfile'] }) {
   const pos: Vec3 = [min[0] + wsize[0] / 2, min[1] + wsize[1] / 2, min[2] + wsize[2] / 2 + lift];
   // tabla parada: se arma acostada (espesor en z) y se gira; sin recortes ni forma libre
-  const size = useMemo<Vec3>(() => (normal === 'y' ? [wsize[0], wsize[2], wsize[1]] : normal === 'x' ? [wsize[2], wsize[1], wsize[0]] : wsize), [normal, wsize]);
+  // claves por valor: las tablas que no cambiaron no rehacen su geometría ni sus materiales
+  const wkey = wsize.join(',');
+  const mkey = min.join(',');
+  const size = useMemo<Vec3>(() => (normal === 'y' ? [wsize[0], wsize[2], wsize[1]] : normal === 'x' ? [wsize[2], wsize[1], wsize[0]] : wsize), [normal, wkey]); // eslint-disable-line react-hooks/exhaustive-deps
   const rot: [number, number, number] = normal === 'y' ? [Math.PI / 2, 0, 0] : normal === 'x' ? [0, -Math.PI / 2, 0] : [0, 0, 0];
   const notches = normal ? undefined : wnotches;
   const outline = normal ? undefined : woutline;
@@ -244,7 +249,7 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
     if (!hl.length) return r;
     return { geo: subtractHoles(r.geo, hl, size[2]), edges: withHoleEdges(r.edges, hl, size[2]) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size, radius, nkey, min, normal]);
+  }, [size, radius, nkey, mkey, normal]);
   function raw() {
     const loc = (notches ?? []).map((n) => ({ c: [(n.min[0] + n.max[0]) / 2 - pos[0], (n.min[1] + n.max[1]) / 2 - pos[1]] as [number, number], s: [n.max[0] - n.min[0], n.max[1] - n.min[1]] as [number, number] }));
     const rectOl: [number, number][] = [[-size[0] / 2, -size[1] / 2], [size[0] / 2, -size[1] / 2], [size[0] / 2, size[1] / 2], [-size[0] / 2, size[1] / 2]];
@@ -265,6 +270,7 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
   }
   const previewing = useStore((s) => !!s.preview || s.pickOpen);
   const tint = selected && !previewing;
+  const lookKey = JSON.stringify(look);
   const mats = useMemo(() => {
     if (technical) return null;
     const m = [panelFaceMaterial(look, 'face', size[2], textured, seed), panelFaceMaterial(look, 'edge', size[2], textured, seed)];
@@ -296,7 +302,7 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       }
     }
     return m;
-  }, [look, size, textured, seed, technical, tint, clip, xray]);
+  }, [lookKey, size, textured, seed, technical, tint, clip, xray]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <group position={pos} rotation={rot}>
       {technical ? (
@@ -1137,7 +1143,7 @@ export default function Viewer({ model }: { model: Model }) {
   const center: Vec3 = empty ? [600, 300, 350] : [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   const size = empty ? 1400 : Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 300);
 
-  const clipPlanes = useMemo(() => (flags.clip ? [new THREE.Plane(new THREE.Vector3(-1, 0, 0), min[0] + flags.clipPos * (max[0] - min[0]))] : []), [flags.clip, flags.clipPos, min, max]);
+  const clipPlanes = useMemo(() => (flags.clip ? [new THREE.Plane(new THREE.Vector3(-1, 0, 0), min[0] + flags.clipPos * (max[0] - min[0]))] : NO_CLIP), [flags.clip, flags.clipPos, flags.clip ? min[0] : 0, flags.clip ? max[0] : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   const hidden = new Set(flags.hidden);
