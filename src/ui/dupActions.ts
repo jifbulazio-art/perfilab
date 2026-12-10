@@ -72,6 +72,12 @@ export function duplicateSelection(mirror?: 'x' | 'y', keys = selectedKeys()) {
       const ng = [...new Set(g.keys.map((k) => map.get(k) ?? map.get(k.split('~')[0])).filter((k): k is string => !!k))];
       if (ng.length > 1) useStore.getState().groupKeys(ng);
     }
+    // y las copias de piezas giradas quedan giradas igual
+    const rots = st.current().rotations ?? [];
+    const extra = rots
+      .map((r) => ({ id: Math.random().toString(36).slice(2, 8), angle: r.angle, pivot: r.pivot, keys: [...new Set(r.keys.map((k) => map.get(k) ?? map.get(k.split('~')[0])).filter((k): k is string => !!k))] }))
+      .filter((r) => r.keys.length);
+    if (extra.length) useStore.getState().updateProject({ rotations: [...(useStore.getState().current().rotations ?? []), ...extra] });
   }
   const all = [...nk, ...np];
   if (!all.length) return toast(mirror ? 'Del otro lado ya hay piezas iguales: no hace falta espejar' : 'No se pudo duplicar');

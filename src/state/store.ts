@@ -270,6 +270,9 @@ export const useStore = create<State>()(
       toggleMulti: (key, single) =>
         set((s) => {
           const cur = s.projects.find((p) => p.id === s.currentId);
+          // Ctrl+clic con un grupo entero elegido: entra al grupo y queda sólo esa pieza
+          const g0 = single && cur ? groupOf(cur, key) : undefined;
+          if (g0 && s.multi.length === g0.keys.length && g0.keys.every((k) => s.multi.includes(k))) return { multi: [], selection: { kind: kindOfKey(key), key }, moveMode: false };
           const whole = (k: string) => (!single && cur && groupOf(cur, k)?.keys) || [k];
           const base = s.multi.length ? s.multi : s.selection?.kind === 'member' || s.selection?.kind === 'panel' ? whole(s.selection.key) : [];
           const ks = whole(key);
@@ -357,6 +360,9 @@ export const useStore = create<State>()(
       pickPiece: (key) => {
         const g = groupOf(get().current(), key);
         if (!g) return get().select({ kind: kindOfKey(key), key });
+        // el grupo ya estaba elegido: el segundo clic entra al grupo y elige sólo esa pieza
+        const m = get().multi;
+        if (m.length > 1 && g.keys.every((k) => m.includes(k)) && m.some((k) => pieceBase(k) === pieceBase(key))) return get().select({ kind: kindOfKey(key), key });
         set({ selection: { kind: kindOfKey(key), key }, multi: g.keys.length > 1 ? [...g.keys] : [], moveMode: false });
       },
       groupKeys: (keys) => {

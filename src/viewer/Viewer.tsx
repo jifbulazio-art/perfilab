@@ -36,7 +36,7 @@ import PanelMoveGizmo from './PanelMoveGizmo';
 import { groupOthers, stretchPatches } from './group';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 import { roundProfile, shapedNotchedGeometry } from './boardShape';
-import { rotatePrims } from './rotation';
+import { hideMemberPrims, rotatePrims, viewToW } from './rotation';
 import { rotationOf } from '../state/store';
 import type { ViewRotation } from '../domain/types';
 
@@ -397,15 +397,15 @@ function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; m
   tip[i] = sign > 0 ? m.start[i] + m.length : m.start[i];
   const dirV: Vec3 = [0, 0, 0];
   dirV[i] = sign;
-  const toW = (v: Vec3) => new THREE.Vector3(v[0], v[2], -v[1]);
   const onDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     cadBlock.active = true;
     const el = gl.domElement;
     const ray = new THREE.Raycaster();
-    const P0 = toW(tip);
-    const U = toW(dirV).normalize();
+    const vw = viewToW(rotationOf(useStore.getState().current(), m.key));
+    const P0 = vw.pt(tip);
+    const U = vw.dir(dirV).normalize();
     // caras de otras piezas sobre el eje (para el imán)
     const faces: { at: number; key?: string; label: string; guide?: Vec3 }[] = [];
     if (original && Math.abs(original - m.length) > 0.5) faces.push({ at: original, label: 'largo original' });
@@ -1064,7 +1064,9 @@ export default function Viewer({ model }: { model: Model }) {
   const accPrimsRaw = useMemo(() => buildAccessories(model.assembly, catalog, capColor), [model.assembly, catalog, capColor]);
   // los topes de una tabla oculta (y los rieles de un cajón oculto) se ocultan con ella
   const visibleAcc = useMemo(() => {
-    const accPrims = project.rotations?.length ? rotatePrims(accPrimsRaw, project.rotations, model.assembly, catalog) : accPrimsRaw;
+    const hidM = new Set(flags.hidden.filter((k) => model.assembly.members.some((m) => m.key === k)));
+    const shown = hidM.size ? hideMemberPrims(accPrimsRaw, hidM, model.assembly, catalog) : accPrimsRaw;
+    const accPrims = project.rotations?.length ? rotatePrims(shown, project.rotations, model.assembly, catalog) : shown;
     if (!flags.showTop) return accPrims.filter((p) => !p.owner);
     const hid = new Set(flags.hidden);
     if (!hid.size) return accPrims;
@@ -1160,7 +1162,7 @@ export default function Viewer({ model }: { model: Model }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={() => clickAllowed() && (tool === 'agregar' ? setCand(null) : tool === 'tabla' ? setTcand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
+    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={(ev) => clickAllowed() && !(tool === 'seleccionar' && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) && (tool === 'agregar' ? setCand(null) : tool === 'tabla' ? setTcand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
       <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} enablePan={false} />
       <CadControls />
@@ -1271,7 +1273,7 @@ export default function Viewer({ model }: { model: Model }) {
                   }
                   return;
                 }
-                if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(m.key);
+                if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(m.key, !e.nativeEvent.shiftKey);
                 useStore.getState().pickPiece(m.key);
               }}
               onMove={onMemberMove(m.key)}
@@ -1290,11 +1292,11 @@ export default function Viewer({ model }: { model: Model }) {
             p={{ id: 'ghost-screw', kind: 'screw', group: 'escuadras-libres', origin: scand.from, u: [(scand.from[0] - scand.to[0]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[1] - scand.to[1]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[2] - scand.to[2]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number]))], length: Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), d: 8, dk: 13, k: 8, head: 'allen' }}
           />
         )}
-        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && !rotationOf(project, selection.key)?.angle && (() => {
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && (() => {
           const sm = asm.members.find((x) => x.key === selection.key);
-          return sm ? (useStore.getState().moveMode ? <MoveGizmo key={sm.key} m={sm} model={model} /> : <StretchHandle key={sm.key} m={sm} model={model} />) : null;
+          return sm ? <RotWrap r={rotationOf(project, sm.key)}>{useStore.getState().moveMode ? <MoveGizmo key={sm.key} m={sm} model={model} /> : <StretchHandle key={sm.key} m={sm} model={model} />}</RotWrap> : null;
         })()}
-        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'panel' && selection.key.startsWith('tabla-extra-') && !rotationOf(project, selection.key)?.angle && (useStore.getState().moveMode ? <PanelMoveGizmo key={selection.key} pkey={selection.key} model={model} /> : <PanelHandles key={selection.key} pkey={selection.key} model={model} />)}
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'panel' && selection.key.startsWith('tabla-extra-') && <RotWrap r={rotationOf(project, selection.key)}>{useStore.getState().moveMode ? <PanelMoveGizmo key={selection.key} pkey={selection.key} model={model} /> : <PanelHandles key={selection.key} pkey={selection.key} model={model} />}</RotWrap>}
         {spot.points.map((pt, i) => (
           <WarnMarker key={i} p={pt.p} color={pt.severity === 'error' ? '#ff3b3b' : pt.severity === 'advertencia' ? '#ffa62b' : '#4aa3ff'} />
         ))}
@@ -1404,7 +1406,7 @@ export default function Viewer({ model }: { model: Model }) {
                     return;
                   }
                   if (useStore.getState().copyPick?.what === 'tabla') return void import('../ui/RightPanel').then(({ applyPanelCopy }) => applyPanelCopy(pn.key));
-                  if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(pn.key);
+                  if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(pn.key, !e.nativeEvent.shiftKey);
                   useStore.getState().pickPiece(pn.key);
                 }}
                 onMove={onPanelMove(pn)}

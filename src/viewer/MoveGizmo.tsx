@@ -1,3 +1,5 @@
+import { viewToW } from './rotation';
+import { rotationOf } from '../state/store';
 import { useEffect, useRef, useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
@@ -55,7 +57,6 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
   const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
   const c: Vec3 = [...m.start];
   c[i] += m.length / 2;
-  const toW = (v: Vec3) => new THREE.Vector3(v[0], v[2], -v[1]);
   const L = 90;
 
   /** Puntos de imán sobre el eje (coordenada del mueble) con su nombre. */
@@ -147,8 +148,9 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     const ray = new THREE.Raycaster();
     const u: Vec3 = [0, 0, 0];
     u[axis === 'x' ? 0 : axis === 'y' ? 1 : 2] = 1;
-    const P0 = toW(c);
-    const U = toW(u).normalize();
+    const vw = viewToW(rotationOf(useStore.getState().current(), m.key));
+    const P0 = vw.pt(c);
+    const U = vw.dir(u).normalize();
     const kk = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
     const start = field === 'abs' ? m.start[kk] : def[field];
     const w0 = c[kk]; // coordenada del centro del perfil al empezar
@@ -158,7 +160,7 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     const pg = field === 'abs' ? panelGroupOthers(project, model, m.key) : { items: [], own: {} };
     if (Object.keys(pg.own).length) useStore.getState().updateExtras({}, pg.own);
     // tolerancia del imán: ~5 px en pantalla, expresada en mm (antes era grande y "pegaba" de a 40 mm)
-    const dist = camera.position.distanceTo(toW(c));
+    const dist = camera.position.distanceTo(P0);
     const tol = snapTol(camera, dist);
     let t0: number | null = null;
     let raf = 0;

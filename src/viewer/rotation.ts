@@ -1,4 +1,5 @@
 import type { Assembly, Catalog, Vec3, ViewRotation } from '../domain/types';
+import * as THREE from 'three';
 import { memberBox } from '../domain/geometry';
 import type { AccPrim } from '../engine/accessories';
 
@@ -95,5 +96,57 @@ export function rotatePrims(prims: AccPrim[], rots: ViewRotation[], asm: Assembl
     const a = anchor(p);
     const hit = regs.find((x) => inside(a, x.reg!));
     return hit ? rotatePrim(p, hit.r.angle, hit.r.pivot) : p;
+  });
+}
+
+/** de coordenadas del mueble a three, teniendo en cuenta el giro de vista (para arrastrar manijas de piezas giradas) */
+export function viewToW(r?: ViewRotation | null) {
+  const a = r?.angle ? (r.angle * Math.PI) / 180 : 0;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const px = r?.pivot[0] ?? 0;
+  const py = r?.pivot[1] ?? 0;
+  const pt = (v: Vec3) => {
+    const x = px + (v[0] - px) * c - (v[1] - py) * s;
+    const y = py + (v[0] - px) * s + (v[1] - py) * c;
+    return new THREE.Vector3(x, v[2], -y);
+  };
+  const dir = (v: Vec3) => new THREE.Vector3(v[0] * c - v[1] * s, v[2], -(v[0] * s + v[1] * c));
+  return { pt, dir };
+}
+
+/** herrajes de perfiles ocultos: se ocultan con ellos (uniones con alguna pieza oculta, patas/tapas de la pieza, o por posición) */
+export function hideMemberPrims(prims: AccPrim[], hidden: Set<string>, asm: Assembly, cat: Catalog): AccPrim[] {
+  const hid = asm.members.filter((m) => hidden.has(m.key));
+  if (!hid.length) return prims;
+  const vis = asm.members.filter((m) => !hidden.has(m.key));
+  const boxOf = (m: (typeof asm.members)[number], e: number) => {
+    const p = cat.profiles.find((x) => x.id === m.profileId);
+    if (!p) return null;
+    const b = memberBox(m, p);
+    return { min: b.min.map((v) => v - e) as Vec3, max: b.max.map((v) => v + e) as Vec3 };
+  };
+  const hidBoxes = hid.map((m) => boxOf(m, 30)).filter((b): b is NonNullable<typeof b> => !!b);
+  const visBoxes = vis.map((m) => boxOf(m, 1)).filter((b): b is NonNullable<typeof b> => !!b);
+  const hidIds = new Set(hid.map((m) => m.id));
+  const byKey = new Map(asm.joints.map((j) => [j.key, j]));
+  const jointHidden = (j?: { a: string; b: string }) => !!j && (hidden.has(j.a) || hidden.has(j.b));
+  // claves de unión que no están en la lista (p. ej. "esq:A|B|0"): se leen las piezas del nombre
+  const keyHidden = (k: string) => {
+    const j = byKey.get(k);
+    if (j) return jointHidden(j);
+    return k.replace(/^[a-z]+:/, '').split('|').some((x) => hidden.has(x));
+  };
+  const byId = new Map(asm.joints.map((j) => [j.id, j]));
+  return prims.filter((p) => {
+    const r = p.info?.ref;
+    if (r?.type === 'bracket') return !keyHidden(r.jointKey);
+    if (r?.type === 'screw') return r.jointKey ? !keyHidden(r.jointKey) : !jointHidden(byId.get(r.jointId));
+    if (r?.type === 'foot' || r?.type === 'cap') return !hidIds.has(r.memberId);
+    if ('pick' in p && p.pick) return !keyHidden(p.pick.jointKey);
+    for (const j of asm.joints) if (p.id.includes(j.key)) return !jointHidden(j);
+    if (p.owner) return true;
+    const a = anchor(p);
+    return !(hidBoxes.some((b) => inside(a, b)) && !visBoxes.some((b) => inside(a, b)));
   });
 }

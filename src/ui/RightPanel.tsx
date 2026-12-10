@@ -176,7 +176,10 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
     <Section title={`${ms.length} piezas seleccionadas`}>
       <div className="small" style={{ marginBottom: 8, lineHeight: 1.6 }}>
         {ms.map((m) => (
-          <span key={m.key} className="pid" style={{ marginRight: 6, cursor: 'pointer' }} title={`${m.label} · ${Math.round(m.length)} mm · clic para sacarla de la selección`} onClick={() => st.toggleMulti(m.key, true)}>
+          <span key={m.key} className="pid" style={{ marginRight: 6, cursor: 'pointer' }} title={`${m.label} · ${Math.round(m.length)} mm · clic para sacarla de la selección`} onClick={() => {
+            const rest = useStore.getState().multi.filter((k) => k !== m.key);
+            useStore.setState({ multi: rest.length > 1 ? rest : [], selection: rest.length ? { kind: kindOfKey(rest[rest.length - 1]), key: rest[rest.length - 1] } : null, moveMode: false });
+          }}>
             {m.id}
           </span>
         ))}

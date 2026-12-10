@@ -66,9 +66,49 @@ it('Shift+clic suma y saca grupos enteros; copiar y pegar mantiene los grupos', 
   expect([...st().multi].sort()).toEqual(['pata-F1', 'pata-F2', 'pata-T1', 'pata-T2', 'tabla']);
   st().toggleMulti('pata-T2');
   expect([...st().multi].sort()).toEqual(['pata-F1', 'pata-F2']);
+  // Ctrl+clic (single) sobre una pieza de un grupo ya elegido entero: queda sólo esa
+  st().toggleMulti('pata-F2', true);
+  expect(st().multi).toEqual([]);
+  expect(st().selection?.key).toBe('pata-F2');
+  st().pickPiece('pata-F1');
   st().toggleMulti('tabla');
   duplicateSelection(undefined, [...st().multi]);
   const gs = st().current().groups!;
   expect(gs.map((g) => g.keys.length).sort()).toEqual([2, 2, 3, 3]);
   expect(gs.filter((g) => g.keys.every((k) => k.startsWith('extra-') || k.startsWith('tabla-extra-')))).toHaveLength(2);
+});
+
+it('segundo clic sobre un grupo ya elegido elige sólo esa pieza', async () => {
+  const { useStore } = await import('../../state/store');
+  useStore.getState().newProject('escritorio');
+  const st = () => useStore.getState();
+  st().groupKeys(['pata-F1', 'pata-F2', 'tabla']);
+  st().pickPiece('tabla');
+  expect(st().multi).toHaveLength(3);
+  st().pickPiece('pata-F2');
+  expect(st().multi).toEqual([]);
+  expect(st().selection).toEqual({ kind: 'member', key: 'pata-F2' });
+});
+
+it('manijas de piezas giradas: puntos y direcciones giran alrededor del eje', async () => {
+  const { viewToW } = await import('../../viewer/rotation');
+  const vw = viewToW({ id: 'r', keys: [], angle: 90, pivot: [100, 0] });
+  const p = vw.pt([200, 0, 50]);
+  expect([p.x, p.y, p.z].map((v) => Math.round(v))).toEqual([100, 50, -100]);
+  const d = vw.dir([1, 0, 0]);
+  expect([d.x, d.y, d.z].map((v) => Math.round(v) + 0)).toEqual([0, 0, -1]);
+});
+
+it('al ocultar perfiles se ocultan sus herrajes (escuadras, tornillos, patitas)', async () => {
+  const { hideMemberPrims } = await import('../../viewer/rotation');
+  const { buildAccessories } = await import('../accessories');
+  const p = newProjectFromTypology('escritorio');
+  const m = buildModel(p, cat);
+  const all = buildAccessories(m.assembly, cat, '#000');
+  const legs = m.assembly.members.filter((x) => x.key.startsWith('pata-')).map((x) => x.key);
+  const hidden = new Set(m.assembly.members.map((x) => x.key));
+  expect(hideMemberPrims(all, hidden, m.assembly, cat).filter((q) => !q.owner)).toHaveLength(0);
+  const someLegs = hideMemberPrims(all, new Set(legs.slice(0, 1)), m.assembly, cat);
+  expect(someLegs.length).toBeLessThan(all.length);
+  expect(someLegs.length).toBeGreaterThan(0);
 });

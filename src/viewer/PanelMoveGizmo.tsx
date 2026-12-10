@@ -1,3 +1,5 @@
+import { viewToW } from './rotation';
+import { rotationOf } from '../state/store';
 import { useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -19,7 +21,6 @@ import { groupOthers, movePanelsPatches, movePatches, panelGroupOthers } from '.
 const AX = ['x', 'y', 'z'] as const;
 const COLORS = ['#ff5a5a', '#4cd964', '#4aa3ff'];
 const NAMES = ['izquierda/derecha', 'adelante/atrás', 'arriba/abajo'];
-const toW = (v: Vec3) => new THREE.Vector3(v[0], v[2], -v[1]);
 
 export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: Model }) {
   const { camera, gl } = useThree();
@@ -68,8 +69,9 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
     const ray = new THREE.Raycaster();
     const u: Vec3 = [0, 0, 0];
     u[k] = 1;
-    const P0 = toW(c);
-    const U = toW(u).normalize();
+    const vw = viewToW(rotationOf(useStore.getState().current(), pkey));
+    const P0 = vw.pt(c);
+    const U = vw.dir(u).normalize();
     const tol = snapTol(camera, camera.position.distanceTo(P0));
     const param = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();

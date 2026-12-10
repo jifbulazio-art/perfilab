@@ -1,3 +1,5 @@
+import { viewToW } from './rotation';
+import { rotationOf } from '../state/store';
 import { useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -58,7 +60,6 @@ function otherPatch(d: ExtraPanel, box: Box, axis: 0 | 1 | 2, side: 0 | 1, grow:
   return { outline: d.outline!.map((q) => { const v: [number, number] = [q[0], q[1]]; v[axis as 0 | 1] = fixed + (q[axis as 0 | 1] - fixed) * k; return [r1(v[0]), r1(v[1])] as [number, number]; }) };
 }
 type Box = [Rng, Rng, Rng];
-const toW = (v: Vec3) => new THREE.Vector3(v[0], v[2], -v[1]);
 const AXN = ['x', 'y', 'z'] as const;
 const EDGE_NAME: Record<number, [string, string]> = { 0: ['izquierdo', 'derecho'], 1: ['delantero', 'trasero'], 2: ['inferior', 'superior'] };
 const SIZE_NAME = ['Ancho', 'Profundidad', 'Alto'];
@@ -190,10 +191,11 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model, circle }: {
     }
     const el = gl.domElement;
     const ray = new THREE.Raycaster();
-    const P0w = toW(pos);
+    const vw = viewToW(rotationOf(useStore.getState().current(), `tabla-extra-${def.id}`));
+    const P0w = vw.pt(pos);
     const dirV: Vec3 = [0, 0, 0];
     dirV[axis] = 1;
-    const U = toW(dirV).normalize();
+    const U = vw.dir(dirV).normalize();
     const base = pos[axis];
     let raf = 0;
     let pending: { at: number; label?: string } | null = null;

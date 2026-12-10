@@ -54,7 +54,7 @@ export default function SelectionTools({ model }: { model: Model }) {
             ⧈ Desagrupar
           </button>
         )}
-        {oneGroup && <span className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>Agrupadas</span>}
+        {oneGroup && <span className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>Agrupadas · Ctrl+clic (u otro clic) en una pieza la elige sola</span>}
       </div>
       <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
         Girar (sólo vista){rot?.angle ? `: ${Math.round(rot.angle * 10) / 10}°` : ''}
@@ -72,7 +72,7 @@ export default function SelectionTools({ model }: { model: Model }) {
             ⟲ Restablecer orientación
           </button>
           <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>
-            Girada: se ve así, pero las medidas, los planos y la edición siguen con la orientación original. Para mover o estirar, restablecé la orientación y después volvé a girarla.
+            Girada (sólo vista): podés mover y estirar con las flechas siguiendo su orientación actual. Al restablecer vuelve a su eje original y conserva los cambios. Las medidas y los planos usan siempre la orientación original.
           </div>
         </>
       )}
