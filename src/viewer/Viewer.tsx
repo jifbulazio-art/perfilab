@@ -238,7 +238,7 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       // contorno propio (círculo, esquinas) y/o canto perfilado arriba y abajo
       const ol: [number, number][] = outline && outline.length >= 3 ? outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]) : rectOl;
       // los recortes (perfiles que atraviesan la tabla) se restan del contorno: llevan el mismo canto que el borde
-      const g = shapedNotchedGeometry(ol, loc, size[2], profile?.top ?? roundProfile(radius), profile?.bottom ?? roundProfile(radius), gx ?? size[0] >= size[1]);
+      const g = shapedNotchedGeometry(ol, loc, size[2], profile?.top ?? roundProfile(radius), profile?.bottom ?? roundProfile(radius), gx ?? size[0] >= size[1], roundProfile(radius));
       return { geo: g, edges: new THREE.EdgesGeometry(g, 25) as THREE.BufferGeometry };
     }
     if (outline && outline.length >= 3) {

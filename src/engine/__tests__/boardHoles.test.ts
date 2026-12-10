@@ -20,3 +20,30 @@ it('cruceta interior: un agujero, canto redondeado también adentro', () => {
     expect(Math.abs(cx) < 19 && Math.abs(cy) < 190).toBe(false);
   }
 });
+
+it('recortes: llevan sólo el redondeo chico general, no el chaflán decorativo del borde', async () => {
+  const { shapedNotchedGeometry } = await import('../../viewer/boardShape');
+  const circ: [number, number][] = Array.from({ length: 96 }, (_, i) => [300 * Math.cos((i / 96) * Math.PI * 2), 300 * Math.sin((i / 96) * Math.PI * 2)]);
+  // una ranura que cruza todo el círculo (llega al borde) y una interior
+  const notches = [{ c: [0, 0] as [number, number], s: [700, 40] as [number, number] }, { c: [100, 120] as [number, number], s: [40, 120] as [number, number] }];
+  const T = 25;
+  const g = shapedNotchedGeometry(circ, notches, T, { type: 'redondeado', size: 3 }, { type: 'chaflan', size: 12 }, true, { type: 'redondeado', size: 2 });
+  const p = g.getAttribute('position');
+  const n = g.getAttribute('normal');
+  let rMin = Infinity;
+  let wallGap = 0;
+  for (let i = 0; i < p.count; i++) {
+    if (Math.abs(p.getZ(i) + T / 2) > 1e-3 || n.getZ(i) > -0.99) continue; // cara de abajo
+    const x = p.getX(i), y = p.getY(i);
+    rMin = Math.min(rMin, Math.hypot(x, y) > 200 ? Math.hypot(x, y) : Infinity);
+    // borde de la ranura que cruza: |y| = 20 → abajo queda a 20 + 2 (redondeo chico), no 20 + 12
+    if (Math.abs(y) < 40) wallGap = Math.max(wallGap, 40 - Math.abs(y));
+  }
+  // afuera, el chaflán de 12 sí está (la cara de abajo no llega al borde)
+  let rMax = 0;
+  for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i) + T / 2) < 1e-3 && n.getZ(i) < -0.99) rMax = Math.max(rMax, Math.hypot(p.getX(i), p.getY(i)));
+  expect(rMax).toBeLessThan(289);
+  expect(rMax).toBeGreaterThan(286);
+  expect(wallGap).toBeCloseTo(18, 0); // 40 − (20 + 2): el borde de la ranura abajo se mete 2, no 12
+  expect(rMin).toBeGreaterThan(0);
+});

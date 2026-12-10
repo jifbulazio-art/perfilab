@@ -1394,7 +1394,7 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
           <button className="btn sm" onClick={() => useStore.getState().updateExtraPanel(def.id, { restOn: undefined, z: model.assembly.panels.find((p) => p.key === `tabla-extra-${def.id}`)?.min[2] ?? def.z })}>Soltar</button>
         </div>
       )}
-      {def.outline && isRectOutline(def.outline) && <RectFields def={def} />}
+      {def.outline && isRectOutline(def.outline) && <RectFields def={def} model={model} />}
       {def.mount === 'calada' && <InsetHeight def={def} model={model} />}
       {(def.plane || def.mount === 'calada') && <EdgeTongues def={def} model={model} />}
       <Field label="Espesor">
@@ -1691,7 +1691,7 @@ function EdgeTongues({ def, model }: { def: import('../domain/types').ExtraPanel
 }
 
 /** Tabla rectangular suelta: posición y medidas. */
-function RectFields({ def }: { def: import('../domain/types').ExtraPanel }) {
+function RectFields({ def, model }: { def: import('../domain/types').ExtraPanel; model: Model }) {
   const o = def.outline!;
   const x0 = Math.min(...o.map((q) => q[0]));
   const x1 = Math.max(...o.map((q) => q[0]));
@@ -1719,7 +1719,7 @@ function RectFields({ def }: { def: import('../domain/types').ExtraPanel }) {
       </Field>
       {def.z != null && (
         <Field label="Altura (cara de abajo)">
-          <NumInput value={r1(def.z + lift)} unit="mm" step={5} onChange={(v) => v != null && useStore.getState().updateExtraPanel(def.id, { z: v - lift, a: '', restOn: undefined, ...(lift ? { glass: def.glass ?? {} } : {}) })} />
+          <NumInput value={r1(model.assembly.panels.find((p) => p.key.split('~')[0] === `tabla-extra-${def.id}`)?.min[2] ?? def.z + lift)} unit="mm" step={5} onChange={(v) => v != null && useStore.getState().updateExtraPanel(def.id, { z: v - lift, a: '', restOn: undefined, ...(lift ? { glass: def.glass ?? {} } : {}) })} />
         </Field>
       )}
     </>

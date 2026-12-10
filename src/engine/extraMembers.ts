@@ -732,26 +732,28 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const { materialId, mat, lk } = lookFor(d);
     const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
     const T = Math.max(3, d.thickness);
-    const xs0 = pts.map((p) => p[0]);
-    const ys0 = pts.map((p) => p[1]);
-    // apoyado a mano justo sobre una tabla (madera): la altura es la de esa tabla
-    const onBoard = [...existing, ...out].some((b) => !b.normal && b.look.core !== 'vidrio' && b.look.core !== 'acrilico' && Math.abs(b.min[2] + b.size[2] - zTop!) < 0.5 && b.min[0] < Math.max(...xs0) && b.min[0] + b.size[0] > Math.min(...xs0) && b.min[1] < Math.max(...ys0) && b.min[1] + b.size[1] > Math.min(...ys0));
-    if (isGlass && !A && !d.glass && !onPanel && !onBoard) {
-      // proyectos viejos: la altura guardada ya incluía la separación del vidrio → bajar a la cara del perfil
-      const xs = xs0;
-      const ys = ys0;
+    if (isGlass && !A && !onPanel) {
+      // vidrio puesto a mano: descansa sobre lo más alto que tenga justo debajo (perfil o tabla)
+      // si está a menos de 12 mm; la altura guardada no tiene que coincidir exacto (proyectos viejos,
+      // movidas a mano, cambio de tipo de apoyo)
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       const tops = members
         .filter((m) => m.axis !== 'z')
-        .filter((m) => {
+        .flatMap((m) => {
           const pr = cat.profiles.find((p) => p.id === m.profileId);
-          if (!pr) return false;
+          if (!pr) return [];
           const rx = rangeOn(m, pr, 'x');
           const ry = rangeOn(m, pr, 'y');
-          return rx[1] > Math.min(...xs) && rx[0] < Math.max(...xs) && ry[1] > Math.min(...ys) && ry[0] < Math.max(...ys);
-        })
-        .map((m) => rangeOn(m, cat.profiles.find((p) => p.id === m.profileId)!, 'z')[1])
-        .filter((t) => t < zTop! - 0.01 && t >= zTop! - 12);
-      if (tops.length) zTop = Math.max(...tops);
+          return rx[1] > x0 && rx[0] < x1 && ry[1] > y0 && ry[0] < y1 ? [rangeOn(m, pr, 'z')[1]] : [];
+        });
+      for (const b of [...existing, ...out]) {
+        if (b.normal || b.look.core === 'vidrio' || b.look.core === 'acrilico') continue;
+        if (b.min[0] < x1 && b.min[0] + b.size[0] > x0 && b.min[1] < y1 && b.min[1] + b.size[1] > y0) tops.push(b.min[2] + b.size[2]);
+      }
+      const near = tops.filter((t) => t <= zTop! + 3 && t >= zTop! - 12);
+      if (near.length) zTop = Math.max(...near);
     }
     const z0 = zTop + (isGlass && !d.restOn?.edge ? extraGlassGap(d) : 0);
     const bx: Rng = [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];

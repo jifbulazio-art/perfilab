@@ -6,51 +6,6 @@ import type { EdgeProfile } from '../domain/types';
 // canto perfilado arriba y abajo (recto, redondeado o chaflán). Mismas UV y grupos que las
 // demás tablas: grupo 0 = caras, grupo 1 = canto.
 
-interface Row {
-  inset: number;
-  z: number;
-}
-
-/** Filas del perfil del canto, de abajo hacia arriba, en tramos (cada tramo es una banda). */
-function profileBands(T: number, bottom: EdgeProfile, top: EdgeProfile): { a: Row; b: Row; smoothA: boolean; smoothB: boolean }[] {
-  const pts: { r: Row; smooth: boolean }[] = [];
-  const arcN = (s: number) => Math.max(3, Math.min(10, Math.ceil(s / 1.5)));
-  // abajo: desde la cara de abajo hasta el canto recto
-  if (bottom.type === 'chaflan' && bottom.size > 0.05) pts.push({ r: { inset: bottom.size, z: 0 }, smooth: false }, { r: { inset: 0, z: bottom.size }, smooth: false });
-  else if (bottom.type === 'redondeado' && bottom.size > 0.05) {
-    const s = bottom.size;
-    const n = arcN(s);
-    for (let k = 0; k <= n; k++) {
-      const f = ((k / n) * Math.PI) / 2;
-      pts.push({ r: { inset: s * (1 - Math.sin(f)), z: s * (1 - Math.cos(f)) }, smooth: k > 0 && k < n ? true : k === n });
-    }
-  } else pts.push({ r: { inset: 0, z: 0 }, smooth: false });
-  // arriba
-  const tTop: { r: Row; smooth: boolean }[] = [];
-  if (top.type === 'chaflan' && top.size > 0.05) tTop.push({ r: { inset: 0, z: T - top.size }, smooth: false }, { r: { inset: top.size, z: T }, smooth: false });
-  else if (top.type === 'redondeado' && top.size > 0.05) {
-    const s = top.size;
-    const n = arcN(s);
-    for (let k = 0; k <= n; k++) {
-      const f = ((k / n) * Math.PI) / 2;
-      tTop.push({ r: { inset: s * (1 - Math.cos(f)), z: T - s + s * Math.sin(f) }, smooth: k > 0 && k < n ? true : k === 0 });
-    }
-  } else tTop.push({ r: { inset: 0, z: T }, smooth: false });
-  // unir: si el último de abajo y el primero de arriba coinciden en z, no hay tramo recto
-  const all = [...pts];
-  for (const p of tTop) {
-    const last = all[all.length - 1];
-    if (Math.abs(last.r.z - p.r.z) < 1e-4 && Math.abs(last.r.inset - p.r.inset) < 1e-4) {
-      last.smooth = last.smooth && p.smooth;
-      continue;
-    }
-    all.push(p);
-  }
-  const bands = [];
-  for (let i = 0; i < all.length - 1; i++) bands.push({ a: all[i].r, b: all[i + 1].r, smoothA: all[i].smooth, smoothB: all[i + 1].smooth });
-  return bands;
-}
-
 /** Contorno corrido hacia adentro `d` mm (inglete en cada vértice). Contorno antihorario. */
 function offset(poly: [number, number][], d: number): [number, number][] {
   if (d < 1e-6) return poly;
@@ -73,105 +28,140 @@ const norm = (v: [number, number]): [number, number] => {
   return [v[0] / l, v[1] / l];
 };
 
-export function shapedBoardGeometry(outline: [number, number][], T: number, top: EdgeProfile, bottom: EdgeProfile, grainX = true, holes: [number, number][][] = []): THREE.BufferGeometry {
-  // limpiar puntos repetidos y dejar el contorno antihorario
-  let poly = outline.filter((p, i) => {
-    const q = outline[(i + 1) % outline.length];
+/** Canto de un tramo: cuánto se mete el borde a la altura z (perfil de abajo y de arriba). */
+interface EdgeSet {
+  top: EdgeProfile;
+  bottom: EdgeProfile;
+}
+function insetAt(e: EdgeSet, z: number, T: number): number {
+  const one = (p: EdgeProfile, h: number) => {
+    const sz = p.size;
+    if (sz <= 0.05 || p.type === 'recto' || h >= sz) return 0;
+    if (p.type === 'chaflan') return sz - h;
+    const d = sz - h;
+    return sz - Math.sqrt(Math.max(0, sz * sz - d * d));
+  };
+  return Math.max(one(e.bottom, z), one(e.top, T - z));
+}
+/** Alturas donde cambia el canto (quiebres de chaflán y puntos de los redondeos). */
+function rowsOf(sets: EdgeSet[], T: number): number[] {
+  const zs = [0, T];
+  const arcN = (sz: number) => Math.max(3, Math.min(10, Math.ceil(sz / 1.5)));
+  for (const e of sets) {
+    for (const [p, up] of [[e.bottom, false], [e.top, true]] as [EdgeProfile, boolean][]) {
+      if (p.size <= 0.05 || p.type === 'recto') continue;
+      if (p.type === 'chaflan') zs.push(up ? T - p.size : p.size);
+      else {
+        const n = arcN(p.size);
+        for (let k = 1; k <= n; k++) {
+          const f = ((k / n) * Math.PI) / 2;
+          const h = p.size * (1 - Math.cos(f));
+          zs.push(up ? T - h : h);
+        }
+      }
+    }
+  }
+  const out: number[] = [];
+  for (const z of zs.filter((z) => z >= 0 && z <= T).sort((x, y) => x - y)) if (!out.length || z - out[out.length - 1] > 1e-3) out.push(z);
+  return out;
+}
+
+/**
+ * Tabla de cualquier contorno con el canto perfilado arriba y abajo. Cada tramo del contorno
+ * puede llevar su propio canto (`cut`): p. ej. los recortes por donde pasan perfiles llevan
+ * sólo el redondeo chico general, no el chaflán decorativo del borde. `holes`: agujeros interiores.
+ */
+export function shapedBoardGeometry(outline: [number, number][], T: number, top: EdgeProfile, bottom: EdgeProfile, grainX = true, holes: [number, number][][] = [], cut?: { top: EdgeProfile; bottom: EdgeProfile; isCut: (a: [number, number], b: [number, number]) => boolean }): THREE.BufferGeometry {
+  const clean = (L: [number, number][]) => L.filter((p, i) => {
+    const q = L[(i + 1) % L.length];
     return Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.05;
   });
-  let area = 0;
-  poly.forEach((a, i) => {
-    const b = poly[(i + 1) % poly.length];
-    area += a[0] * b[1] - b[0] * a[1];
-  });
-  if (area < 0) poly = [...poly].reverse();
-  // agujeros (recortes interiores): sentido horario, así el mismo corrimiento "a la izquierda" va hacia la madera
-  const holeLoops = holes.map((h) => {
-    let a = 0;
-    h.forEach((p, i) => {
-      const q = h[(i + 1) % h.length];
-      a += p[0] * q[1] - q[0] * p[1];
-    });
-    return a > 0 ? [...h].reverse() : h;
-  });
-  const bands = profileBands(T, bottom, top);
+  const signed = (L: [number, number][]) => L.reduce((s, a, i) => s + a[0] * L[(i + 1) % L.length][1] - L[(i + 1) % L.length][0] * a[1], 0);
+  let poly = clean(outline);
+  if (signed(poly) < 0) poly = [...poly].reverse();
+  // agujeros en sentido horario: "a la izquierda" sigue siendo hacia la madera
+  const holeLoops = holes.map(clean).filter((h) => h.length >= 3).map((h) => (signed(h) > 0 ? [...h].reverse() : h));
+  const main: EdgeSet = { top, bottom };
+  const cutSet: EdgeSet = cut ? { top: cut.top, bottom: cut.bottom } : main;
+  const rows = rowsOf([main, cutSet], T);
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
-  const bandN = (b: (typeof bands)[number]) => {
-    const dOut = -(b.b.inset - b.a.inset);
-    const dz = b.b.z - b.a.z;
-    const l = Math.hypot(dOut, dz) || 1;
-    return [dz / l, -dOut / l] as [number, number];
-  };
-  const bn = bands.map(bandN);
-  const rowN = (bi: number, end: 'a' | 'b') => {
-    const own = bn[bi];
-    const smooth = end === 'a' ? bands[bi].smoothA : bands[bi].smoothB;
-    const other = end === 'a' ? bn[bi - 1] : bn[bi + 1];
-    if (!smooth || !other) return own;
-    return norm([own[0] + other[0], own[1] + other[1]]);
-  };
-  const push = (x: number, y: number, z: number, h: [number, number], p: [number, number], u: number) => {
-    pos.push(x, y, z - T / 2);
-    const v = new THREE.Vector3(h[0] * p[0], h[1] * p[0], p[1]).normalize();
-    nor.push(v.x, v.y, v.z);
-    uv.push(u, z / T);
-  };
-  const allLoops: [number, number][][] = [];
-  /** canto perfilado de un contorno (el de afuera o el de un recorte) */
-  const sideOf = (L0: [number, number][]) => {
-    const n = L0.length;
-    const segN: [number, number][] = L0.map((p, i) => {
-      const q = L0[(i + 1) % n];
-      const e = norm([q[0] - p[0], q[1] - p[1]]);
-      return [e[1], -e[0]];
-    });
-    const smoothV = L0.map((_, i) => {
+  const sideOf = (L: [number, number][], isHole: boolean) => {
+    const n = L.length;
+    const e = L.map((p, i) => norm([L[(i + 1) % n][0] - p[0], L[(i + 1) % n][1] - p[1]]));
+    const segN: [number, number][] = e.map((v) => [v[1], -v[0]]); // hacia afuera de la madera
+    const sets: EdgeSet[] = L.map((p, i) => (isHole || (cut && cut.isCut(p, L[(i + 1) % n])) ? cutSet : main));
+    const smoothV = L.map((_, i) => {
       const a = segN[(i + n - 1) % n];
       const b = segN[i];
-      return a[0] * b[0] + a[1] * b[1] > Math.cos((32 * Math.PI) / 180);
+      return a[0] * b[0] + a[1] * b[1] > Math.cos((32 * Math.PI) / 180) && sets[(i + n - 1) % n] === sets[i];
     });
-    const vN = L0.map((_, i) => norm([segN[(i + n - 1) % n][0] + segN[i][0], segN[(i + n - 1) % n][1] + segN[i][1]]));
+    const vN = L.map((_, i) => norm([segN[(i + n - 1) % n][0] + segN[i][0], segN[(i + n - 1) % n][1] + segN[i][1]]));
     const acc: number[] = [0];
-    for (let i = 1; i <= n; i++) acc.push(acc[i - 1] + Math.hypot(L0[i % n][0] - L0[i - 1][0], L0[i % n][1] - L0[i - 1][1]));
-    const cache = new Map<number, [number, number][]>();
-    const loopAt = (d: number) => {
-      const k = Math.round(d * 1000);
-      if (!cache.has(k)) {
-        cache.set(k, offset(L0, d));
-        allLoops.push(cache.get(k)!);
-      }
-      return cache.get(k)!;
+    for (let i = 1; i <= n; i++) acc.push(acc[i - 1] + Math.hypot(L[i % n][0] - L[i - 1][0], L[i % n][1] - L[i - 1][1]));
+    /** contorno a la altura z: cada lado corrido hacia adentro lo que pide su canto */
+    const loopAt = (z: number): [number, number][] =>
+      L.map((p, i) => {
+        const h = (i + n - 1) % n;
+        const d1 = insetAt(sets[h], z, T);
+        const d2 = insetAt(sets[i], z, T);
+        if (d1 < 1e-6 && d2 < 1e-6) return p;
+        const n1: [number, number] = [-segN[h][0], -segN[h][1]];
+        const n2: [number, number] = [-segN[i][0], -segN[i][1]];
+        // cruce de las dos rectas corridas
+        const a1: [number, number] = [p[0] + n1[0] * d1, p[1] + n1[1] * d1];
+        const a2: [number, number] = [p[0] + n2[0] * d2, p[1] + n2[1] * d2];
+        const cr = e[h][0] * e[i][1] - e[h][1] * e[i][0];
+        if (Math.abs(cr) < 1e-4) return [(a1[0] + a2[0]) / 2, (a1[1] + a2[1]) / 2];
+        const t = ((a2[0] - a1[0]) * e[i][1] - (a2[1] - a1[1]) * e[i][0]) / cr;
+        const q: [number, number] = [a1[0] + e[h][0] * t, a1[1] + e[h][1] * t];
+        const lim = 4 * Math.max(d1, d2);
+        const dd = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        return dd > lim ? [p[0] + ((q[0] - p[0]) * lim) / dd, p[1] + ((q[1] - p[1]) * lim) / dd] : q;
+      });
+    const loops = rows.map(loopAt);
+    /** normal de un lado a la altura z (dentro de la banda, para respetar los quiebres) */
+    const tilt = (set: EdgeSet, z: number, into: number): [number, number] => {
+      const zz = Math.min(T, Math.max(0, z + into * 1e-3));
+      const h = 1e-3;
+      const d = (insetAt(set, Math.min(T, zz + h), T) - insetAt(set, Math.max(0, zz - h), T)) / (Math.min(T, zz + h) - Math.max(0, zz - h));
+      const l = Math.hypot(1, d);
+      return [1 / l, d / l];
     };
-    bands.forEach((b, bi) => {
-      const LA = loopAt(b.a.inset);
-      const LB = loopAt(b.b.inset);
-      const pa = rowN(bi, 'a');
-      const pb = rowN(bi, 'b');
+    const push = (x: number, y: number, z: number, hz: [number, number], tl: [number, number], u: number) => {
+      pos.push(x, y, z - T / 2);
+      const v = new THREE.Vector3(hz[0] * tl[0], hz[1] * tl[0], tl[1]).normalize();
+      nor.push(v.x, v.y, v.z);
+      uv.push(u, z / T);
+    };
+    for (let r = 0; r < rows.length - 1; r++) {
+      const za = rows[r];
+      const zb = rows[r + 1];
+      const LA = loops[r];
+      const LB = loops[r + 1];
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         const hi = smoothV[i] ? vN[i] : segN[i];
         const hj = smoothV[j] ? vN[j] : segN[i];
-        const ui = acc[i];
-        const uj = acc[i + 1];
-        push(LA[i][0], LA[i][1], b.a.z, hi, pa, ui);
-        push(LA[j][0], LA[j][1], b.a.z, hj, pa, uj);
-        push(LB[j][0], LB[j][1], b.b.z, hj, pb, uj);
-        push(LA[i][0], LA[i][1], b.a.z, hi, pa, ui);
-        push(LB[j][0], LB[j][1], b.b.z, hj, pb, uj);
-        push(LB[i][0], LB[i][1], b.b.z, hi, pb, ui);
+        const ta = tilt(sets[i], za, 1);
+        const tb = tilt(sets[i], zb, -1);
+        push(LA[i][0], LA[i][1], za, hi, ta, acc[i]);
+        push(LA[j][0], LA[j][1], za, hj, ta, acc[i + 1]);
+        push(LB[j][0], LB[j][1], zb, hj, tb, acc[i + 1]);
+        push(LA[i][0], LA[i][1], za, hi, ta, acc[i]);
+        push(LB[j][0], LB[j][1], zb, hj, tb, acc[i + 1]);
+        push(LB[i][0], LB[i][1], zb, hi, tb, acc[i]);
       }
-    });
-    return loopAt;
+    }
+    return loops;
   };
-  const outer = sideOf(poly);
-  const inner = holeLoops.map(sideOf);
+  const outer = sideOf(poly, false);
+  const inner = holeLoops.map((h) => sideOf(h, true));
   const sideCount = pos.length / 3;
-  // caras de arriba y de abajo (con los agujeros de los recortes)
-  const cap = (d: number, z: number, up: boolean) => {
-    const loop = outer(d);
-    const hs = inner.map((f) => f(d));
+  const cap = (ri: number, z: number, up: boolean) => {
+    const loop = outer[ri];
+    const hs = inner.map((f) => f[ri]);
     const flat = [...loop, ...hs.flat()];
     const tris = THREE.ShapeUtils.triangulateShape(loop.map((p) => new THREE.Vector2(p[0], p[1])), hs.map((h) => h.map((p) => new THREE.Vector2(p[0], p[1]))));
     for (const t of tris) {
@@ -184,15 +174,15 @@ export function shapedBoardGeometry(outline: [number, number][], T: number, top:
       }
     }
   };
-  cap(bands[bands.length - 1].b.inset, T, true);
-  cap(bands[0].a.inset, 0, false);
+  cap(rows.length - 1, T, true);
+  cap(0, 0, false);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.addGroup(sideCount, pos.length / 3 - sideCount, 0);
   g.addGroup(0, sideCount, 1);
-  g.userData.loops = allLoops;
+  g.userData.loops = [...outer, ...inner].flat();
   return g;
 }
 
@@ -330,7 +320,16 @@ export function splitNotches(outline: [number, number][], notches: { c: [number,
  * contorno (en planta) y cada pedazo que queda se arma con su canto perfilado
  * (afuera y en los agujeros). Sin CSG. Grupos 0 = caras, 1 = canto.
  */
-export function shapedNotchedGeometry(outline: [number, number][], notches: { c: [number, number]; s: [number, number] }[], T: number, top: EdgeProfile, bottom: EdgeProfile, grainX = true): THREE.BufferGeometry {
+export function shapedNotchedGeometry(outline: [number, number][], notches: { c: [number, number]; s: [number, number] }[], T: number, top: EdgeProfile, bottom: EdgeProfile, grainX = true, cutEdge: EdgeProfile = { type: 'recto', size: 0 }): THREE.BufferGeometry {
+  // ¿el tramo a-b está sobre el contorno original? si no, es borde de un recorte
+  const onOutline = (p: [number, number]) => outline.some((a, i) => {
+    const b = outline[(i + 1) % outline.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
+    return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]) < 0.05;
+  });
+  const isCut = (a: [number, number], b: [number, number]) => !(onOutline(a) && onOutline(b) && onOutline([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]));
   const ring = (r: [number, number][]) => {
     const o = r.slice();
     const a = o[0], b = o[o.length - 1];
@@ -361,14 +360,19 @@ export function shapedNotchedGeometry(outline: [number, number][], notches: { c:
     A = area(outer) - holes.reduce((s, h) => s + area(h), 0);
     const lim = Math.max(0, (0.4 * 2 * A) / (P || 1));
     const clamp = (e: EdgeProfile): EdgeProfile => (e.size > lim ? { ...e, size: lim } : e);
-    let t = clamp(top);
-    let b = clamp(bottom);
-    if (t.size + b.size > T - 0.5) {
-      const f = (T - 0.5) / (t.size + b.size);
-      t = { ...t, size: t.size * f };
-      b = { ...b, size: b.size * f };
-    }
-    parts.push(shapedBoardGeometry(outer, T, t, b, grainX, holes));
+    const fit = (tp: EdgeProfile, bt: EdgeProfile): [EdgeProfile, EdgeProfile] => {
+      let t = clamp(tp);
+      let b = clamp(bt);
+      if (t.size + b.size > T - 0.5) {
+        const f = (T - 0.5) / (t.size + b.size);
+        t = { ...t, size: t.size * f };
+        b = { ...b, size: b.size * f };
+      }
+      return [t, b];
+    };
+    const [t, b] = fit(top, bottom);
+    const [ct, cb] = fit(cutEdge, cutEdge);
+    parts.push(shapedBoardGeometry(outer, T, t, b, grainX, holes, { top: ct, bottom: cb, isCut }));
   }
   if (parts.length === 1) return parts[0];
   // unir conservando los dos grupos
