@@ -35,7 +35,7 @@ import { toast } from '../ui/widgets';
 import PanelMoveGizmo from './PanelMoveGizmo';
 import { groupOthers, stretchPatches } from './group';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
-import { roundProfile, shapedBoardGeometry, shapedEdges } from './boardShape';
+import { roundProfile, shapedBoardGeometry, shapedEdges, splitNotches } from './boardShape';
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
   natural: { color: '#c9cdd2', metalness: 0.82, roughness: 0.38, brushed: 1 },
@@ -233,13 +233,18 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
   }, [size, radius, nkey, min, normal]);
   function raw() {
     const loc = (notches ?? []).map((n) => ({ c: [(n.min[0] + n.max[0]) / 2 - pos[0], (n.min[1] + n.max[1]) / 2 - pos[1]] as [number, number], s: [n.max[0] - n.min[0], n.max[1] - n.min[1]] as [number, number] }));
-    if (profile || (outline && outline.length >= 3 && radius > 0.05)) {
+    const rectOl: [number, number][] = [[-size[0] / 2, -size[1] / 2], [size[0] / 2, -size[1] / 2], [size[0] / 2, size[1] / 2], [-size[0] / 2, size[1] / 2]];
+    const interior = radius > 0.05 && loc.length > 0 && !(outline && outline.length >= 3) && splitNotches(rectOl, loc, radius + 1).holes.length > 0;
+    if (profile || (outline && outline.length >= 3 && radius > 0.05) || interior) {
       // contorno propio (círculo, esquinas) y/o canto perfilado arriba y abajo
       const ol: [number, number][] = outline && outline.length >= 3 ? outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]) : [[-size[0] / 2, -size[1] / 2], [size[0] / 2, -size[1] / 2], [size[0] / 2, size[1] / 2], [-size[0] / 2, size[1] / 2]];
-      const base = shapedBoardGeometry(ol, size[2], profile?.top ?? roundProfile(radius), profile?.bottom ?? roundProfile(radius), gx ?? size[0] >= size[1]);
-      // los recortes se restan a la forma real (no se rearma como rectángulo)
-      const g = loc.length ? subtractNotches(base, loc, size[2]) : base;
-      return { geo: g, edges: shapedEdges(g, base.userData.loops ?? [], loc) };
+      const pt = profile?.top ?? roundProfile(radius);
+      const pb = profile?.bottom ?? roundProfile(radius);
+      // recortes interiores (perfiles que atraviesan la tabla): agujeros con el mismo canto; los del borde se restan
+      const { holes: nh, rest } = splitNotches(ol, loc, Math.max(pt.size, pb.size) + 1);
+      const base = shapedBoardGeometry(ol, size[2], pt, pb, gx ?? size[0] >= size[1], nh);
+      const g = rest.length ? subtractNotches(base, rest, size[2]) : base;
+      return { geo: g, edges: shapedEdges(g, base.userData.loops ?? [], rest) };
     }
     if (outline && outline.length >= 3) {
       const ol = outline.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number]);

@@ -688,7 +688,7 @@ function edgeCover(k: 'u0' | 'u1' | 'v0' | 'v1', P: PanelPlane, iu: number, iv: 
 /** separación vidrio–perfil según el apoyo elegido para la tabla */
 export function extraGlassGap(d: Pick<ExtraPanel, 'glass'>): number {
   const s = d.glass?.support ?? 'adhesivo';
-  return s === 'ranura' ? 5 : s === 'acceso' ? Math.max(1, d.glass?.gap ?? 3) : 2;
+  return s === 'ninguno' ? 0 : s === 'ranura' ? 5 : s === 'acceso' ? Math.max(1, d.glass?.gap ?? 3) : 2;
 }
 
 export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat: Catalog, look: PanelLook, defaultMaterial: string, warnings: Warning[], firstIndex: number, hardware?: { itemId: string; qty: number; jointId: null; reason: string }[], existing: Panel[] = [], defaultEdgeRadius = 2, lookOf?: (d: ExtraPanel) => PanelLook): Panel[] {
@@ -732,10 +732,14 @@ export function resolveExtraPanels(defs: ExtraPanel[], members: RawMember[], cat
     const { materialId, mat, lk } = lookFor(d);
     const isGlass = lk.core === 'vidrio' || lk.core === 'acrilico';
     const T = Math.max(3, d.thickness);
-    if (isGlass && !A && !d.glass && !onPanel) {
+    const xs0 = pts.map((p) => p[0]);
+    const ys0 = pts.map((p) => p[1]);
+    // apoyado a mano justo sobre una tabla (madera): la altura es la de esa tabla
+    const onBoard = [...existing, ...out].some((b) => !b.normal && b.look.core !== 'vidrio' && b.look.core !== 'acrilico' && Math.abs(b.min[2] + b.size[2] - zTop!) < 0.5 && b.min[0] < Math.max(...xs0) && b.min[0] + b.size[0] > Math.min(...xs0) && b.min[1] < Math.max(...ys0) && b.min[1] + b.size[1] > Math.min(...ys0));
+    if (isGlass && !A && !d.glass && !onPanel && !onBoard) {
       // proyectos viejos: la altura guardada ya incluía la separación del vidrio → bajar a la cara del perfil
-      const xs = pts.map((p) => p[0]);
-      const ys = pts.map((p) => p[1]);
+      const xs = xs0;
+      const ys = ys0;
       const tops = members
         .filter((m) => m.axis !== 'z')
         .filter((m) => {

@@ -607,7 +607,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 11,
+      version: 12,
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {
@@ -649,6 +649,12 @@ export const useStore = create<State>()(
             suppliers: st.catalog.suppliers.some((x) => x.id === 'cncshop') ? st.catalog.suppliers.map((x) => (x.id === 'cncshop' ? freshSup : x)) : [freshSup, ...st.catalog.suppliers],
             prices: [...fresh.prices, ...st.catalog.prices.filter((x) => !(x.supplierId === 'cncshop' && x.id.startsWith('cnc-')))],
           };
+        }
+        if (version < 12 && st.catalog) {
+          // v12: tope de goma para vidrio apoyado sobre madera
+          const fresh = createDefaultCatalog();
+          const hasC = new Set(st.catalog.components.map((x) => x.id));
+          st.catalog = { ...st.catalog, components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
         }
         if (version < 4 && st.templates) {
           // v4: diseños con el mismo nombre se sobrescriben → quedarse con el más nuevo de cada nombre

@@ -69,3 +69,38 @@ it('vidrio apoyado sobre una tabla de madera (no sobre perfiles): lleva almohadi
   expect(pads.length).toBe(4);
   for (const pd of pads) expect(Math.hypot(pd.base[0] - 600, pd.base[1] - 300)).toBeLessThan(295);
 });
+
+it('vidrio sobre una madera que sobresale unos mm de los perfiles: apoyos sólo en la madera; destildando la madera, van a los perfiles', () => {
+  const p = newProjectFromTypology('escritorio');
+  const m0 = buildModel(p, cat);
+  const top = m0.assembly.panels[0];
+  const zt = top.min[2]; // cara de arriba de los perfiles que llevan la tapa
+  const box: [number, number][] = [[100, 100], [1400, 100], [1400, 600], [100, 600]];
+  const wood = { id: 'w', a: '', thickness: 18, overhang: 0, mount: 'apoyada' as const, outline: [[-20, -20], [1520, -20], [1520, 720], [-20, 720]] as [number, number][], z: zt - 14 };
+  const glass = { id: 'g', a: '', thickness: 6, overhang: 0, mount: 'apoyada' as const, outline: box, z: zt + 4, materialId: 'vidrio-templado' };
+  p.removed = [...(p.removed ?? []), 'tabla'];
+  p.extraPanels = [wood, glass];
+  const m = buildModel(p, cat);
+  const pads = (m.assembly.pads ?? []).filter((x) => x.panel === 'tabla-extra-g');
+  expect(pads.length).toBeGreaterThan(0);
+  for (const pd of pads) expect(pd.base[2]).toBeCloseTo(zt + 4, 3);
+  expect(m.assembly.panels.find((x) => x.key === 'tabla-extra-g')!.min[2]).toBeCloseTo(zt + 6, 3);
+  const pn = m.assembly.panels.find((x) => x.key === 'tabla-extra-g')!;
+  expect(pn.supports?.some((s) => s.why === 'bajo')).toBe(true);
+  p.extraPanels = [wood, { ...glass, glass: { exclude: ['tabla-extra-w'] } }];
+  const m2 = buildModel(p, cat);
+  const pads2 = (m2.assembly.pads ?? []).filter((x) => x.panel === 'tabla-extra-g');
+  expect(pads2.length).toBeGreaterThan(0);
+  for (const pd of pads2) expect(pd.base[2]).toBeCloseTo(zt, 3);
+});
+
+it('vidrio sin apoyos: apoya directo, sin topes', () => {
+  const p = newProjectFromTypology('escritorio');
+  p.extraPanels = [
+    { id: 'w', a: '', thickness: 18, overhang: 0, mount: 'apoyada', outline: [[300, 200], [900, 200], [900, 500], [300, 500]], z: 1200 },
+    { id: 'g', a: '', thickness: 6, overhang: 0, mount: 'apoyada', outline: [[400, 250], [800, 250], [800, 450], [400, 450]], z: 1218, materialId: 'vidrio-templado', glass: { support: 'ninguno' } },
+  ];
+  const m = buildModel(p, cat);
+  expect(m.assembly.panels.find((x) => x.key === 'tabla-extra-g')!.min[2]).toBeCloseTo(1218, 3);
+  expect((m.assembly.pads ?? []).filter((x) => x.panel === 'tabla-extra-g').length).toBe(0);
+});

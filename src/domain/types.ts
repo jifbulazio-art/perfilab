@@ -342,6 +342,8 @@ export interface Panel {
   works?: string[];
   /** agujeros pasantes de arriba abajo (tornillos a través de la tabla), con cajeado para la cabeza */
   holes?: { at: [number, number]; d: number; cb?: { d: number; depth: number }; tag?: string }[];
+  /** vidrio/acrílico: piezas que tiene debajo al alcance de los apoyos (para elegir en cuáles van) */
+  supports?: { key: string; name: string; top: number; used: boolean; why?: 'bajo' | 'quitado' }[];
   /** medida de corte si no es la cara visible (p. ej. fondo de cajón que entra en ranuras) */
   cut?: [number, number];
 }
@@ -677,13 +679,15 @@ export interface EdgeProfile {
 
 export interface ExtraGlassSupport {
   /** almohadilla autoadhesiva (2 mm, por defecto), tope roscado en la ranura (5 mm) o tope en agujero Ø14 */
-  support?: 'adhesivo' | 'ranura' | 'acceso';
+  support?: 'adhesivo' | 'ranura' | 'acceso' | 'ninguno';
   /** altura del tope sobre el perfil (sólo 'acceso') */
   gap?: number;
   /** distancia de los apoyos a las puntas del tramo de perfil que queda bajo la tabla (mm) */
   inset?: number;
   /** apoyos también en el medio de los tramos largos */
   mid?: boolean;
+  /** piezas debajo (perfiles o tablas) donde NO van apoyos aunque estén al alcance */
+  exclude?: string[];
 }
 
 /** Terminación de una tabla en particular: cara, enchapado, color, cantos. */

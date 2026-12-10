@@ -1283,16 +1283,40 @@ function GlassSupportFields({ def, model }: { def: import('../domain/types').Ext
   const kind = g.support ?? 'adhesivo';
   const set = (patch: Partial<NonNullable<typeof def.glass>>) => update(def.id, { glass: { ...g, ...patch } });
   const n = (model.assembly.pads ?? []).filter((p) => p.panel === `tabla-extra-${def.id}`).length;
+  const sup = new Map<string, NonNullable<import('../domain/types').Panel['supports']>[number]>();
+  for (const pn of model.assembly.panels) if (pn.key.split('~')[0] === `tabla-extra-${def.id}`) for (const x of pn.supports ?? []) if (!sup.has(x.key) || x.used) sup.set(x.key, x);
+  const glassBottom = model.assembly.panels.find((p) => p.key.split('~')[0] === `tabla-extra-${def.id}`)?.min[2] ?? 0;
+  const toggle = (key: string, on: boolean) => {
+    const ex = new Set(g.exclude ?? []);
+    if (on) ex.delete(key);
+    else ex.add(key);
+    set({ exclude: ex.size ? [...ex] : undefined });
+  };
   return (
     <div style={{ borderTop: '1px solid var(--line)', marginTop: 6, paddingTop: 6 }}>
       <div className="small muted" style={{ marginBottom: 4 }}>
-        Apoyos del vidrio: no puede tocar el aluminio. {n ? `${n} apoyos, se ven en el 3D (Mostrar → Herrajes).` : 'No hay perfiles justo debajo para ponerlos.'}
+        {kind === 'ninguno' ? 'Sin apoyos: el vidrio apoya directo sobre lo que tiene abajo (sobre aluminio conviene poner algo para que no lo raye ni lo golpee).' : <>Apoyos del vidrio: no puede tocar el aluminio. </>}{kind === 'ninguno' ? '' : n ? `${n} apoyos, se ven en el 3D (Mostrar → Herrajes).` : 'No hay perfiles ni tablas justo debajo para ponerlos.'}
       </div>
+      {sup.size > 0 && kind !== 'ninguno' && (
+        <div style={{ marginBottom: 6 }}>
+          <div className="small" style={{ marginBottom: 2 }}>Apoya sobre (destildá donde no querés apoyos):</div>
+          {[...sup.values()].sort((a, b) => b.top - a.top).map((x) => (
+            <label key={x.key} className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input type="checkbox" checked={x.used} disabled={x.why === 'bajo'} onChange={(e) => toggle(x.key, e.target.checked)} />
+              <span>{x.name}</span>
+              <span className="muted">
+                {x.why === 'bajo' ? `${Math.round((glassBottom - x.top) * 10) / 10} mm abajo: el vidrio apoya en lo más alto, acá no` : x.why === 'quitado' ? 'sin apoyos' : `apoyo de ${Math.round((glassBottom - x.top) * 10) / 10} mm`}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
       <Field label="Apoyo" wide>
-        <ActSelect className="inp" value={kind} onChange={(e) => set({ support: e.target.value as 'adhesivo' | 'ranura' | 'acceso' })}>
+        <ActSelect className="inp" value={kind} onChange={(e) => set({ support: e.target.value as 'adhesivo' | 'ranura' | 'acceso' | 'ninguno' })}>
           <option value="adhesivo">Almohadilla autoadhesiva transparente (2 mm)</option>
           <option value="ranura">Tope de goma roscado en la ranura (5 mm)</option>
           <option value="acceso">Tope de goma en agujero Ø14</option>
+          <option value="ninguno">Sin apoyos: el vidrio apoya directo</option>
         </ActSelect>
       </Field>
       {kind === 'acceso' && (
@@ -1300,12 +1324,14 @@ function GlassSupportFields({ def, model }: { def: import('../domain/types').Ext
           <NumInput value={g.gap ?? 3} onChange={(v) => set({ gap: Math.max(1, Math.min(10, v ?? 3)) })} unit="mm" step={0.5} min={1} max={10} />
         </Field>
       )}
+      {kind !== 'ninguno' && (<>
       <Field label="Desde las puntas" help="Distancia de cada apoyo al extremo del tramo de perfil que queda bajo la tabla.">
         <NumInput value={g.inset ?? 50} onChange={(v) => set({ inset: Math.max(10, v ?? 50) })} unit="mm" step={5} min={10} />
       </Field>
       <Field label="Apoyos también en el medio" help="En los tramos de más de ~60 cm, uno más en el centro (recomendado en vidrios grandes o de poco espesor).">
         <Switch on={!!g.mid} onChange={(v) => set({ mid: v })} />
       </Field>
+      </>)}
     </div>
   );
 }

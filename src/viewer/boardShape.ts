@@ -72,7 +72,7 @@ const norm = (v: [number, number]): [number, number] => {
   return [v[0] / l, v[1] / l];
 };
 
-export function shapedBoardGeometry(outline: [number, number][], T: number, top: EdgeProfile, bottom: EdgeProfile, grainX = true): THREE.BufferGeometry {
+export function shapedBoardGeometry(outline: [number, number][], T: number, top: EdgeProfile, bottom: EdgeProfile, grainX = true, holes: [number, number][][] = []): THREE.BufferGeometry {
   // limpiar puntos repetidos y dejar el contorno antihorario
   let poly = outline.filter((p, i) => {
     const q = outline[(i + 1) % outline.length];
@@ -84,34 +84,19 @@ export function shapedBoardGeometry(outline: [number, number][], T: number, top:
     area += a[0] * b[1] - b[0] * a[1];
   });
   if (area < 0) poly = [...poly].reverse();
-  const n = poly.length;
-  // normales hacia afuera de cada lado y "esquina suave" (giro chico, p. ej. círculo o redondeo)
-  const segN: [number, number][] = poly.map((p, i) => {
-    const q = poly[(i + 1) % n];
-    const e = norm([q[0] - p[0], q[1] - p[1]]);
-    return [e[1], -e[0]];
+  // agujeros (recortes interiores): sentido horario, así el mismo corrimiento "a la izquierda" va hacia la madera
+  const holeLoops = holes.map((h) => {
+    let a = 0;
+    h.forEach((p, i) => {
+      const q = h[(i + 1) % h.length];
+      a += p[0] * q[1] - q[0] * p[1];
+    });
+    return a > 0 ? [...h].reverse() : h;
   });
-  const smoothV = poly.map((_, i) => {
-    const a = segN[(i + n - 1) % n];
-    const b = segN[i];
-    return a[0] * b[0] + a[1] * b[1] > Math.cos((32 * Math.PI) / 180);
-  });
-  const vN = poly.map((_, i) => norm([segN[(i + n - 1) % n][0] + segN[i][0], segN[(i + n - 1) % n][1] + segN[i][1]]));
-  // largo acumulado (para la textura del canto)
-  const acc: number[] = [0];
-  for (let i = 1; i <= n; i++) acc.push(acc[i - 1] + Math.hypot(poly[i % n][0] - poly[i - 1][0], poly[i % n][1] - poly[i - 1][1]));
-
   const bands = profileBands(T, bottom, top);
-  const loops = new Map<number, [number, number][]>();
-  const loopAt = (d: number) => {
-    const k = Math.round(d * 1000);
-    if (!loops.has(k)) loops.set(k, offset(poly, d));
-    return loops.get(k)!;
-  };
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
-  // normal de la banda en el plano (afuera, arriba)
   const bandN = (b: (typeof bands)[number]) => {
     const dOut = -(b.b.inset - b.a.inset);
     const dz = b.b.z - b.a.z;
@@ -124,8 +109,7 @@ export function shapedBoardGeometry(outline: [number, number][], T: number, top:
     const smooth = end === 'a' ? bands[bi].smoothA : bands[bi].smoothB;
     const other = end === 'a' ? bn[bi - 1] : bn[bi + 1];
     if (!smooth || !other) return own;
-    const s = norm([own[0] + other[0], own[1] + other[1]]);
-    return s;
+    return norm([own[0] + other[0], own[1] + other[1]]);
   };
   const push = (x: number, y: number, z: number, h: [number, number], p: [number, number], u: number) => {
     pos.push(x, y, z - T / 2);
@@ -133,50 +117,81 @@ export function shapedBoardGeometry(outline: [number, number][], T: number, top:
     nor.push(v.x, v.y, v.z);
     uv.push(u, z / T);
   };
-  bands.forEach((b, bi) => {
-    const LA = loopAt(b.a.inset);
-    const LB = loopAt(b.b.inset);
-    const pa = rowN(bi, 'a');
-    const pb = rowN(bi, 'b');
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const hi = smoothV[i] ? vN[i] : segN[i];
-      const hj = smoothV[j] ? vN[j] : segN[i];
-      const ui = acc[i];
-      const uj = acc[i + 1];
-      // dos triángulos: (Ai, Aj, Bj) y (Ai, Bj, Bi)
-      push(LA[i][0], LA[i][1], b.a.z, hi, pa, ui);
-      push(LA[j][0], LA[j][1], b.a.z, hj, pa, uj);
-      push(LB[j][0], LB[j][1], b.b.z, hj, pb, uj);
-      push(LA[i][0], LA[i][1], b.a.z, hi, pa, ui);
-      push(LB[j][0], LB[j][1], b.b.z, hj, pb, uj);
-      push(LB[i][0], LB[i][1], b.b.z, hi, pb, ui);
-    }
-  });
+  const allLoops: [number, number][][] = [];
+  /** canto perfilado de un contorno (el de afuera o el de un recorte) */
+  const sideOf = (L0: [number, number][]) => {
+    const n = L0.length;
+    const segN: [number, number][] = L0.map((p, i) => {
+      const q = L0[(i + 1) % n];
+      const e = norm([q[0] - p[0], q[1] - p[1]]);
+      return [e[1], -e[0]];
+    });
+    const smoothV = L0.map((_, i) => {
+      const a = segN[(i + n - 1) % n];
+      const b = segN[i];
+      return a[0] * b[0] + a[1] * b[1] > Math.cos((32 * Math.PI) / 180);
+    });
+    const vN = L0.map((_, i) => norm([segN[(i + n - 1) % n][0] + segN[i][0], segN[(i + n - 1) % n][1] + segN[i][1]]));
+    const acc: number[] = [0];
+    for (let i = 1; i <= n; i++) acc.push(acc[i - 1] + Math.hypot(L0[i % n][0] - L0[i - 1][0], L0[i % n][1] - L0[i - 1][1]));
+    const cache = new Map<number, [number, number][]>();
+    const loopAt = (d: number) => {
+      const k = Math.round(d * 1000);
+      if (!cache.has(k)) {
+        cache.set(k, offset(L0, d));
+        allLoops.push(cache.get(k)!);
+      }
+      return cache.get(k)!;
+    };
+    bands.forEach((b, bi) => {
+      const LA = loopAt(b.a.inset);
+      const LB = loopAt(b.b.inset);
+      const pa = rowN(bi, 'a');
+      const pb = rowN(bi, 'b');
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const hi = smoothV[i] ? vN[i] : segN[i];
+        const hj = smoothV[j] ? vN[j] : segN[i];
+        const ui = acc[i];
+        const uj = acc[i + 1];
+        push(LA[i][0], LA[i][1], b.a.z, hi, pa, ui);
+        push(LA[j][0], LA[j][1], b.a.z, hj, pa, uj);
+        push(LB[j][0], LB[j][1], b.b.z, hj, pb, uj);
+        push(LA[i][0], LA[i][1], b.a.z, hi, pa, ui);
+        push(LB[j][0], LB[j][1], b.b.z, hj, pb, uj);
+        push(LB[i][0], LB[i][1], b.b.z, hi, pb, ui);
+      }
+    });
+    return loopAt;
+  };
+  const outer = sideOf(poly);
+  const inner = holeLoops.map(sideOf);
   const sideCount = pos.length / 3;
-  // caras de arriba y de abajo
-  const cap = (loop: [number, number][], z: number, up: boolean) => {
-    const tris = THREE.ShapeUtils.triangulateShape(loop.map((p) => new THREE.Vector2(p[0], p[1])), []);
+  // caras de arriba y de abajo (con los agujeros de los recortes)
+  const cap = (d: number, z: number, up: boolean) => {
+    const loop = outer(d);
+    const hs = inner.map((f) => f(d));
+    const flat = [...loop, ...hs.flat()];
+    const tris = THREE.ShapeUtils.triangulateShape(loop.map((p) => new THREE.Vector2(p[0], p[1])), hs.map((h) => h.map((p) => new THREE.Vector2(p[0], p[1]))));
     for (const t of tris) {
       const ids = up ? t : [t[0], t[2], t[1]];
       for (const k of ids) {
-        const p = loop[k];
+        const p = flat[k];
         pos.push(p[0], p[1], z - T / 2);
         nor.push(0, 0, up ? 1 : -1);
         uv.push(grainX ? p[0] : p[1], grainX ? p[1] : p[0]);
       }
     }
   };
-  cap(loopAt(bands[bands.length - 1].b.inset), T, true);
-  cap(loopAt(bands[0].a.inset), 0, false);
+  cap(bands[bands.length - 1].b.inset, T, true);
+  cap(bands[0].a.inset, 0, false);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.addGroup(sideCount, pos.length / 3 - sideCount, 0);
   g.addGroup(0, sideCount, 1);
-  // contornos reales (para dibujar sólo las aristas de verdad después de restar recortes)
-  g.userData.loops = [...loops.values()];
+  g.userData.loops = allLoops;
   return g;
 }
 
@@ -219,3 +234,92 @@ export function shapedEdges(geo: THREE.BufferGeometry, loops: [number, number][]
 
 /** Perfil de canto por defecto: el redondeo de aristas en las dos. */
 export const roundProfile = (r: number): EdgeProfile => ({ type: r > 0.05 ? 'redondeado' : 'recto', size: r });
+
+function inPoly(p: [number, number], poly: [number, number][]): boolean {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+/** Contorno de la unión de rectángulos (recortes que se cruzan, p. ej. una cruceta). */
+function rectUnionLoop(rects: { x0: number; y0: number; x1: number; y1: number }[]): [number, number][] | null {
+  const uniq = (a: number[]) => [...new Set(a.map((v) => Math.round(v * 1000) / 1000))].sort((p, q) => p - q);
+  const xs = uniq(rects.flatMap((r) => [r.x0, r.x1]));
+  const ys = uniq(rects.flatMap((r) => [r.y0, r.y1]));
+  const nx = xs.length - 1;
+  const ny = ys.length - 1;
+  const full = (i: number, j: number) => {
+    if (i < 0 || j < 0 || i >= nx || j >= ny) return false;
+    const cx = (xs[i] + xs[i + 1]) / 2;
+    const cy = (ys[j] + ys[j + 1]) / 2;
+    return rects.some((r) => cx > r.x0 && cx < r.x1 && cy > r.y0 && cy < r.y1);
+  };
+  // aristas del borde, con el hueco a la derecha (sentido horario alrededor del hueco)
+  const next = new Map<string, [number, number]>();
+  const k = (p: [number, number]) => `${p[0]},${p[1]}`;
+  let edges = 0;
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      if (!full(i, j)) continue;
+      const a: [number, number] = [xs[i], ys[j]], b: [number, number] = [xs[i + 1], ys[j]], c: [number, number] = [xs[i + 1], ys[j + 1]], d: [number, number] = [xs[i], ys[j + 1]];
+      if (!full(i, j - 1)) (next.set(k(b), a), edges++);
+      if (!full(i + 1, j)) (next.set(k(c), b), edges++);
+      if (!full(i, j + 1)) (next.set(k(d), c), edges++);
+      if (!full(i - 1, j)) (next.set(k(a), d), edges++);
+    }
+  const first = next.keys().next().value;
+  if (!first) return null;
+  const loop: [number, number][] = [];
+  let cur = next.get(first)!;
+  loop.push(first.split(',').map(Number) as [number, number]);
+  for (let g = 0; g < edges + 2 && k(cur) !== first; g++) {
+    loop.push(cur);
+    const nx2 = next.get(k(cur));
+    if (!nx2) return null;
+    cur = nx2;
+  }
+  if (loop.length !== edges) return null; // más de un contorno (anillo): no se arma así
+  // sacar puntos alineados
+  return loop.filter((p, i) => {
+    const a = loop[(i + loop.length - 1) % loop.length];
+    const b = loop[(i + 1) % loop.length];
+    return Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) > 1e-6;
+  });
+}
+
+/**
+ * Separa los recortes: los que quedan enteros adentro de la tabla (grupos que se cruzan, unidos)
+ * pasan a ser agujeros del contorno, con el mismo canto perfilado; los que llegan al borde se restan aparte.
+ */
+export function splitNotches(outline: [number, number][], notches: { c: [number, number]; s: [number, number] }[], margin: number): { holes: [number, number][][]; rest: { c: [number, number]; s: [number, number] }[] } {
+  const rects = notches.map((n) => ({ x0: n.c[0] - n.s[0] / 2, y0: n.c[1] - n.s[1] / 2, x1: n.c[0] + n.s[0] / 2, y1: n.c[1] + n.s[1] / 2 }));
+  const par = rects.map((_, i) => i);
+  const find = (i: number): number => (par[i] === i ? i : (par[i] = find(par[i])));
+  for (let i = 0; i < rects.length; i++)
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i], b = rects[j];
+      if (a.x0 < b.x1 + 0.01 && b.x0 < a.x1 + 0.01 && a.y0 < b.y1 + 0.01 && b.y0 < a.y1 + 0.01) par[find(i)] = find(j);
+    }
+  let area = 0;
+  outline.forEach((a, i) => {
+    const b = outline[(i + 1) % outline.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  });
+  const safe = offset(area < 0 ? [...outline].reverse() : outline, margin);
+  const holes: [number, number][][] = [];
+  const rest: { c: [number, number]; s: [number, number] }[] = [];
+  const groups = new Map<number, number[]>();
+  rects.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]));
+  for (const ids of groups.values()) {
+    const rs = ids.map((i) => rects[i]);
+    const inside = rs.every((r) => ([[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]] as [number, number][]).every((p) => inPoly(p, safe)));
+    const loop = inside ? rectUnionLoop(rs) : null;
+    if (loop && loop.length >= 4) holes.push(loop);
+    else rest.push(...ids.map((i) => notches[i]));
+  }
+  return { holes, rest };
+}

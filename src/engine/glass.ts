@@ -116,18 +116,49 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
     if (d.mount === 'calada') continue;
     const pns = panels.filter((p) => p.key.split('~')[0] === `tabla-extra-${d.id}` && !p.inset && !p.normal && (p.look.core === 'vidrio' || p.look.core === 'acrilico'));
     if (!pns.length) continue;
+    if (d.glass?.support === 'ninguno') {
+      // apoyado directo, sin topes: igual se listan las piezas de abajo
+      for (const pn of pns) pn.supports = undefined;
+      continue;
+    }
     const kind = d.glass?.support ?? 'adhesivo';
     const inset = Math.max(10, d.glass?.inset ?? 50);
     const mine: GlassPad[] = [];
     let drilled = 0;
     // en las esquinas se juntan las puntas de dos perfiles: un solo apoyo
     const near = (x: number, y: number) => mine.some((p) => Math.hypot(p.base[0] - x, p.base[1] - y) < Math.max(40, inset * 2));
+    const excl = new Set(d.glass?.exclude ?? []);
+    const okOf = new Map<Panel, Set<string>>();
     for (const pn of pns) {
       const zb = pn.min[2];
+      // todo lo que queda debajo al alcance de un apoyo; el vidrio descansa sobre lo más alto:
+      // lo que está más abajo (p. ej. perfiles bajo una madera) no lleva apoyos
+      const own = `tabla-extra-${d.id}`;
+      const overlaps = (mn: number[], mx: number[]) => mx[0] > pn.min[0] + 3 && mn[0] < pn.min[0] + pn.size[0] - 3 && mx[1] > pn.min[1] + 3 && mn[1] < pn.min[1] + pn.size[1] - 3;
+      const cands: { key: string; name: string; top: number }[] = [];
+      for (const m of members) {
+        if (m.axis === 'z') continue;
+        const prof = cat.profiles.find((p) => p.id === m.profileId);
+        if (!prof) continue;
+        const bx = memberBox(m, prof);
+        if (bx.max[2] > zb + 0.01 || zb - bx.max[2] > 12 || !overlaps(bx.min, bx.max)) continue;
+        cands.push({ key: m.key, name: `perfil ${m.id}`, top: bx.max[2] });
+      }
+      for (const b of panels) {
+        const bk = b.key.split('~')[0];
+        if (bk === own || b.normal || b.look.core === 'vidrio' || b.look.core === 'acrilico') continue;
+        const top = b.min[2] + b.size[2];
+        if (top > zb + 0.01 || zb - top > 12 || !overlaps(b.min, [b.min[0] + b.size[0], b.min[1] + b.size[1]])) continue;
+        if (!cands.some((c) => c.key === bk)) cands.push({ key: bk, name: `tabla ${b.id}`, top });
+      }
+      const highest = Math.max(-Infinity, ...cands.filter((c) => !excl.has(c.key)).map((c) => c.top));
+      const ok = new Set(cands.filter((c) => !excl.has(c.key) && c.top >= highest - 0.5).map((c) => c.key));
+      okOf.set(pn, ok);
+      pn.supports = cands.map((c) => ({ ...c, used: ok.has(c.key), why: excl.has(c.key) ? 'quitado' : ok.has(c.key) ? undefined : 'bajo' }));
       const px: [number, number] = [pn.min[0], pn.min[0] + pn.size[0]];
       const py: [number, number] = [pn.min[1], pn.min[1] + pn.size[1]];
       const inside = (x: number, y: number) => x > px[0] + 3 && x < px[1] - 3 && y > py[0] + 3 && y < py[1] - 3 && (!pn.outline || pointInPolygon([x, y], pn.outline));
-      if (kind === 'acceso') {
+      if (kind === 'acceso' && members.some((m) => ok.has(m.key))) {
         // primero, en los agujeros de acceso de los tornillos que ya están en la cara de arriba del perfil
         for (const sc of screws) {
           const v = [sc.from[0] - sc.to[0], sc.from[1] - sc.to[1], sc.from[2] - sc.to[2]];
@@ -139,7 +170,7 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
         }
       }
       const under = members.flatMap((m) => {
-        if (m.axis === 'z') return [];
+        if (m.axis === 'z' || !ok.has(m.key)) return [];
         const prof = cat.profiles.find((p) => p.id === m.profileId);
         if (!prof) return [];
         const ext = sectionExtents(m, prof);
@@ -205,9 +236,8 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
       const zb = pn.min[2];
       const own = `tabla-extra-${d.id}`;
       for (const b of panels) {
-        if (b.key.split('~')[0] === own || b.normal || b.look.core === 'vidrio' || b.look.core === 'acrilico') continue;
+        if (!okOf.get(pn)?.has(b.key.split('~')[0])) continue;
         const top = b.min[2] + b.size[2];
-        if (top > zb + 0.01 || zb - top > 12) continue;
         const x0 = Math.max(pn.min[0], b.min[0]);
         const x1 = Math.min(pn.min[0] + pn.size[0], b.min[0] + b.size[0]);
         const y0 = Math.max(pn.min[1], b.min[1]);
@@ -234,7 +264,8 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
             if (both(P[0], P[1]) && both(P[0] + 8, P[1]) && both(P[0] - 8, P[1]) && both(P[0], P[1] + 8) && both(P[0], P[1] - 8)) q = P;
           }
           if (!q || near(q[0], q[1])) continue;
-          mine.push({ id: `tope-x${start + pads.length + mine.length + 1}`, kind: 'adhesivo', itemId: 'almohadilla-vidrio', base: [q[0], q[1], top], top: zb, d: 12, panel: own });
+          // sobre madera: la almohadilla transparente, o un tope de goma negro atornillado (alto = separación elegida)
+          mine.push(kind === 'adhesivo' ? { id: `tope-x${start + pads.length + mine.length + 1}`, kind: 'adhesivo', itemId: 'almohadilla-vidrio', base: [q[0], q[1], top], top: zb, d: 12, panel: own } : { id: `tope-x${start + pads.length + mine.length + 1}`, kind: 'ranura', itemId: 'tope-goma-madera', base: [q[0], q[1], top], top: zb, d: 15, panel: own });
           onBoards++;
         }
       }
@@ -247,7 +278,7 @@ export function extraGlassPads(defs: ExtraPanel[], panels: Panel[], members: Mem
     const byItem = new Map<string, number>();
     for (const p of mine) byItem.set(p.itemId, (byItem.get(p.itemId) ?? 0) + 1);
     for (const [itemId, qty] of byItem) hardware.push({ itemId, qty, jointId: null, reason: `Apoyos de goma de ${name}` });
-    if (onBoards && kind !== 'adhesivo') notes.push(`${name}: sobre la tabla de abajo van almohadillas adhesivas (${onBoards}); los topes de ranura/acceso sólo sirven sobre perfiles.`);
+    if (onBoards && kind !== 'adhesivo') notes.push(`${name}: sobre la tabla de abajo van ${onBoards} topes de goma negros atornillados a la madera (los de ranura o de agujero de acceso sólo se pueden poner en un perfil).`);
     if (kind === 'acceso' && drilled) notes.push(`${name}: ${drilled} apoyos van en agujeros hechos a propósito en la cara superior del perfil (mismo Ø que el acceso a la cabeza de los tornillos); el resto, en los agujeros de acceso de los tornillos.`);
     pads.push(...mine);
   }
