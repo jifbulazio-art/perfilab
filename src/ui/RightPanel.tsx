@@ -12,6 +12,7 @@ import { resolvePrice, fmtMoney } from '../catalog/pricing';
 import { buildSection } from '../catalog/section';
 import type { DrawerDef, EdgeKey, JointSpec, Member, Panel, ProfileModel, Vec3 } from '../domain/types';
 import { duplicateSelection } from './dupActions';
+import SelectionTools from './SelectionTools';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
@@ -1181,6 +1182,7 @@ export default function RightPanel({ model }: { model: Model }) {
           </button>
         )}
       </div>
+      <SelectionTools model={model} />
       {multiSel.length > 1 ? (
         <>
           {mKeys.length > 1 ? <MultiInspector keys={mKeys} model={model} /> : mKeys.length === 1 && mOne && <MemberInspector m={mOne} model={model} />}

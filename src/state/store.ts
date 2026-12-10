@@ -95,6 +95,13 @@ interface State {
   addExtraPanel: (def: Omit<ExtraPanel, 'id'>) => string;
   /** varias tablas de una vez (un solo paso de deshacer) */
   addExtraPanels: (defs: Omit<ExtraPanel, 'id'>[]) => string[];
+  /** clic en una pieza: si está en un grupo, se selecciona el grupo entero */
+  pickPiece: (key: string) => void;
+  groupKeys: (keys: string[]) => void;
+  ungroupKeys: (keys: string[]) => void;
+  /** gira (sólo la vista) las piezas alrededor de un eje vertical por `pivot` */
+  rotateKeys: (keys: string[], deg: number, pivot: [number, number]) => void;
+  resetRotation: (keys: string[]) => void;
   updateExtraPanel: (id: string, patch: Partial<ExtraPanel>) => void;
   /** varias piezas y tablas a la vez (un solo paso de deshacer) */
   updateExtras: (members: Record<string, Partial<ExtraMember>>, panels: Record<string, Partial<ExtraPanel>>) => void;
@@ -193,6 +200,14 @@ const first = newProjectFromTypology('escritorio', 'Escritorio de referencia 150
 first.saved = snapshotOf(first);
 
 /** las claves de tablas empiezan con "tabla"; el resto de lo multi-seleccionable son perfiles */
+/** clave sin la parte (~N) de una tabla dividida */
+export const pieceBase = (k: string) => k.split('~')[0];
+export function groupOf(p: Project, key: string) {
+  return (p.groups ?? []).find((g) => g.keys.some((k) => pieceBase(k) === pieceBase(key)));
+}
+export function rotationOf(p: Project, key: string) {
+  return (p.rotations ?? []).find((r) => r.keys.some((k) => pieceBase(k) === pieceBase(key)));
+}
 export const kindOfKey = (k: string): 'member' | 'panel' => (k.startsWith('tabla') || k.startsWith('cajon-') ? 'panel' : 'member');
 
 const stamp = (p: Project): Project => ({ ...p, updatedAt: new Date().toISOString() });
@@ -244,7 +259,10 @@ export const useStore = create<State>()(
       addMulti: (keys) =>
         set((s) => {
           const base = s.multi.length ? s.multi : s.selection?.kind === 'member' || s.selection?.kind === 'panel' ? [s.selection.key] : [];
-          const multi = [...base, ...keys.filter((k) => !base.includes(k))];
+          // una pieza de un grupo trae al grupo entero
+          const cur = s.projects.find((p) => p.id === s.currentId);
+          const ext = cur ? keys.flatMap((k) => groupOf(cur, k)?.keys ?? [k]) : keys;
+          const multi = [...base, ...ext.filter((k, i) => !base.includes(k) && ext.indexOf(k) === i)];
           const last = multi[multi.length - 1];
           return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: kindOfKey(last), key: last } : null, moveMode: false };
         }),
@@ -329,6 +347,38 @@ export const useStore = create<State>()(
         const id = Math.random().toString(36).slice(2, 8);
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: [...(p.extraPanels ?? []), { ...def, id }] }) : p)) }));
         return id;
+      },
+      pickPiece: (key) => {
+        const g = groupOf(get().current(), key);
+        if (!g) return get().select({ kind: kindOfKey(key), key });
+        set({ selection: { kind: kindOfKey(key), key }, multi: g.keys.length > 1 ? [...g.keys] : [], moveMode: false });
+      },
+      groupKeys: (keys) => {
+        const ks = [...new Set(keys)];
+        if (ks.length < 2) return;
+        const bs = new Set(ks.map(pieceBase));
+        get().updateProject({
+          groups: [...(get().current().groups ?? []).map((g) => ({ ...g, keys: g.keys.filter((k) => !bs.has(pieceBase(k))) })).filter((g) => g.keys.length > 1), { id: Math.random().toString(36).slice(2, 8), keys: ks }],
+        });
+      },
+      ungroupKeys: (keys) => {
+        const bs = new Set(keys.map(pieceBase));
+        get().updateProject({ groups: (get().current().groups ?? []).filter((g) => !g.keys.some((k) => bs.has(pieceBase(k)))) });
+      },
+      rotateKeys: (keys, deg, pivot) => {
+        const bs = new Set(keys.map(pieceBase));
+        const rots = get().current().rotations ?? [];
+        // ¿son exactamente las de un giro que ya existe? se suma a ése
+        const same = rots.find((r) => r.keys.length === bs.size && r.keys.every((k) => bs.has(pieceBase(k))));
+        const norm = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
+        if (same) return get().updateProject({ rotations: rots.map((r) => (r === same ? { ...r, angle: norm(r.angle + deg) } : r)).filter((r) => Math.abs(r.angle) > 1e-6) });
+        const prev = rots.find((r) => r.keys.some((k) => bs.has(pieceBase(k))));
+        const rest = rots.map((r) => ({ ...r, keys: r.keys.filter((k) => !bs.has(pieceBase(k))) })).filter((r) => r.keys.length);
+        get().updateProject({ rotations: [...rest, { id: Math.random().toString(36).slice(2, 8), keys: [...bs], angle: norm((prev?.angle ?? 0) + deg), pivot: prev?.pivot ?? pivot }] });
+      },
+      resetRotation: (keys) => {
+        const bs = new Set(keys.map(pieceBase));
+        get().updateProject({ rotations: (get().current().rotations ?? []).map((r) => ({ ...r, keys: r.keys.filter((k) => !bs.has(pieceBase(k))) })).filter((r) => r.keys.length) });
       },
       addExtraPanels: (defs) => {
         const withId = defs.map((d) => ({ ...d, id: Math.random().toString(36).slice(2, 8) }));
@@ -573,7 +623,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen };
+          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []) };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -597,6 +647,8 @@ export const useStore = create<State>()(
         p.panelGrain = { ...(t.panelGrain ?? {}) };
         p.memberTrim = structuredClone(t.memberTrim ?? {});
         p.frozen = t.frozen;
+        p.groups = structuredClone(t.groups ?? []);
+        p.rotations = structuredClone(t.rotations ?? []);
         if (t.group) p.variantGroup = t.group;
         p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
@@ -739,11 +791,13 @@ export function snapshotOf(p: Project): ProjectSnapshot {
     ...(p.panelGrain && Object.keys(p.panelGrain).length ? { panelGrain: p.panelGrain } : {}),
     ...(p.memberTrim && Object.keys(p.memberTrim).length ? { memberTrim: p.memberTrim } : {}),
     ...(p.frozen ? { frozen: true } : {}),
+    ...(p.groups?.length ? { groups: p.groups } : {}),
+    ...(p.rotations?.length ? { rotations: p.rotations } : {}),
   });
 }
 
 export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
-  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
+  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, groups: undefined, rotations: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
 }
 
 /** ¿Hay cambios sin guardar? */

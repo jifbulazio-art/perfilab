@@ -471,6 +471,10 @@ export interface Project {
   memberColors?: Record<string, string>;
   /** tornillos ubicados a mano */
   freeScrews?: FreeScrew[];
+  /** piezas agrupadas: un clic en cualquiera selecciona todas */
+  groups?: PieceGroup[];
+  /** giros sólo de vista (alrededor de un eje vertical): no cambian medidas ni planos */
+  rotations?: ViewRotation[];
   /** tapas terminales a gusto: "claveDePieza:0|1" → con/sin tapa (sólo extremos visibles) */
   endCaps?: Record<string, boolean>;
   /** dirección de la veta elegida por tabla (clave de la tabla → eje) */
@@ -526,6 +530,8 @@ export interface Template {
   params: Record<string, unknown>;
   /** grupo de variantes (las del mismo mueble se muestran juntas) */
   group?: string;
+  groups?: PieceGroup[];
+  rotations?: ViewRotation[];
   createdAt: string;
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];
@@ -592,7 +598,22 @@ export interface ExtraMember {
 }
 
 /** Lo que se guarda con "Guardar" (el diseño, sin datos de compra). */
+export interface PieceGroup {
+  id: string;
+  keys: string[];
+}
+export interface ViewRotation {
+  id: string;
+  keys: string[];
+  /** grados, antihorario visto desde arriba */
+  angle: number;
+  /** eje vertical por (x, y) */
+  pivot: [number, number];
+}
+
 export interface ProjectSnapshot {
+  groups?: PieceGroup[];
+  rotations?: ViewRotation[];
   name: string;
   typologyId: string;
   params: Project['params'];

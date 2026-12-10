@@ -36,6 +36,19 @@ import PanelMoveGizmo from './PanelMoveGizmo';
 import { groupOthers, stretchPatches } from './group';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 import { roundProfile, shapedNotchedGeometry } from './boardShape';
+import { rotatePrims } from './rotation';
+import { rotationOf } from '../state/store';
+import type { ViewRotation } from '../domain/types';
+
+/** giro sólo de vista alrededor de un eje vertical (en coordenadas del dominio) */
+function RotWrap({ r, children }: { r?: ViewRotation; children: React.ReactNode }) {
+  if (!r || !r.angle) return <>{children}</>;
+  return (
+    <group position={[r.pivot[0], r.pivot[1], 0]} rotation={[0, 0, (r.angle * Math.PI) / 180]}>
+      <group position={[-r.pivot[0], -r.pivot[1], 0]}>{children}</group>
+    </group>
+  );
+}
 
 const FINISH: Record<string, { color: string; metalness: number; roughness: number; brushed: number }> = {
   natural: { color: '#c9cdd2', metalness: 0.82, roughness: 0.38, brushed: 1 },
@@ -900,6 +913,7 @@ export default function Viewer({ model }: { model: Model }) {
     toast('Cajón agregado: elegí riel, espesores y materiales a la derecha · Ctrl+Z para deshacer');
   };
   const onMemberMove = (key: string) => (e: ThreeEvent<PointerEvent>) => {
+    if (rotationOf(project, key)?.angle) return;
     if (tool === 'cajon' && flags.explode === 0) {
       e.stopPropagation();
       return setDcand(drawerAt(e));
@@ -991,6 +1005,7 @@ export default function Viewer({ model }: { model: Model }) {
     select({ kind: 'member', key: `extra-${id}` });
   };
   const onPanelMove = (pn: Panel) => (e: ThreeEvent<PointerEvent>) => {
+    if (rotationOf(project, pn.key)?.angle) return;
     if (tool === 'cajon' && flags.explode === 0) {
       e.stopPropagation();
       return setDcand(drawerAt(e));
@@ -1046,9 +1061,10 @@ export default function Viewer({ model }: { model: Model }) {
   }, [model, warnMark, markAll]);
   const alertKeys = useMemo(() => new Set(spot.members), [spot]);
   const capColor = String(project.params.capColor ?? '#1c1d20');
-  const accPrims = useMemo(() => buildAccessories(model.assembly, catalog, capColor), [model.assembly, catalog, capColor]);
+  const accPrimsRaw = useMemo(() => buildAccessories(model.assembly, catalog, capColor), [model.assembly, catalog, capColor]);
   // los topes de una tabla oculta (y los rieles de un cajón oculto) se ocultan con ella
   const visibleAcc = useMemo(() => {
+    const accPrims = project.rotations?.length ? rotatePrims(accPrimsRaw, project.rotations, model.assembly, catalog) : accPrimsRaw;
     if (!flags.showTop) return accPrims.filter((p) => !p.owner);
     const hid = new Set(flags.hidden);
     if (!hid.size) return accPrims;
@@ -1057,7 +1073,7 @@ export default function Viewer({ model }: { model: Model }) {
       return ps.length > 0 && ps.every((pn) => hid.has(pn.key) || hid.has(pn.key.split('~')[0]));
     };
     return accPrims.filter((p) => !p.owner || !gone(p.owner));
-  }, [accPrims, flags.hidden, flags.showTop, model.assembly.panels]);
+  }, [accPrimsRaw, flags.hidden, flags.showTop, model.assembly, project.rotations, catalog]);
   const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
   const onAccClick = (p: AccPrim) => {
     if (tool === 'escuadras' && p.kind === 'bracket') return toggleBracketSide(model, p.pick.jointKey, p.pick.side, p.pick.used);
@@ -1171,6 +1187,7 @@ export default function Viewer({ model }: { model: Model }) {
         {asm.members
           .filter((m) => !hidden.has(m.key))
           .map((m) => (
+            <RotWrap key={m.key} r={rotationOf(project, m.key)}>
             <MemberMesh
               key={m.key}
               m={m}
@@ -1255,7 +1272,7 @@ export default function Viewer({ model }: { model: Model }) {
                   return;
                 }
                 if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(m.key);
-                select({ kind: 'member', key: m.key });
+                useStore.getState().pickPiece(m.key);
               }}
               onMove={onMemberMove(m.key)}
               onHover={(on) => {
@@ -1265,6 +1282,7 @@ export default function Viewer({ model }: { model: Model }) {
                 if (!on && tool === 'tabla') setEcand((c) => (c && c.fromKey === m.key ? null : c));
               }}
             />
+            </RotWrap>
           ))}
         {tool === 'tornillo' && scand && !('error' in scand) && (
           <HardwareMesh
@@ -1272,11 +1290,11 @@ export default function Viewer({ model }: { model: Model }) {
             p={{ id: 'ghost-screw', kind: 'screw', group: 'escuadras-libres', origin: scand.from, u: [(scand.from[0] - scand.to[0]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[1] - scand.to[1]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[2] - scand.to[2]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number]))], length: Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), d: 8, dk: 13, k: 8, head: 'allen' }}
           />
         )}
-        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && (() => {
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && !rotationOf(project, selection.key)?.angle && (() => {
           const sm = asm.members.find((x) => x.key === selection.key);
           return sm ? (useStore.getState().moveMode ? <MoveGizmo key={sm.key} m={sm} model={model} /> : <StretchHandle key={sm.key} m={sm} model={model} />) : null;
         })()}
-        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'panel' && selection.key.startsWith('tabla-extra-') && (useStore.getState().moveMode ? <PanelMoveGizmo key={selection.key} pkey={selection.key} model={model} /> : <PanelHandles key={selection.key} pkey={selection.key} model={model} />)}
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'panel' && selection.key.startsWith('tabla-extra-') && !rotationOf(project, selection.key)?.angle && (useStore.getState().moveMode ? <PanelMoveGizmo key={selection.key} pkey={selection.key} model={model} /> : <PanelHandles key={selection.key} pkey={selection.key} model={model} />)}
         {spot.points.map((pt, i) => (
           <WarnMarker key={i} p={pt.p} color={pt.severity === 'error' ? '#ff3b3b' : pt.severity === 'advertencia' ? '#ffa62b' : '#4aa3ff'} />
         ))}
@@ -1346,7 +1364,8 @@ export default function Viewer({ model }: { model: Model }) {
           asm.panels
             .filter((pn) => !hidden.has(pn.key))
             .map((pn) => (
-              <group key={pn.key} position={drawerShift(pn.key)}>
+              <RotWrap key={pn.key} r={rotationOf(project, pn.key)}>
+              <group position={drawerShift(pn.key)}>
               <PanelMesh
                 textured={flags.textures}
                 key={pn.key}
@@ -1385,14 +1404,14 @@ export default function Viewer({ model }: { model: Model }) {
                     return;
                   }
                   if (useStore.getState().copyPick?.what === 'tabla') return void import('../ui/RightPanel').then(({ applyPanelCopy }) => applyPanelCopy(pn.key));
-                  if (useStore.getState().copyPick?.what === 'tabla') return void import('../ui/RightPanel').then(({ applyPanelCopy }) => applyPanelCopy(pn.key));
                   if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(pn.key);
-                  select({ kind: 'panel', key: pn.key });
+                  useStore.getState().pickPiece(pn.key);
                 }}
                 onMove={onPanelMove(pn)}
                 onOut={() => (tool === 'agregar' ? setCand((c) => (c && c.fromKey === pn.key ? null : c)) : tool === 'tabla' && setTcand((c) => (c && c.fromKey === pn.key ? null : c)))}
               />
               </group>
+              </RotWrap>
             ))}
         {flags.explode === 0 && <Accessories prims={visibleAcc} groups={accGroups} selectedId={selection?.kind === 'accessory' ? selection.key : null} onClick={onAccClick} />}
         </group>

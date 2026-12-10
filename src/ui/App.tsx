@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { isDirty, useStore, type MainView } from '../state/store';
+import { isDirty, rotationOf, useStore, type MainView } from '../state/store';
 import { useModel, useProject } from '../state/useModel';
 import LeftPanel from './LeftPanel';
 import RightPanel from './RightPanel';
@@ -8,6 +8,7 @@ import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
 import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
 import ErrorBoundary from './ErrorBoundary';
+import { groupSelection, pickedKeys, ungroupSelection } from './SelectionTools';
 import { duplicateSelection, selectedKeys } from './dupActions';
 import { AskDialog, ChoiceDialog, PromptDialog, Splitter, Toast, ask, askChoice, askText, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
@@ -506,6 +507,12 @@ export default function App() {
       const typing = e.target instanceof HTMLElement && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable);
       if (typing && (e.ctrlKey || e.metaKey) && /^[cvdCVD]$/.test(e.key)) return;
       if (typing && !e.ctrlKey && !e.metaKey && /^[gvGV]$/.test(e.key)) return;
+      if ((e.ctrlKey || e.metaKey) && !typing && (e.key === 'g' || e.key === 'G')) {
+        e.preventDefault();
+        if (e.shiftKey) ungroupSelection();
+        else groupSelection();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'd' || e.key === 'D')) {
         e.preventDefault();
         duplicateSelection();
@@ -581,6 +588,7 @@ export default function App() {
       if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) {
         const st = useStore.getState();
         if (st.moveMode) return st.setMoveMode(false);
+        if (pickedKeys().some((k) => rotationOf(st.current(), k)?.angle)) return toast('Está girada (sólo vista): tocá "Restablecer orientación" a la derecha para moverla.');
         if (sel?.kind === 'member' && sel.key.startsWith('extra-')) {
           const def = st.current().extraMembers?.find((x) => `extra-${x.id}` === sel.key);
           // cierra el extremo de otro: para moverlo se suelta y queda independiente
