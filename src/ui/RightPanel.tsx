@@ -184,7 +184,7 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
           </span>
         ))}
       </div>
-      <div className="small muted" style={{ marginBottom: 8 }}>Ctrl+clic (o Shift+clic) suma o saca piezas. Esc o clic en el vacío limpia la selección.</div>
+      <div className="small muted" style={{ marginBottom: 8 }}>Shift+clic suma o saca piezas (con su grupo). Ctrl+clic elige una sola pieza aunque esté agrupada. Alt+clic elige el herraje escondido adentro. Esc o clic en el vacío limpia la selección.</div>
       <Field label="Perfil" wide help="Para todas las seleccionadas. Se conservan las caras de afuera del mueble y las piezas que llegan a ellas se ajustan para seguir unidas.">
         <ProfilePicker keys={ms.map((m) => m.key)} model={model} />
       </Field>

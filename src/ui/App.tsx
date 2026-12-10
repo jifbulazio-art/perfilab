@@ -701,7 +701,7 @@ export default function App() {
                   </span>
                   <span className="chip hide-compact">Config. {String(project.params.assembly ?? '')}</span>
                   <span className="chip">{model.assembly.members.length} piezas · {model.assembly.joints.length} uniones</span>
-                  <span className="chip hide-compact">mm · Clic: seleccionar · Ctrl+clic: varias · Doble clic o F: acercar · Alt o Shift + arrastrar con clic der.: vistas · Supr: eliminar</span>
+                  <span className="chip hide-compact">mm · Clic: seleccionar · Shift+clic: varias · Ctrl+clic: una del grupo · Alt: herrajes de adentro · Doble clic o F: acercar · Alt o Shift + arrastrar con clic der.: vistas · Supr: eliminar</span>
                 </div>
               </div>
               {bottomOpen ? (

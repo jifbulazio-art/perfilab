@@ -33,6 +33,7 @@ import { locateWarnings } from '../engine/warnLocate';
 import BoxSelect from './BoxSelect';
 import { toast } from '../ui/widgets';
 import PanelMoveGizmo from './PanelMoveGizmo';
+import AltPicker from './AltPicker';
 import { groupOthers, stretchPatches } from './group';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 import { roundProfile, shapedNotchedGeometry } from './boardShape';
@@ -624,7 +625,7 @@ function Accessories({ prims, groups, selectedId, onClick }: { prims: AccPrim[];
       {prims
         .filter((p) => groups.has(p.group))
         .map((p) => (
-          <group key={p.id} onDoubleClick={(e) => (e.stopPropagation(), focusPrim(p))}>
+          <group key={p.id} userData={{ accId: p.info || p.kind === 'bracket' ? p.id : undefined }} onDoubleClick={(e) => (e.stopPropagation(), focusPrim(p))}>
             <HardwareMesh p={p} selected={p.id === selectedId} onClick={p.info || p.kind === 'bracket' ? (e) => {
               // con otras herramientas (tabla, perfil, tornillo...) el clic sigue hasta el perfil de atrás
               const t = useStore.getState().tool;
@@ -1172,6 +1173,7 @@ export default function Viewer({ model }: { model: Model }) {
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
       <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} enablePan={false} />
       <CadControls />
+      <AltPicker />
       {tool === 'seleccionar' && <BoxSelect model={model} />}
       <CameraRig center={center} size={size} />
       <ClipSetup on={flags.clip} />
@@ -1279,7 +1281,9 @@ export default function Viewer({ model }: { model: Model }) {
                   }
                   return;
                 }
-                if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(m.key, !e.nativeEvent.shiftKey);
+                // Shift: suma o saca (con su grupo; Ctrl+Shift: sólo la pieza) · Ctrl: sólo esa pieza, aunque esté agrupada
+                if (e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(m.key, e.nativeEvent.ctrlKey || e.nativeEvent.metaKey);
+                if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) return select({ kind: 'member', key: m.key });
                 useStore.getState().pickPiece(m.key);
               }}
               onMove={onMemberMove(m.key)}
@@ -1413,7 +1417,9 @@ export default function Viewer({ model }: { model: Model }) {
                     return;
                   }
                   if (useStore.getState().copyPick?.what === 'tabla') return void import('../ui/RightPanel').then(({ applyPanelCopy }) => applyPanelCopy(pn.key));
-                  if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey || e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(pn.key, !e.nativeEvent.shiftKey);
+                  // Shift: suma o saca (con su grupo; Ctrl+Shift: sólo la pieza) · Ctrl: sólo esa pieza, aunque esté agrupada
+                  if (e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(pn.key, e.nativeEvent.ctrlKey || e.nativeEvent.metaKey);
+                  if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) return select({ kind: 'panel', key: pn.key });
                   useStore.getState().pickPiece(pn.key);
                 }}
                 onMove={onPanelMove(pn)}
