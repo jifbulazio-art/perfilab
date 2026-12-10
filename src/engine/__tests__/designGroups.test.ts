@@ -20,3 +20,17 @@ it('las variantes del mismo mueble quedan juntas aunque se hayan creado días de
   expect(r.slice(0, 4).map((x) => x.t.id)).toEqual(['1', '2', '5', '6']);
   expect(r.filter((x) => x.child).length).toBe(3);
 });
+
+it('cambiar el nombre en el título y Guardar renombra el diseño (no crea otro)', async () => {
+  const { useStore } = await import('../../state/store');
+  const st = () => useStore.getState();
+  st().newProject('escritorio');
+  st().updateProject({ name: 'Mesa prueba renombre' });
+  st().saveCurrent();
+  const n0 = st().templates.length;
+  st().updateProject({ name: 'Mesa prueba nueva' });
+  st().saveCurrent();
+  expect(st().templates.length).toBe(n0);
+  expect(st().templates.some((t) => t.name === 'Mesa prueba nueva')).toBe(true);
+  expect(st().templates.some((t) => t.name === 'Mesa prueba renombre')).toBe(false);
+});

@@ -601,6 +601,11 @@ export const useStore = create<State>()(
       },
       saveCurrent: () => {
         const p = get().current();
+        // le cambiaron el nombre (arriba, en el título): se renombra el mismo diseño, no se crea otro
+        const norm = (x: string) => x.trim().toLowerCase();
+        const old = p.saved?.name;
+        if (old && norm(old) !== norm(p.name) && !get().templates.some((t) => norm(t.name) === norm(p.name)))
+          set((s) => ({ templates: s.templates.map((t) => (norm(t.name) === norm(old) ? { ...t, name: p.name.trim() } : t)) }));
         const saved = snapshotOf(p);
         set((s) => ({ projects: s.projects.map((x) => (x.id === p.id ? { ...x, saved } : x)) }));
         get().saveTemplate(p.name);
