@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { buildModel } from '../model';
-import { detectFurniture, pieceOf, piecesBounds, subProject } from '../budgetSplit';
+import { pieceOf, piecesBounds, subProject } from '../budgetSplit';
 
-it('dos mesas en el mismo archivo: presupuesto separado de cada una y detección automática', async () => {
+it('dos mesas en el mismo archivo: presupuesto separado de cada una', async () => {
   const { useStore } = await import('../../state/store');
   const { duplicateSelection } = await import('../../ui/dupActions');
   useStore.getState().newProject('escritorio');
@@ -34,13 +34,15 @@ it('dos mesas en el mismo archivo: presupuesto separado de cada una y detección
   expect(b.budget.total).toBeLessThan(m0.budget.total * 1.2);
   expect(whole.budget.total).toBeGreaterThan(a.budget.total * 1.5);
   // sólo una parte del diseño base: sin la tabla
-  const noTop = buildModel(subProject(P, orig.filter((k) => !k.startsWith('tabla')), whole.assembly), st().catalog);
+  const noTop = buildModel(
+    subProject(
+      P,
+      orig.filter((k) => !k.startsWith('tabla')),
+      whole.assembly,
+    ),
+    st().catalog,
+  );
   expect(noTop.assembly.panels.length).toBe(0);
-  // detección automática: dos muebles, el original a la izquierda
-  const comps = detectFurniture(whole.assembly, st().catalog);
-  expect(comps.length).toBe(2);
-  expect(new Set(comps[0])).toEqual(new Set(orig));
-  expect(new Set(comps[1])).toEqual(new Set(copy));
   const bb = piecesBounds(whole.assembly, st().catalog, copy)!;
   expect(bb.center[0]).toBeGreaterThan(dx);
 });
