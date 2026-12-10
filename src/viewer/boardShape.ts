@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import polygonClipping from 'polygon-clipping';
 import type { EdgeProfile } from '../domain/types';
 
 // Tabla de cualquier contorno en planta (rectángulo, círculo, esquinas cortadas) con el
@@ -322,4 +323,75 @@ export function splitNotches(outline: [number, number][], notches: { c: [number,
     else rest.push(...ids.map((i) => notches[i]));
   }
   return { holes, rest };
+}
+
+/**
+ * Tabla con forma y recortes, todos con el mismo canto: se restan los recortes del
+ * contorno (en planta) y cada pedazo que queda se arma con su canto perfilado
+ * (afuera y en los agujeros). Sin CSG. Grupos 0 = caras, 1 = canto.
+ */
+export function shapedNotchedGeometry(outline: [number, number][], notches: { c: [number, number]; s: [number, number] }[], T: number, top: EdgeProfile, bottom: EdgeProfile, grainX = true): THREE.BufferGeometry {
+  const ring = (r: [number, number][]) => {
+    const o = r.slice();
+    const a = o[0], b = o[o.length - 1];
+    if (a && b && Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9) o.pop();
+    return o;
+  };
+  let pieces: [number, number][][][];
+  try {
+    const rects = notches.map((n) => [[[n.c[0] - n.s[0] / 2, n.c[1] - n.s[1] / 2], [n.c[0] + n.s[0] / 2, n.c[1] - n.s[1] / 2], [n.c[0] + n.s[0] / 2, n.c[1] + n.s[1] / 2], [n.c[0] - n.s[0] / 2, n.c[1] + n.s[1] / 2]]] as [number, number][][]);
+    const res = notches.length ? polygonClipping.difference([outline], ...rects) : [[outline]];
+    pieces = res.map((pg) => pg.map((r) => ring(r as [number, number][])));
+  } catch {
+    pieces = [[outline]];
+  }
+  const parts: THREE.BufferGeometry[] = [];
+  for (const pg of pieces) {
+    const [outer, ...holes] = pg;
+    if (!outer || outer.length < 3) continue;
+    // pedazos angostos: el canto no puede ser más grande que lo que da el ancho
+    let A = 0;
+    let P = 0;
+    for (const r of pg)
+      r.forEach((a, i) => {
+        const b = r[(i + 1) % r.length];
+        P += Math.hypot(b[0] - a[0], b[1] - a[1]);
+      });
+    const area = (r: [number, number][]) => Math.abs(r.reduce((s, a, i) => s + a[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * a[1], 0)) / 2;
+    A = area(outer) - holes.reduce((s, h) => s + area(h), 0);
+    const lim = Math.max(0, (0.4 * 2 * A) / (P || 1));
+    const clamp = (e: EdgeProfile): EdgeProfile => (e.size > lim ? { ...e, size: lim } : e);
+    let t = clamp(top);
+    let b = clamp(bottom);
+    if (t.size + b.size > T - 0.5) {
+      const f = (T - 0.5) / (t.size + b.size);
+      t = { ...t, size: t.size * f };
+      b = { ...b, size: b.size * f };
+    }
+    parts.push(shapedBoardGeometry(outer, T, t, b, grainX, holes));
+  }
+  if (parts.length === 1) return parts[0];
+  // unir conservando los dos grupos
+  const acc = { f: { p: [] as number[], n: [] as number[], u: [] as number[] }, s: { p: [] as number[], n: [] as number[], u: [] as number[] } };
+  for (const g of parts) {
+    const pos = g.getAttribute('position'), nor = g.getAttribute('normal'), uv = g.getAttribute('uv');
+    for (const gr of g.groups) {
+      const to = gr.materialIndex === 0 ? acc.f : acc.s;
+      for (let i = gr.start; i < gr.start + gr.count; i++) {
+        to.p.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+        to.n.push(nor.getX(i), nor.getY(i), nor.getZ(i));
+        to.u.push(uv.getX(i), uv.getY(i));
+      }
+    }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute([...acc.f.p, ...acc.s.p], 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute([...acc.f.n, ...acc.s.n], 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute([...acc.f.u, ...acc.s.u], 2));
+  out.addGroup(0, acc.f.p.length / 3, 0);
+  out.addGroup(acc.f.p.length / 3, acc.s.p.length / 3, 1);
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
 }
