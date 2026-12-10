@@ -1,3 +1,4 @@
+import { groupKey, groupedTemplates } from '../state/designGroups';
 import { confirmLeave } from './leaveGuard';
 import { useState } from 'react';
 import { useStore } from '../state/store';
@@ -45,7 +46,12 @@ export default function ProjectsView() {
   const current = projects.find((p) => p.id === currentId);
   const names = new Set(templates.map((t) => norm(t.name)));
   const drafts = projects.filter((p) => !names.has(norm(p.name)));
-  const shown = [...templates].filter((t) => norm(t.name).includes(norm(q))).sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt));
+  // las variantes del mismo mueble, juntas (el grupo se ubica por el que tocaste último)
+  const all = groupedTemplates(templates, 'reciente');
+  const hit = new Set(all.filter(({ t }) => norm(t.name).includes(norm(q))).map(({ t }) => groupKey(t)));
+  const shown = all.filter(({ t }) => hit.has(groupKey(t)));
+  const setGroup = useStore((s) => s.setTemplateGroup);
+  const heads = groupedTemplates(templates).filter((x) => !x.child).map((x) => x.t);
   const openTpl = (id: string) => confirmLeave().then((ok) => ok && newFromTemplate(id));
   const withTpl = (id: string, asVariant: boolean) =>
     confirmLeave().then((ok) => {
@@ -74,18 +80,19 @@ export default function ProjectsView() {
 
       {shown.length === 0 && <div className="note" style={{ marginTop: 12 }}>{templates.length ? 'Ningún diseño coincide con la búsqueda.' : 'Todavía no guardaste ningún diseño. Armá uno y tocá Guardar.'}</div>}
       <div className="design-grid">
-        {shown.map((t) => {
+        {shown.map(({ t, child, size }) => {
           const p = projects.find((x) => norm(x.name) === norm(t.name));
           const isCur = current && norm(current.name) === norm(t.name);
+          const mates = templates.filter((x) => x.id !== t.id && groupKey(x) === groupKey(t));
           return (
-            <div key={t.id} className={`dcard${isCur ? ' cur' : ''}`}>
+            <div key={t.id} className={`dcard${isCur ? ' cur' : ''}${size > 1 ? ' grouped' : ''}${child ? ' child' : ''}`}>
               <div className="thumb" onClick={() => openTpl(t.id)} title="Abrir">
                 {t.thumb ? <img src={t.thumb} alt="" /> : <span className="nothumb">sin vista previa<br /><small>se genera al guardar</small></span>}
                 {isCur && <span className="badge">abierto</span>}
               </div>
               <div className="dbody">
                 <div className="dname" title={t.name}>{t.name}</div>
-                <div className="small muted">{getTypology(t.typologyId).name}</div>
+                <div className="small muted">{getTypology(t.typologyId).name}{size > 1 ? ` · ${size} variantes juntas` : ''}</div>
                 <div className="small muted mono">{dims(t.params)}{t.updatedAt || t.createdAt ? ` · ${fmtDate(t.updatedAt ?? t.createdAt)}` : ''}</div>
                 <div className="dact">
                   <button className="btn sm primary" onClick={() => openTpl(t.id)}>Abrir</button>
@@ -93,6 +100,26 @@ export default function ProjectsView() {
                   <button className="btn sm" title="Crea “nombre (copia)”, independiente" onClick={() => withTpl(t.id, false)}>Copia</button>
                   <button className="btn sm" disabled={!p} title="Descargar como archivo" onClick={() => p && exportProjectFile(p)}>⤓</button>
                   <span className="grow" />
+                  <select
+                    className="inp sm"
+                    style={{ width: 28, padding: 0 }}
+                    title={mates.length ? `Va junto a: ${mates.map((x) => x.name).join(', ')}. Cambiar…` : 'Juntar con otro diseño (como variante)…'}
+                    value=""
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (!v) return;
+                      setGroup(t.id, v === 'suelto' ? null : v);
+                      toast(v === 'suelto' ? `"${t.name}" queda suelto` : `"${t.name}" va junto a "${templates.find((x) => x.id === v)?.name}"`);
+                    }}
+                  >
+                    <option value="">⇄</option>
+                    {mates.length > 0 && <option value="suelto">Separar del grupo</option>}
+                    <optgroup label="Juntar con…">
+                      {heads.filter((h) => groupKey(h) !== groupKey(t)).map((h) => (
+                        <option key={h.id} value={h.id}>{h.name}</option>
+                      ))}
+                    </optgroup>
+                  </select>
                   <button className="btn sm danger" title="Borrar" onClick={() => ask(`¿Borrar "${t.name}"? No se puede deshacer.`).then((ok) => ok && (deleteDesign(t.id), toast(`"${t.name}" borrado`)))}>✕</button>
                 </div>
               </div>

@@ -524,6 +524,8 @@ export interface Template {
   name: string;
   typologyId: string;
   params: Record<string, unknown>;
+  /** grupo de variantes (las del mismo mueble se muestran juntas) */
+  group?: string;
   createdAt: string;
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];

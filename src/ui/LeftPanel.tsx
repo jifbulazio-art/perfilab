@@ -1,3 +1,4 @@
+import { groupedTemplates } from '../state/designGroups';
 import { Fragment } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
@@ -193,8 +194,9 @@ export default function LeftPanel({ model }: { model: Model }) {
           )}
           {templates.length > 0 && (
             <optgroup label="Mis diseños">
-              {templates.map((t) => (
+              {groupedTemplates(templates).map(({ t, child }) => (
                 <option key={t.id} value={`tpl:${t.id}`}>
+                  {child ? '\u00a0\u00a0\u00a0↳ ' : ''}
                   {t.name}
                 </option>
               ))}

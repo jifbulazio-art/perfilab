@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { baseDesignName } from './designGroups';
 import type { Catalog, DrawerDef, ExtraMember, ExtraPanel, FreeScrew, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
@@ -164,10 +165,14 @@ interface State {
   /** Guardar: el borrador pasa a ser la versión guardada (y actualiza "Mis diseños") */
   saveCurrent: () => void;
   /** Guardar como: copia con otro nombre; el original vuelve a su última versión guardada */
-  saveCurrentAs: (name: string) => void;
+  saveCurrentAs: (name: string, keepGroup?: boolean) => void;
+  /** cambia el nombre del diseño abierto (y de su copia en Mis diseños); sigue en su grupo de variantes */
+  renameCurrent: (name: string) => void;
   discardChanges: () => void;
   newFromTemplate: (id: string) => void;
   deleteTemplate: (id: string) => void;
+  /** pone el diseño en el grupo de otro (null = suelto) */
+  setTemplateGroup: (id: string, withId: string | null) => void;
   /** borra un diseño de "Mis diseños" y el proyecto abierto con ese nombre */
   deleteDesign: (templateId: string) => void;
   /** borra los proyectos que no están en "Mis diseños" (menos el abierto) */
@@ -470,7 +475,9 @@ export const useStore = create<State>()(
         if (!src) return;
         const now = new Date().toISOString();
         const nid = `prj-${Math.random().toString(36).slice(2, 10)}`;
-        const siblings = get().projects.filter((p) => p.variantGroup === src.variantGroup).length;
+        // variantes ya hechas del mismo mueble (abiertas o sólo guardadas en Mis diseños)
+        const sib = new Set([...get().projects.filter((p) => p.variantGroup === src.variantGroup).map((p) => p.name.trim().toLowerCase()), ...get().templates.filter((t) => t.group === src.variantGroup).map((t) => t.name.trim().toLowerCase())]);
+        const siblings = Math.max(1, sib.size);
         const copy: Project = {
           ...structuredClone(src),
           id: nid,
@@ -529,14 +536,25 @@ export const useStore = create<State>()(
         set((s) => ({ projects: s.projects.map((x) => (x.id === p.id ? { ...x, saved } : x)) }));
         get().saveTemplate(p.name);
       },
-      saveCurrentAs: (name) => {
+      saveCurrentAs: (name, keepGroup = false) => {
         const p = get().current();
         const now = new Date().toISOString();
         const nid = `prj-${Math.random().toString(36).slice(2, 10)}`;
-        const copy: Project = { ...structuredClone(p), id: nid, name: name.trim(), variantGroup: nid, variantName: 'Base', createdAt: now, updatedAt: now, baseOf: undefined };
+        // una variante que se renombra sigue junto a las otras del mismo mueble
+        const inGroup = keepGroup;
+        const copy: Project = { ...structuredClone(p), id: nid, name: name.trim(), variantGroup: inGroup ? p.variantGroup : nid, variantName: inGroup ? p.variantName : 'Base', createdAt: now, updatedAt: now, baseOf: undefined };
         copy.saved = snapshotOf(copy);
         set((s) => ({ projects: [...s.projects.map((x) => (x.id === p.id && x.saved ? applySnapshot(x, x.saved) : x)), copy], currentId: nid, selection: null }));
         get().saveTemplate(copy.name);
+      },
+      renameCurrent: (name) => {
+        const p = get().current();
+        const n = (x: string) => x.trim().toLowerCase();
+        const old = p.name;
+        set((s) => ({
+          projects: s.projects.map((x) => (x.id === p.id ? { ...x, name: name.trim(), saved: x.saved ? { ...x.saved, name: name.trim() } : x.saved } : x)),
+          templates: s.templates.map((t) => (n(t.name) === n(old) ? { ...t, name: name.trim(), group: t.group ?? p.variantGroup } : t)),
+        }));
       },
       discardChanges: () => {
         const p = get().current();
@@ -548,7 +566,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), typologyId: p.typologyId, params: structuredClone(p.params), createdAt: new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen };
+          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -572,9 +590,22 @@ export const useStore = create<State>()(
         p.panelGrain = { ...(t.panelGrain ?? {}) };
         p.memberTrim = structuredClone(t.memberTrim ?? {});
         p.frozen = t.frozen;
+        if (t.group) p.variantGroup = t.group;
         p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
+      setTemplateGroup: (id, withId) =>
+        set((s) => {
+          const t = s.templates.find((x) => x.id === id);
+          if (!t) return {};
+          const other = withId ? s.templates.find((x) => x.id === withId) : undefined;
+          const g = other ? (other.group ?? `grupo-${other.id}`) : `grupo-${t.id}`;
+          const n = (x: string) => x.trim().toLowerCase();
+          return {
+            templates: s.templates.map((x) => (x.id === id ? { ...x, group: g } : other && x.id === other.id && !other.group ? { ...x, group: g } : x)),
+            projects: s.projects.map((p) => (n(p.name) === n(t.name) ? { ...p, variantGroup: g, variantName: other ? (p.variantName === 'Base' ? 'Variante' : p.variantName) : 'Base' } : other && !other.group && n(p.name) === n(other.name) ? { ...p, variantGroup: g } : p)),
+          };
+        }),
       deleteTemplate: (id) => set((s) => ({ templates: s.templates.filter((t) => t.id !== id) })),
       deleteDesign: (id) => {
         const t = get().templates.find((x) => x.id === id);
@@ -607,7 +638,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 12,
+      version: 13,
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
       migrate: (persisted, version) => {
@@ -649,6 +680,17 @@ export const useStore = create<State>()(
             suppliers: st.catalog.suppliers.some((x) => x.id === 'cncshop') ? st.catalog.suppliers.map((x) => (x.id === 'cncshop' ? freshSup : x)) : [freshSup, ...st.catalog.suppliers],
             prices: [...fresh.prices, ...st.catalog.prices.filter((x) => !(x.supplierId === 'cncshop' && x.id.startsWith('cnc-')))],
           };
+        }
+        if (version < 13 && st.templates) {
+          // v13: cada diseño guardado sabe a qué grupo de variantes pertenece (para mostrarlos juntos)
+          const projs = (st.projects ?? []) as Project[];
+          const n = (x: string) => x.trim().toLowerCase();
+          for (const t of st.templates) if (!t.group) t.group = projs.find((p) => n(p.name) === n(t.name))?.variantGroup;
+          for (const t of st.templates)
+            if (!t.group) {
+              const b = n(baseDesignName(t.name));
+              t.group = st.templates.find((o) => o.group && n(baseDesignName(o.name)) === b)?.group ?? `nombre:${b}`;
+            }
         }
         if (version < 12 && st.catalog) {
           // v12: tope de goma para vidrio apoyado sobre madera

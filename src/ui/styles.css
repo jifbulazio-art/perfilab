@@ -317,3 +317,7 @@ html.compact .pick-opt { padding: 9px 10px; }
 .inuse { font-size: 11px; white-space: nowrap; padding: 1px 6px; border-radius: 9px; }
 .inuse.si { color: var(--accent); background: var(--accent-bg); }
 .inuse.sug { color: #c9a24a; background: rgba(201, 162, 74, 0.12); }
+
+/* Mis diseños: variantes del mismo mueble juntas */
+.design-grid .dcard.grouped { border-left: 3px solid var(--accent, #2ecc9a); }
+.design-grid .dcard.child { opacity: 0.97; }

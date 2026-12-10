@@ -9,7 +9,7 @@ import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
 import ErrorBoundary from './ErrorBoundary';
 import { duplicateSelection, selectedMemberKeys } from './dupActions';
-import { AskDialog, ChoiceDialog, PromptDialog, Splitter, Toast, ask, askText, toast } from './widgets';
+import { AskDialog, ChoiceDialog, PromptDialog, Splitter, Toast, ask, askChoice, askText, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
@@ -93,12 +93,36 @@ function SaveMenu({ primary }: { primary: boolean }) {
               const name = await askText('Nombre del diseño nuevo:', `${project.name} (2)`);
               if (!name?.trim()) return;
               if (useStore.getState().projects.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())) return toast('Ya hay un diseño con ese nombre: usá otro, o abrilo y apretá Guardar.');
-              useStore.getState().saveCurrentAs(name);
+              const st = useStore.getState();
+              const mates = st.templates.filter((t) => t.group === project.variantGroup && t.name.trim().toLowerCase() !== project.name.trim().toLowerCase());
+              const keep = mates.length
+                ? (await askChoice(`"${name.trim()}" ¿va junto a las variantes de este mueble (${[project.name, ...mates.map((t) => t.name)].slice(0, 3).join(', ')}${mates.length > 2 ? '…' : ''}) en Mis diseños, o es un diseño aparte?`, [
+                    { id: 'junto', label: 'Junto a sus variantes', primary: true },
+                    { id: 'aparte', label: 'Diseño aparte' },
+                  ])) === 'junto'
+                : false;
+              st.saveCurrentAs(name, keep);
               toast(`Guardado como "${name.trim()}"`);
             })}
           >
             Guardar como… <span className="sub">otro nombre</span>
           </button>
+          {!project.baseOf && (
+            <button
+              title="Le cambia el nombre a este diseño (no hace una copia). Sigue junto a sus variantes."
+              onClick={go(async () => {
+                const name = await askText('Nombre nuevo para este diseño:', project.name);
+                if (!name?.trim() || name.trim() === project.name) return;
+                const st = useStore.getState();
+                const n = (x: string) => x.trim().toLowerCase();
+                if (st.projects.some((p) => p.id !== project.id && n(p.name) === n(name)) || st.templates.some((t) => n(t.name) === n(name))) return toast('Ya hay un diseño con ese nombre: usá otro.');
+                st.renameCurrent(name);
+                toast(`Ahora se llama "${name.trim()}"`);
+              })}
+            >
+              Renombrar… <span className="sub">sigue con sus variantes</span>
+            </button>
+          )}
           <div className="hdr">A partir de este diseño</div>
           <button onClick={go(() => (dup(project.id, true), made()))} title="Una alternativa del mismo mueble para comparar (pestaña Comparar). Se llama “nombre — Variante B”.">
             Nueva variante <span className="sub">— Variante B</span>
