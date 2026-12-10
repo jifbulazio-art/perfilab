@@ -1,4 +1,4 @@
-import { groupKey, groupedTemplates, moveTemplate } from '../state/designGroups';
+import { dropZone, groupKey, groupedTemplates, planDrop, type DropWhere } from '../state/designGroups';
 import { confirmLeave } from './leaveGuard';
 import { useState } from 'react';
 import { useStore } from '../state/store';
@@ -55,16 +55,16 @@ export default function ProjectsView() {
   const shown = all.filter(({ t, child }) => hit.has(groupKey(t)) && (q.trim() || !child || !collapsed.includes(groupKey(t))));
   // arrastrar para reordenar
   const [drag, setDrag] = useState<string | null>(null);
-  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
-  const sideOf = (e: React.DragEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    return e.clientX > r.left + r.width / 2;
-  };
-  const drop = (targetId: string, after: boolean) => {
+  const [over, setOver] = useState<{ id: string; where: DropWhere } | null>(null);
+  const drop = (targetId: string, where: DropWhere) => {
     if (!drag) return;
-    const ids = moveTemplate(templates, drag, targetId, after, 'reciente');
-    if (!ids) toast('Una variante se mueve dentro de su grupo. Para pasarla a otro grupo usá ⇄.');
-    else useStore.getState().setTemplateOrder(ids);
+    const plan = planDrop(templates, drag, targetId, where, 'reciente');
+    const name = (id: string) => templates.find((t) => t.id === id)?.name ?? '';
+    if (plan) {
+      useStore.getState().applyDrop(plan);
+      if (plan.join?.with) toast(`"${name(drag)}" ahora es variante de "${name(targetId)}"`);
+      else if (plan.join) toast(`"${name(drag)}" salió de su grupo: ahora es un diseño suelto`);
+    }
     setDrag(null);
     setOver(null);
   };
@@ -93,6 +93,7 @@ export default function ProjectsView() {
         </button>
       </div>
       <div className="small muted" style={{ marginTop: 6 }}>
+        Arrastrá las tarjetas: soltando en el borde izquierdo o derecho de otra la ubicás ahí (una variante sale de su grupo y queda suelta); soltando en el medio se une a ese grupo como variante.{' '}
         Son los mismos que aparecen en el selector "Mis diseños" del panel izquierdo. Se guardan en este navegador; para pasarlos a otra computadora, exportalos.
       </div>
 
@@ -105,7 +106,7 @@ export default function ProjectsView() {
           return (
             <div
               key={t.id}
-              className={`dcard${isCur ? ' cur' : ''}${size > 1 ? ' grouped' : ''}${child ? ' child' : ''}${drag === t.id ? ' dragging' : ''}${over?.id === t.id ? (over.after ? ' drop-after' : ' drop-before') : ''}`}
+              className={`dcard${isCur ? ' cur' : ''}${size > 1 ? ' grouped' : ''}${child ? ' child' : ''}${drag === t.id ? ' dragging' : ''}${over?.id === t.id ? ` drop-${over.where}` : ''}`}
               draggable={!q.trim()}
               title={child ? 'Arrastrala para cambiarla de lugar dentro de su grupo' : size > 1 ? 'Arrastralo para mover todo el grupo' : 'Arrastralo para cambiarlo de lugar'}
               onDragStart={(e) => {
@@ -117,13 +118,13 @@ export default function ProjectsView() {
               onDragOver={(e) => {
                 if (!drag || drag === t.id) return;
                 e.preventDefault();
-                const after = sideOf(e);
-                if (over?.id !== t.id || over.after !== after) setOver({ id: t.id, after });
+                const where = dropZone(e, false);
+                if (over?.id !== t.id || over.where !== where) setOver({ id: t.id, where });
               }}
               onDragLeave={() => setOver((o) => (o?.id === t.id ? null : o))}
               onDrop={(e) => {
                 e.preventDefault();
-                drop(t.id, sideOf(e));
+                drop(t.id, dropZone(e, false));
               }}
             >
               <div className="thumb" onClick={() => openTpl(t.id)} title="Abrir">

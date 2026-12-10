@@ -347,3 +347,8 @@ html.compact .pick-opt { padding: 9px 10px; }
 .dpick-fold.sp { cursor: inherit; }
 .dpick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dpick-n { font-size: 10.5px; color: var(--dim); border: 1px solid var(--line2); border-radius: 8px; padding: 0 5px; }
+
+.design-grid .dcard.drop-into { outline: 2px dashed var(--accent, #2ecc9a); outline-offset: 2px; }
+.dpick-row.drop-into { outline: 1px dashed var(--accent, #2ecc9a); outline-offset: -2px; background: rgba(46,204,154,.10); }
+.dpick-out { opacity: 0; }
+.dpick-row:hover .dpick-out { opacity: 1; }

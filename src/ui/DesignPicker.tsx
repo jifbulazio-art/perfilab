@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
-import { groupKey, moveTemplate, orderedGroups } from '../state/designGroups';
+import { dropZone, groupKey, orderedGroups, planDrop, type DropWhere } from '../state/designGroups';
 import { TYPOLOGIES } from '../typologies/registry';
 import { confirmLeave } from './leaveGuard';
 import { toast } from './widgets';
@@ -17,7 +17,7 @@ export default function DesignPicker() {
   const collapsed = useStore((s) => s.collapsedGroups);
   const [open, setOpen] = useState(false);
   const [drag, setDrag] = useState<string | null>(null);
-  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
+  const [over, setOver] = useState<{ id: string; where: DropWhere } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const cur = templates.find((x) => norm(x.name) === norm(project.name));
   const label = project.baseOf ? `${TYPOLOGIES.find((t) => t.id === project.baseOf)?.name ?? project.baseOf} (base)` : cur ? cur.name : `${project.name} (sin guardar)`;
@@ -53,17 +53,17 @@ export default function DesignPicker() {
       toast(`${TYPOLOGIES.find((t) => t.id === v)?.name ?? v} base, limpio.${c.baseOf ? '' : ` "${c.name}" queda como estaba.`} Para conservar lo que hagas, Guardar le pone nombre.`);
     });
   };
-  const drop = (targetId: string, after: boolean) => {
+  const drop = (targetId: string, where: DropWhere) => {
     if (!drag) return;
-    const ids = moveTemplate(templates, drag, targetId, after, 'reciente');
-    if (!ids) toast('Una variante se mueve dentro de su grupo. Para pasarla a otro grupo usá ⇄ en Mis diseños.');
-    else useStore.getState().setTemplateOrder(ids);
+    const plan = planDrop(templates, drag, targetId, where, 'reciente');
+    const name = (id: string) => templates.find((t) => t.id === id)?.name ?? '';
+    if (plan) {
+      useStore.getState().applyDrop(plan);
+      if (plan.join?.with) toast(`"${name(drag)}" ahora es variante de "${name(targetId)}"`);
+      else if (plan.join) toast(`"${name(drag)}" salió de su grupo: ahora es un diseño suelto`);
+    }
     setDrag(null);
     setOver(null);
-  };
-  const below = (e: React.DragEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    return e.clientY > r.top + r.height / 2;
   };
 
   return (
@@ -74,14 +74,14 @@ export default function DesignPicker() {
       </button>
       {open && (
         <div className="dpick-pop">
-          {templates.length > 0 && <div className="dpick-h">Mis diseños <span className="muted">· arrastrá para ordenar</span></div>}
+          {templates.length > 0 && <div className="dpick-h" title="Soltando en el medio de otro diseño lo une a su grupo (variante); soltando arriba o abajo lo ubica ahí (una variante sale de su grupo y queda suelta)">Mis diseños <span className="muted">· arrastrá: borde = ubicar · medio = hacer variante</span></div>}
           {orderedGroups(templates, 'reciente').map((g) => {
             const key = groupKey(g[0]);
             const folded = g.length > 1 && collapsed.includes(key);
             return (folded ? g.slice(0, 1) : g).map((t, i) => (
               <div
                 key={t.id}
-                className={`dpick-row${i ? ' child' : ''}${cur?.id === t.id ? ' cur' : ''}${drag === t.id ? ' dragging' : ''}${over?.id === t.id ? (over.after ? ' drop-after' : ' drop-before') : ''}`}
+                className={`dpick-row${i ? ' child' : ''}${cur?.id === t.id ? ' cur' : ''}${drag === t.id ? ' dragging' : ''}${over?.id === t.id ? ` drop-${over.where}` : ''}`}
                 draggable
                 onDragStart={(e) => {
                   setDrag(t.id);
@@ -92,13 +92,13 @@ export default function DesignPicker() {
                 onDragOver={(e) => {
                   if (!drag || drag === t.id) return;
                   e.preventDefault();
-                  const after = below(e);
-                  if (over?.id !== t.id || over.after !== after) setOver({ id: t.id, after });
+                  const where = dropZone(e, true);
+                  if (over?.id !== t.id || over.where !== where) setOver({ id: t.id, where });
                 }}
                 onDragLeave={() => setOver((o) => (o?.id === t.id ? null : o))}
                 onDrop={(e) => {
                   e.preventDefault();
-                  drop(t.id, below(e));
+                  drop(t.id, dropZone(e, true));
                 }}
                 onClick={() => openTpl(t.id)}
                 title={i ? 'Variante: arrastrala para cambiarla de lugar dentro del grupo' : g.length > 1 ? 'Arrastralo para mover todo el grupo' : 'Arrastralo para cambiarlo de lugar'}
@@ -119,6 +119,19 @@ export default function DesignPicker() {
                 )}
                 <span className="dpick-name">{t.name}</span>
                 {i === 0 && g.length > 1 && <span className="dpick-n">{g.length}</span>}
+                {i > 0 && (
+                  <button
+                    className="dpick-fold dpick-out"
+                    title="Sacar del grupo: queda como diseño suelto (original)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      useStore.getState().setTemplateGroup(t.id, null);
+                      toast(`"${t.name}" salió de su grupo: ahora es un diseño suelto`);
+                    }}
+                  >
+                    ⤴
+                  </button>
+                )}
               </div>
             ));
           })}

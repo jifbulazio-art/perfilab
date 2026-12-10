@@ -71,3 +71,47 @@ export function moveTemplate(list: Template[], dragId: string, targetId: string,
   }
   return groups.flat().map((t) => t.id);
 }
+
+export type DropWhere = 'before' | 'after' | 'into';
+
+/**
+ * Qué pasa al soltar `dragId` sobre `targetId`:
+ * - 'into' (en el medio): se une al grupo del otro como variante (si es un original con
+ *   variantes, va todo su grupo);
+ * - 'before' / 'after' en su mismo grupo: se reacomoda dentro del grupo;
+ * - 'before' / 'after' en otro grupo: un original mueve todo su grupo; una variante sale
+ *   de su grupo y queda suelta (original) en ese lugar.
+ */
+export function planDrop(list: Template[], dragId: string, targetId: string, where: DropWhere, order: 'creado' | 'reciente' = 'creado'): { order: string[]; join?: { ids: string[]; with: string | null } } | null {
+  if (dragId === targetId) return null;
+  const groups = orderedGroups(list, order);
+  const gi = groups.findIndex((g) => g.some((t) => t.id === dragId));
+  const ti = groups.findIndex((g) => g.some((t) => t.id === targetId));
+  if (gi < 0 || ti < 0) return null;
+  const head = groups[gi][0].id === dragId;
+  if (where === 'into') {
+    if (gi === ti) return null;
+    const moving = head ? groups[gi] : groups[gi].filter((t) => t.id === dragId);
+    const rest = groups.map((g, i) => (i === gi ? g.filter((t) => !moving.includes(t)) : g));
+    rest[ti] = [...rest[ti], ...moving];
+    return { order: rest.flat().map((t) => t.id), join: { ids: moving.map((t) => t.id), with: targetId } };
+  }
+  const after = where === 'after';
+  if (gi === ti || head) {
+    const ids = moveTemplate(list, dragId, targetId, after, order);
+    return ids ? { order: ids } : null;
+  }
+  // variante que sale de su grupo: queda suelta antes/después del grupo de destino
+  const moving = groups[gi].find((t) => t.id === dragId)!;
+  const rest = groups.map((g) => g.filter((t) => t.id !== dragId)).filter((g) => g.length);
+  const at = rest.findIndex((g) => g.some((t) => t.id === targetId)) + (after ? 1 : 0);
+  rest.splice(at, 0, [moving]);
+  return { order: rest.flat().map((t) => t.id), join: { ids: [dragId], with: null } };
+}
+
+/** lado de la fila/tarjeta donde se suelta: borde = antes/después, centro = unir */
+export function dropZone(e: { clientX: number; clientY: number; currentTarget: EventTarget }, vertical: boolean): DropWhere {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const f = vertical ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+  return f < 0.3 ? 'before' : f > 0.7 ? 'after' : 'into';
+}

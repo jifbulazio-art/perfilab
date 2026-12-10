@@ -185,6 +185,8 @@ interface State {
   setTemplateGroup: (id: string, withId: string | null) => void;
   /** orden de "Mis diseños" (ids en el orden nuevo) */
   setTemplateOrder: (ids: string[]) => void;
+  /** aplica lo que se decidió al soltar (unir/separar de un grupo y orden) */
+  applyDrop: (plan: { order: string[]; join?: { ids: string[]; with: string | null } }) => void;
   /** grupos de variantes plegados en "Mis diseños" */
   collapsedGroups: string[];
   toggleGroupCollapsed: (key: string) => void;
@@ -718,6 +720,10 @@ export const useStore = create<State>()(
         if (t.group) p.variantGroup = t.group;
         p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
+      },
+      applyDrop: (plan) => {
+        if (plan.join) for (const id of plan.join.ids) get().setTemplateGroup(id, plan.join.with);
+        get().setTemplateOrder(plan.order);
       },
       setTemplateOrder: (ids) => set((s) => ({ templates: s.templates.map((t) => (ids.includes(t.id) ? { ...t, order: ids.indexOf(t.id) } : t)) })),
       collapsedGroups: [],

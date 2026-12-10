@@ -55,3 +55,24 @@ it('reordenar Mis diseños: el original arrastra su grupo; las variantes se muev
   apply(moveTemplate(list, 'C', 'B', false));
   expect(groupedTemplates(list).map((x) => x.t.id)).toEqual(['C', 'B', 'B3', 'B2', 'A', 'A2']);
 });
+
+it('arrastrar: al medio se hace variante; una variante al borde de otro grupo queda suelta', async () => {
+  const { useStore } = await import('../../state/store');
+  const { planDrop, groupedTemplates } = await import('../../state/designGroups');
+  const mk = (id: string, group: string, c: number) => ({ id, name: id, group, typologyId: 'escritorio', params: {}, createdAt: `2026-01-0${c}` }) as never;
+  useStore.setState({ templates: [mk('A', 'gA', 1), mk('A2', 'gA', 2), mk('B', 'gB', 3), mk('C', 'gC', 4)] });
+  const st = () => useStore.getState();
+  const view = () => groupedTemplates(st().templates).map((x) => `${x.child ? '↳' : ''}${x.t.id}`);
+  // C (suelto) al medio de A → variante de A
+  st().applyDrop(planDrop(st().templates, 'C', 'A', 'into')!);
+  expect(view()).toEqual(['A', '↳A2', '↳C', 'B']);
+  // A2 (variante) al borde de B → suelta, después de B
+  st().applyDrop(planDrop(st().templates, 'A2', 'B', 'after')!);
+  expect(view()).toEqual(['A', '↳C', 'B', 'A2']);
+  // A2 (ahora original suelto) al medio de B → variante de B
+  st().applyDrop(planDrop(st().templates, 'A2', 'B', 'into')!);
+  expect(view()).toEqual(['A', '↳C', 'B', '↳A2']);
+  // A (original con variante) al medio de B → todo el grupo entra a B
+  st().applyDrop(planDrop(st().templates, 'A', 'B', 'into')!);
+  expect(view()).toEqual(['B', '↳A2', '↳A', '↳C']);
+});
