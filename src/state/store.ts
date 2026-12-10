@@ -702,23 +702,7 @@ export const useStore = create<State>()(
         // si ya hay un proyecto con ese nombre, se abre ése (no se crea otra copia)
         const same = get().projects.find((x) => x.name.trim().toLowerCase() === t.name.trim().toLowerCase());
         if (same) return set({ currentId: same.id, selection: null, view: 'diseno' });
-        const p = newProjectFromTypology(t.typologyId, t.name);
-        p.params = structuredClone(t.params);
-        p.extraMembers = structuredClone(t.extraMembers ?? []);
-        p.extraPanels = structuredClone(t.extraPanels ?? []);
-        p.drawers = structuredClone(t.drawers ?? []);
-        p.removed = [...(t.removed ?? [])];
-        p.jointOverrides = structuredClone(t.jointOverrides ?? {});
-        p.memberColors = { ...(t.memberColors ?? {}) };
-        p.endCaps = { ...(t.endCaps ?? {}) };
-        p.panelGrain = { ...(t.panelGrain ?? {}) };
-        p.memberTrim = structuredClone(t.memberTrim ?? {});
-        p.frozen = t.frozen;
-        p.groups = structuredClone(t.groups ?? []);
-        p.rotations = structuredClone(t.rotations ?? []);
-        p.labels = { ...(t.labels ?? {}) };
-        if (t.group) p.variantGroup = t.group;
-        p.saved = snapshotOf(p);
+        const p = projectFromTemplate(t);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
       applyDrop: (plan) => {
@@ -850,6 +834,28 @@ export const useStore = create<State>()(
     },
   ),
 );
+
+/** proyecto armado desde un diseño guardado (sin tocar el estado) */
+export function projectFromTemplate(t: Template): Project {
+  const p = newProjectFromTypology(t.typologyId, t.name);
+  p.params = structuredClone(t.params);
+  p.extraMembers = structuredClone(t.extraMembers ?? []);
+  p.extraPanels = structuredClone(t.extraPanels ?? []);
+  p.drawers = structuredClone(t.drawers ?? []);
+  p.removed = [...(t.removed ?? [])];
+  p.jointOverrides = structuredClone(t.jointOverrides ?? {});
+  p.memberColors = { ...(t.memberColors ?? {}) };
+  p.endCaps = { ...(t.endCaps ?? {}) };
+  p.panelGrain = { ...(t.panelGrain ?? {}) };
+  p.memberTrim = structuredClone(t.memberTrim ?? {});
+  p.frozen = t.frozen;
+  p.groups = structuredClone(t.groups ?? []);
+  p.rotations = structuredClone(t.rotations ?? []);
+  p.labels = { ...(t.labels ?? {}) };
+  if (t.group) p.variantGroup = t.group;
+  p.saved = snapshotOf(p);
+  return p;
+}
 
 export function snapshotOf(p: Project): ProjectSnapshot {
   return structuredClone({
