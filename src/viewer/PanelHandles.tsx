@@ -11,6 +11,52 @@ import type { Panel } from '../domain/types';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 
 type Rng = [number, number];
+
+const r1 = (v: number) => Math.round(v * 10) / 10;
+/** caja de una tabla con todas sus partes */
+const boxOf = (parts: Panel[]): Box => [0, 1, 2].map((i) => [Math.min(...parts.map((p) => p.min[i])), Math.max(...parts.map((p) => p.min[i] + p.size[i]))] as Rng) as Box;
+
+/**
+ * Lo mismo para otra tabla seleccionada: `grow` = cuánto se corre el borde hacia afuera
+ * (manija de borde: sólo ese borde; manija de círculo: el radio, o los 4 bordes si es rectangular).
+ */
+function otherPatch(d: ExtraPanel, box: Box, axis: 0 | 1 | 2, side: 0 | 1, grow: number, circleHandle: boolean): Partial<ExtraPanel> | null {
+  const circ = d.shape === 'circulo' && (d.plane?.normal ?? 'z') === 'z';
+  const c = [(box[0][0] + box[0][1]) / 2, (box[1][0] + box[1][1]) / 2];
+  const rect = (a: Rng, b: Rng): Partial<ExtraPanel> => (d.plane ? { plane: { ...d.plane, u: [r1(a[0]), r1(a[1])], v: [r1(b[0]), r1(b[1])] } } : { outline: [[r1(a[0]), r1(b[0])], [r1(a[1]), r1(b[0])], [r1(a[1]), r1(b[1])], [r1(a[0]), r1(b[1])]] });
+  if (circ) {
+    // círculo: con la manija de círculo crece el radio; con una de borde, el diámetro lo que se corrió el borde
+    const R = Math.max(10, (box[0][1] - box[0][0]) / 2 + (circleHandle ? grow : grow / 2));
+    return rect([c[0] - R, c[0] + R], [c[1] - R, c[1] + R]);
+  }
+  if (circleHandle) {
+    if ((d.plane?.normal ?? 'z') !== 'z') return null;
+    const a: Rng = [box[0][0] - grow, box[0][1] + grow];
+    const b: Rng = [box[1][0] - grow, box[1][1] + grow];
+    if (a[1] - a[0] < 20 || b[1] - b[0] < 20) return null;
+    if (d.plane) return rect(a, b);
+    // contorno libre: se escala desde el centro
+    const kx = (a[1] - a[0]) / (box[0][1] - box[0][0]);
+    const ky = (b[1] - b[0]) / (box[1][1] - box[1][0]);
+    return { outline: d.outline!.map((q) => [r1(c[0] + (q[0] - c[0]) * kx), r1(c[1] + (q[1] - c[1]) * ky)] as [number, number]) };
+  }
+  const n = d.plane?.normal ?? 'z';
+  if (!(planeAxes(n) as number[]).includes(axis)) return null;
+  const move = side ? grow : -grow;
+  const fixed = box[axis][1 - side];
+  const start = box[axis][side];
+  const at = start + move;
+  if (Math.abs(at - fixed) < 20 || (side ? at < fixed : at > fixed)) return null;
+  if (d.plane) {
+    const [iu] = planeAxes(d.plane.normal);
+    const which = axis === iu ? 'u' : 'v';
+    const rg: Rng = [...d.plane[which]];
+    rg[side] = r1(rg[side] + move);
+    return { plane: { ...d.plane, [which]: rg } };
+  }
+  const k = (at - fixed) / (start - fixed);
+  return { outline: d.outline!.map((q) => { const v: [number, number] = [q[0], q[1]]; v[axis as 0 | 1] = fixed + (q[axis as 0 | 1] - fixed) * k; return [r1(v[0]), r1(v[1])] as [number, number]; }) };
+}
 type Box = [Rng, Rng, Rng];
 const toW = (v: Vec3) => new THREE.Vector3(v[0], v[2], -v[1]);
 const AXN = ['x', 'y', 'z'] as const;
@@ -77,11 +123,25 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model, circle }: {
       cadBlock.active = false;
       return;
     }
+    // las otras tablas seleccionadas cambian igual (mismo borde / mismo radio)
+    const others = [...new Set(st.multi.filter((k) => k.startsWith('tabla-extra-')).map((k) => k.split('~')[0]))]
+      .filter((k) => k !== `tabla-extra-${def.id}`)
+      .flatMap((k) => {
+        const od = (st.current().extraPanels ?? []).find((x) => `tabla-extra-${x.id}` === k);
+        const op = model.assembly.panels.filter((p) => p.key.split('~')[0] === k);
+        if (!od || !op.length) return [];
+        const oo = ownGeometryPatch(od, op);
+        const d1: ExtraPanel = { ...od, ...(oo ?? {}) };
+        if (!d1.plane && !(d1.outline && d1.outline.length >= 3)) return [];
+        return [{ d: d1, box: boxOf(op), own: oo }];
+      });
+    const ownOthers = Object.fromEntries(others.filter((o) => o.own).map((o) => [o.d.id, o.own!]));
+    if (Object.keys(ownOthers).length) st.updateExtras({}, ownOthers);
     const center: Vec3 = [(box[0][0] + box[0][1]) / 2, (box[1][0] + box[1][1]) / 2, (box[2][0] + box[2][1]) / 2];
     const fixed = circle ? center[axis] - (box[axis][1] - box[axis][0]) / 2 : box[axis][1 - side];
     const start = box[axis][side];
     const minSize = 20;
-    let apply: (at: number) => void;
+    let apply: (at: number) => Partial<ExtraPanel>;
     if (circle) {
       // diámetro = 2 × distancia del centro al borde; queda cuadrada alrededor del mismo centro
       apply = (at) => {
@@ -89,8 +149,7 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model, circle }: {
         const r = (v: number) => Math.round(v * 10) / 10;
         const a = [r(center[0] - R), r(center[0] + R)] as Rng;
         const b = [r(center[1] - R), r(center[1] + R)] as Rng;
-        if (d0.plane) useStore.getState().updateExtraPanel(def.id, { plane: { ...d0.plane, u: a, v: b } });
-        else useStore.getState().updateExtraPanel(def.id, { outline: [[a[0], b[0]], [a[1], b[0]], [a[1], b[1]], [a[0], b[1]]] });
+        return d0.plane ? { plane: { ...d0.plane, u: a, v: b } } : { outline: [[a[0], b[0]], [a[1], b[0]], [a[1], b[1]], [a[0], b[1]]] };
       };
     } else if (d0.plane) {
       // tabla entre perfiles: cambia el rango del borde sobre su plano
@@ -102,7 +161,7 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model, circle }: {
       apply = (at) => {
         const rg: Rng = [...rg0];
         rg[side] = at - delta0;
-        useStore.getState().updateExtraPanel(def.id, { plane: { ...P0, [which]: rg } });
+        return { plane: { ...P0, [which]: rg } };
       };
     } else {
       const outline0: [number, number][] = d0.outline!.map((q) => [q[0], q[1]] as [number, number]);
@@ -113,7 +172,7 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model, circle }: {
           n[axis as 0 | 1] = fixed + (q[axis as 0 | 1] - fixed) * k;
           return [Math.round(n[0] * 10) / 10, Math.round(n[1] * 10) / 10] as [number, number];
         });
-        useStore.getState().updateExtraPanel(def.id, { outline });
+        return { outline };
       };
     }
     // imán: caras (y ejes) de los perfiles que pasan cerca de la tabla
@@ -165,8 +224,15 @@ function EdgeHandle({ axis, side, box, ni, other, def, parts, model, circle }: {
         raf = requestAnimationFrame(() => {
           raf = 0;
           if (!pending) return;
-          apply(pending.at);
-          useStore.getState().setAddHint(`${circle ? 'Diámetro' : SIZE_NAME[axis]} ${Math.round((circle ? 2 * Math.max(minSize / 2, pending.at - center[axis]) : Math.abs(pending.at - fixed)) * 10) / 10} mm${circle ? '' : ` · borde ${EDGE_NAME[axis][side]}`}${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
+          // cuánto creció: radio (círculo) o lo que se corrió el borde hacia afuera
+          const grow = circle ? Math.max(minSize / 2, pending.at - center[axis]) - (box[axis][1] - box[axis][0]) / 2 : side ? pending.at - start : start - pending.at;
+          const patches: Record<string, Partial<ExtraPanel>> = { [def.id]: apply(pending.at) };
+          for (const o of others) {
+            const pt = otherPatch(o.d, o.box, axis, side, grow, !!circle);
+            if (pt) patches[o.d.id] = pt;
+          }
+          useStore.getState().updateExtras({}, patches);
+          useStore.getState().setAddHint(`${circle ? 'Diámetro' : SIZE_NAME[axis]}${others.length ? ` (y ${others.length} tabla${others.length > 1 ? 's' : ''} más)` : ''} ${Math.round((circle ? 2 * Math.max(minSize / 2, pending.at - center[axis]) : Math.abs(pending.at - fixed)) * 10) / 10} mm${circle ? '' : ` · borde ${EDGE_NAME[axis][side]}`}${pending.label ? ` · imán: ${pending.label}` : ''} · ${free ? 'libre, de a 1 mm' : FREE_HINT}`);
         });
     };
     const up = () => {

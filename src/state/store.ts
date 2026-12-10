@@ -93,6 +93,8 @@ interface State {
   clipboard: string[];
   setClipboard: (keys: string[]) => void;
   addExtraPanel: (def: Omit<ExtraPanel, 'id'>) => string;
+  /** varias tablas de una vez (un solo paso de deshacer) */
+  addExtraPanels: (defs: Omit<ExtraPanel, 'id'>[]) => string[];
   updateExtraPanel: (id: string, patch: Partial<ExtraPanel>) => void;
   /** varias piezas y tablas a la vez (un solo paso de deshacer) */
   updateExtras: (members: Record<string, Partial<ExtraMember>>, panels: Record<string, Partial<ExtraPanel>>) => void;
@@ -327,6 +329,11 @@ export const useStore = create<State>()(
         const id = Math.random().toString(36).slice(2, 8);
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: [...(p.extraPanels ?? []), { ...def, id }] }) : p)) }));
         return id;
+      },
+      addExtraPanels: (defs) => {
+        const withId = defs.map((d) => ({ ...d, id: Math.random().toString(36).slice(2, 8) }));
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraPanels: [...(p.extraPanels ?? []), ...withId] }) : p)) }));
+        return withId.map((d) => d.id);
       },
       drawersOpen: {},
       toggleDrawerOpen: (id) => set((s) => ({ drawersOpen: { ...s.drawersOpen, [id]: !s.drawersOpen[id] } })),

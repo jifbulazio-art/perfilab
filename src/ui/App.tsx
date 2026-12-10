@@ -8,7 +8,7 @@ import DrawingsView, { exportPdf, useSheets } from './DrawingsView';
 import CatalogView from './CatalogView';
 import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsView';
 import ErrorBoundary from './ErrorBoundary';
-import { duplicateSelection, selectedMemberKeys } from './dupActions';
+import { duplicateSelection, selectedKeys } from './dupActions';
 import { AskDialog, ChoiceDialog, PromptDialog, Splitter, Toast, ask, askChoice, askText, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
@@ -512,10 +512,11 @@ export default function App() {
         return;
       }
       if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && !window.getSelection()?.toString()) {
-        const keys = selectedMemberKeys();
+        const keys = selectedKeys();
         if (keys.length) {
           useStore.getState().setClipboard(keys);
-          toast(`${keys.length} pieza(s) copiada(s) · Ctrl+V para pegar`);
+          const nt = keys.filter((k) => k.startsWith('tabla')).length;
+          toast(`${keys.length - nt ? `${keys.length - nt} perfil(es)` : ''}${keys.length - nt && nt ? ' y ' : ''}${nt ? `${nt} tabla(s)` : ''} copiado(s) · Ctrl+V para pegar`);
         }
         return;
       }

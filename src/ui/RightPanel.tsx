@@ -191,7 +191,7 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
       <div className="small muted" style={{ margin: '4px 0 8px' }}>
         Mover todas juntas: <b>M</b> (o el botón) y arrastrá las flechas. Estirar: tirá de la punta de cualquiera y las paralelas se estiran lo mismo.
       </div>
-      <DupButtons keys={ms.map((m) => m.key)} />
+      <DupButtons keys={keys} />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         <button className="btn sm" disabled={!ms.some((m) => fijoDef(project, m.key))} onClick={() => (st.setTool('seleccionar'), st.setMoveMode(true), toast('Arrastrá las flechas: se mueven todas las seleccionadas · M o Esc para terminar'))}>
           Mover (M)
@@ -1360,6 +1360,9 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       <div className="row" style={{ gap: 6, margin: '2px 0 8px' }}>
         <button className="btn sm" title="Flechas para moverla en X, Y y Z (de a 5 mm, con imán a las caras de los perfiles)" onClick={() => { const st = useStore.getState(); st.setTool('seleccionar'); st.setMoveMode(true); toast('Arrastrá las flechas para mover la tabla · M o Esc para terminar'); }}>
           Mover (M)
+        </button>
+        <button className="btn sm" title="Copia en el mismo lugar y quedan las flechas para moverla (Ctrl+D · también Ctrl+C / Ctrl+V). Con varias seleccionadas, duplica todas." onClick={() => { const st = useStore.getState(); duplicateSelection(undefined, st.multi.length ? st.multi : [pkey]); }}>
+          Duplicar
         </button>
         <button className="btn sm" title="Después hacé clic en la tabla de la que se copia: espesor, material, terminación, redondeo y apoyos (no las medidas)" onClick={() => (useStore.getState().setCopyPick({ target: pkey, what: 'tabla' }), toast('Hacé clic en la tabla de la que querés copiar · Esc cancela'))}>
           Copiar de otra tabla…
