@@ -266,8 +266,8 @@ function throughScrew(def: FreeScrew, tag: string, members: Member[], panels: Pa
     return;
   }
   const pA = cat.profiles.find((p) => p.id === A.profileId)!;
-  const x = def.x ?? A.start[0];
-  const y = def.y ?? A.start[1];
+  const x = def.rel ? A.start[0] + def.rel[0] : def.x ?? A.start[0];
+  const y = def.rel ? A.start[1] + def.rel[1] : def.y ?? A.start[1];
   const zs = supportTop(A, pA);
   const pn = boardAt(panels, x, y, zs);
   if (!pn) {
@@ -368,7 +368,7 @@ export function findBoardScrewCandidate(pn: Panel, hit: Vec3, normal: Vec3, memb
   const from: Vec3 = [best.x, best.y, zb + T - sp.cbDepth];
   const to: Vec3 = [best.x, best.y, from[2] - L];
   const note = `${sp.thread}×${sp.screw?.length ?? '?'} · agujero Ø${sp.clearance}${sp.cbDepth ? ` + cajeado Ø${sp.cbD} × ${Math.round(sp.cbDepth * 10) / 10} mm (cabeza al ras)` : ' (tabla fina: cabeza a la vista)'}${best.snapped === 'ranura' ? ' · con tuerca martillo' : ''}${zb - supportTop(best.A, pA) > 1 ? ` · ojo: la tabla está ${Math.round((zb - supportTop(best.A, pA)) * 10) / 10} mm separada del perfil` : ''}`;
-  return { def: { a: best.A.key, dir: 'z', sign: 1, pos: 0, offset: 0, through: true, x: best.x, y: best.y }, from, to, snapped: best.snapped, label: best.label, note };
+  return { def: { a: best.A.key, dir: 'z', sign: 1, pos: 0, offset: 0, through: true, x: best.x, y: best.y, rel: [Math.round((best.x - best.A.start[0]) * 10) / 10, Math.round((best.y - best.A.start[1]) * 10) / 10] }, from, to, snapped: best.snapped, label: best.label, note };
 }
 
 export const unitAxis = unit;

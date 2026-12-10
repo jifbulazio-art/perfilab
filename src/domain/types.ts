@@ -762,4 +762,6 @@ export interface FreeScrew {
   through?: boolean;
   x?: number;
   y?: number;
+  /** lugar respecto del inicio del perfil (x, y): el tornillo sigue al perfil si se mueve o se copia */
+  rel?: [number, number];
 }

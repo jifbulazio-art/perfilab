@@ -831,7 +831,7 @@ export default function Viewer({ model }: { model: Model }) {
   const placeScrew = (key: string) => {
     if (!scand || 'error' in scand || scand.fromKey !== key) return;
     const st = useStore.getState();
-    if (moving && 'freeId' in moving) st.updateFreeScrew(moving.freeId, { through: undefined, x: undefined, y: undefined, ...scand.def });
+    if (moving && 'freeId' in moving) st.updateFreeScrew(moving.freeId, { through: undefined, x: undefined, y: undefined, rel: undefined, ...scand.def });
     else {
       if (moving && 'jointKey' in moving) {
         const cur = model.assembly.screws.filter((s) => s.jointKey === moving.jointKey).map((s) => s.uv);

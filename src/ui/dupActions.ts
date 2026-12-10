@@ -72,6 +72,22 @@ export function duplicateSelection(mirror?: 'x' | 'y', keys = selectedKeys()) {
       const ng = [...new Set(g.keys.map((k) => map.get(k) ?? map.get(k.split('~')[0])).filter((k): k is string => !!k))];
       if (ng.length > 1) useStore.getState().groupKeys(ng);
     }
+    // tornillos sueltos (también los de arriba, que atraviesan la tabla) de los perfiles copiados
+    const fs = (st.current().freeScrews ?? []).filter((f) => map.has(f.a));
+    if (fs.length) {
+      const copies2 = fs.map((f) => {
+        const A = asm.members.find((m) => m.key === f.a);
+        const rel: [number, number] | undefined = f.through ? f.rel ?? (A ? [(f.x ?? A.start[0]) - A.start[0], (f.y ?? A.start[1]) - A.start[1]] : undefined) : undefined;
+        return { ...f, id: Math.random().toString(36).slice(2, 8), a: map.get(f.a)!, ...(rel ? { rel } : {}) };
+      });
+      // el original también pasa a seguir a su perfil (para que no quede atrás si se mueve)
+      const fixed = (useStore.getState().current().freeScrews ?? []).map((f) => {
+        if (!f.through || f.rel || !map.has(f.a)) return f;
+        const A = asm.members.find((m) => m.key === f.a);
+        return A ? { ...f, rel: [(f.x ?? A.start[0]) - A.start[0], (f.y ?? A.start[1]) - A.start[1]] as [number, number] } : f;
+      });
+      useStore.getState().updateProject({ freeScrews: [...fixed, ...copies2] });
+    }
     // y las copias de piezas giradas quedan giradas igual
     const rots = st.current().rotations ?? [];
     const extra = rots

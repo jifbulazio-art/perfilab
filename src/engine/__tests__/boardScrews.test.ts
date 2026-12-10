@@ -64,3 +64,33 @@ it('tabla apoyada sobre la punta de una pata: se imanta al orificio axial y enro
   expect(L.machining.some((k) => k.kind === 'roscado-extremo' && k.face === 'B' && /desde arriba/.test(k.note ?? ''))).toBe(true);
   expect(m.assembly.warnings.some((w) => w.code === 'tornillo-fuera-de-orificio')).toBe(false);
 });
+
+it('copiar y pegar perfiles + tabla con tornillos de arriba: la copia lleva sus tornillos y agujeros, y siguen al perfil', async () => {
+  const { useStore } = await import('../../state/store');
+  const { duplicateSelection } = await import('../../ui/dupActions');
+  useStore.getState().newProject('escritorio');
+  const st = () => useStore.getState();
+  const m0 = buildModel(st().current(), st().catalog);
+  const top = m0.assembly.panels.find((x) => !x.normal && x.look.core !== 'vidrio')!;
+  const A = m0.assembly.members.find((m) => m.key === 'larguero-sup-F')!;
+  const c = findBoardScrewCandidate(top, [A.start[0] + A.length / 2, A.start[1], top.min[2] + top.size[2]], [0, 0, 1], m0.assembly.members, cat);
+  if ('error' in c) throw new Error(c.error);
+  st().addFreeScrew(c.def);
+  duplicateSelection(undefined, ['larguero-sup-F', 'tabla']);
+  const fs = st().current().freeScrews!;
+  expect(fs).toHaveLength(2);
+  const cp = fs[1];
+  expect(cp.a).not.toBe('larguero-sup-F');
+  expect(cp.rel).toBeTruthy();
+  // mover la copia (perfil y tabla) 3000 mm en x
+  const p = st().current();
+  const mem = p.extraMembers!.find((e) => `extra-${e.id}` === cp.a)!;
+  const pan = p.extraPanels!.at(-1)!;
+  st().updateExtras({ [mem.id]: { start: [mem.start![0] + 3000, mem.start![1], mem.start![2]] } }, { [pan.id]: { outline: pan.outline!.map((q) => [q[0] + 3000, q[1]] as [number, number]) } });
+  const m = buildModel(st().current(), st().catalog);
+  const copyBoard = m.assembly.panels.find((x) => x.key === `tabla-extra-${pan.id}`)!;
+  expect(copyBoard.holes?.length).toBe(1);
+  expect(copyBoard.holes![0].at[0]).toBeCloseTo((c.def.x ?? 0) + 3000, 1);
+  const orig = m.assembly.panels.find((x) => x.key === top.key)!;
+  expect(orig.holes?.length).toBe(1);
+});
