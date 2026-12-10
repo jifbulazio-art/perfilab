@@ -2,6 +2,7 @@ import { viewToW } from './rotation';
 import { rotationOf } from '../state/store';
 import { useEffect, useRef, useState } from 'react';
 import { Html } from '@react-three/drei';
+import { beginTyped, cancelTyped, parseMm, type TypedSession } from './typedMove';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { ExtraPanel, Vec3 } from '../domain/types';
@@ -32,6 +33,9 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
   const [typeK, setTypeK] = useState<0 | 1 | 2 | null>(null);
   const [typed, setTyped] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const sess = useRef<TypedSession | null>(null);
+  // al cerrar el movimiento sin Enter, lo escrito se descarta
+  useEffect(() => () => cancelTyped(sess.current), []);
   useEffect(() => {
     if (typeK === null) return;
     const onKey = (e: KeyboardEvent) => {
@@ -67,23 +71,42 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
     const count = 1 + pg.items.length + mg.length;
     return { count, apply: (d: number) => useStore.getState().updateExtras(movePatches(mg, k, d), { ...movePanelsPatches(pg.items, k, d), [def.id]: movePanelPatch(d0, k, d, z0) }) };
   };
-  const commitTyped = () => {
+  const onType = (v: string) => {
+    setTyped(v);
     if (typeK === null) return;
-    const d = Math.round(Number(typed.replace(',', '.')) * 10) / 10;
-    if (!typed.trim() || !Number.isFinite(d) || d === 0) return;
-    const mv = prepare(typeK);
-    if (!mv) return;
-    mv.apply(d);
-    useStore.getState().setAddHint(`Movido ${d > 0 ? '+' : ''}${d} mm en ${AX[typeK].toUpperCase()} (${NAMES[typeK]}) · podés escribir otro número o seguir arrastrando`);
-    setTimeout(() => useStore.getState().setAddHint(null), 2500);
+    if (!sess.current) {
+      const mv = prepare(typeK);
+      if (!mv) return;
+      sess.current = beginTyped(mv.apply);
+    }
+    const d = parseMm(v);
+    sess.current.apply(d);
+    useStore.getState().setAddHint(`Vista previa: ${d > 0 ? '+' : ''}${d} mm en ${AX[typeK].toUpperCase()} (${NAMES[typeK]}) · Enter para dejarlo · Esc cancela`);
+  };
+  const cancel = () => {
+    cancelTyped(sess.current);
+    sess.current = null;
     setTyped('');
+    useStore.getState().setAddHint(null);
+  };
+  const commitTyped = () => {
+    if (typeK === null || !sess.current) return;
+    const d = parseMm(typed);
+    sess.current = null;
+    setTyped('');
+    useStore.getState().setAddHint(d ? `Movido ${d > 0 ? '+' : ''}${d} mm en ${AX[typeK].toUpperCase()} (${NAMES[typeK]}) · podés escribir otro número o seguir arrastrando` : null);
+    setTimeout(() => useStore.getState().setAddHint(null), 2500);
   };
 
   const onDown = (k: 0 | 1 | 2) => (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    if (typeK !== k) setTyped('');
+    // lo que se estaba escribiendo sin Enter se descarta
+    const hadPreview = !!sess.current;
+    if (hadPreview) cancel();
+    else if (typeK !== k) setTyped('');
     setTypeK(k);
+    if (hadPreview || useStore.getState().current() !== project) return;
     const st = useStore.getState();
     const dcur = (st.current().extraPanels ?? []).find((d) => d.id === def.id);
     if (!dcur) return;
@@ -189,15 +212,16 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
               placeholder="± mm"
               value={typed}
               style={{ width: 64, padding: '1px 4px' }}
-              onChange={(e) => setTyped(e.target.value)}
+              onChange={(e) => onType(e.target.value)}
+              onBlur={() => sess.current && cancel()}
               onKeyDown={(e) => {
                 e.stopPropagation();
                 if (e.key === 'Enter') commitTyped();
-                else if (e.key === 'Escape') (setTyped(''), inputRef.current?.blur());
+                else if (e.key === 'Escape') (cancel(), inputRef.current?.blur());
               }}
             />
             <span style={{ color: '#aaa' }}>mm · Enter</span>
-            <span style={{ color: '#777', cursor: 'pointer', marginLeft: 2 }} title="Cerrar" onClick={() => setTypeK(null)}>
+            <span style={{ color: '#777', cursor: 'pointer', marginLeft: 2 }} title="Cerrar" onClick={() => (cancel(), setTypeK(null))}>
               ×
             </span>
           </div>

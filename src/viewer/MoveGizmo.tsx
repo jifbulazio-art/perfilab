@@ -1,4 +1,5 @@
 import { viewToW } from './rotation';
+import { beginTyped, cancelTyped, parseMm, type TypedSession } from './typedMove';
 import { rotationOf } from '../state/store';
 import { useEffect, useRef, useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
@@ -31,6 +32,9 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
   const [typeAxis, setTypeAxis] = useState<{ axis: Axis; field: 'pos' | 'offset' | 'abs' } | null>(null);
   const [typed, setTyped] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const sess = useRef<TypedSession | null>(null);
+  // al cerrar el movimiento sin Enter, lo escrito se descarta
+  useEffect(() => () => cancelTyped(sess.current), []);
   useEffect(() => {
     if (!typeAxis) return;
     // con un eje elegido, escribir un número en cualquier momento va al casillero
@@ -118,31 +122,54 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
     return out;
   };
 
-  /** mueve d mm en el eje (lo mismo que arrastrar, con las demás seleccionadas) */
-  const applyDelta = (axis: Axis, field: Field, d: number) => {
+  /** prepara mover en el eje (desde donde está ahora) y devuelve cómo dejarlo corrido d mm */
+  const prepareDelta = (axis: Axis, field: Field) => {
     const kk = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
     if (field === 'abs') {
       const group = groupOthers(project, model, m.key);
       const pg = panelGroupOthers(project, model, m.key);
-      const st = [...m.start] as Vec3;
-      st[kk] += d;
       if (Object.keys(pg.own).length) useStore.getState().updateExtras({}, pg.own);
-      useStore.getState().updateExtras({ ...movePatches(group, kk, d), [def.id]: { start: st, length: m.length } }, movePanelsPatches(pg.items, kk as 0 | 1 | 2, d));
-    } else useStore.getState().updateExtraMember(def.id, { [field]: (def[field] ?? 0) + d });
-    useStore.getState().setAddHint(`Movido ${d > 0 ? '+' : ''}${d} mm en ${axis.toUpperCase()} (${NAMES[axis]}) · podés escribir otro número o seguir arrastrando`);
+      return (d: number) => {
+        const st = [...m.start] as Vec3;
+        st[kk] += d;
+        useStore.getState().updateExtras({ ...movePatches(group, kk, d), [def.id]: { start: st, length: m.length } }, movePanelsPatches(pg.items, kk as 0 | 1 | 2, d));
+      };
+    }
+    const v0 = def[field] ?? 0;
+    return (d: number) => useStore.getState().updateExtraMember(def.id, { [field]: v0 + d });
+  };
+  // escribir los mm: vista previa al instante; Enter lo deja; Esc / clic afuera lo deshace
+  const onType = (v: string) => {
+    setTyped(v);
+    if (!typeAxis) return;
+    if (!sess.current) sess.current = beginTyped(prepareDelta(typeAxis.axis, typeAxis.field));
+    const d = parseMm(v);
+    sess.current.apply(d);
+    useStore.getState().setAddHint(`Vista previa: ${d > 0 ? '+' : ''}${d} mm en ${typeAxis.axis.toUpperCase()} (${NAMES[typeAxis.axis]}) · Enter para dejarlo · Esc cancela`);
+  };
+  const cancel = () => {
+    cancelTyped(sess.current);
+    sess.current = null;
+    setTyped('');
+    useStore.getState().setAddHint(null);
   };
   const commitTyped = () => {
-    if (!typeAxis) return;
-    const d = Number(typed.replace(',', '.'));
-    if (!typed.trim() || !Number.isFinite(d) || d === 0) return;
-    applyDelta(typeAxis.axis, typeAxis.field, Math.round(d * 10) / 10);
+    if (!typeAxis || !sess.current) return;
+    const d = parseMm(typed);
+    sess.current = null;
     setTyped('');
+    useStore.getState().setAddHint(d ? `Movido ${d > 0 ? '+' : ''}${d} mm en ${typeAxis.axis.toUpperCase()} (${NAMES[typeAxis.axis]}) · podés escribir otro número o seguir arrastrando` : null);
+    setTimeout(() => useStore.getState().setAddHint(null), 2500);
   };
   const onDown = (axis: Axis, field: Field) => (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    if (typeAxis?.axis !== axis) setTyped('');
+    // lo que se estaba escribiendo sin Enter se descarta (y este clic sólo elige el eje)
+    const hadPreview = !!sess.current;
+    if (hadPreview) cancel();
+    else if (typeAxis?.axis !== axis) setTyped('');
     setTypeAxis({ axis, field });
+    if (hadPreview || useStore.getState().current() !== project) return;
     cadBlock.active = true;
     const el = gl.domElement;
     const ray = new THREE.Raycaster();
@@ -267,15 +294,16 @@ export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
               placeholder="± mm"
               value={typed}
               style={{ width: 64, padding: '1px 4px' }}
-              onChange={(e) => setTyped(e.target.value)}
+              onChange={(e) => onType(e.target.value)}
+              onBlur={() => sess.current && cancel()}
               onKeyDown={(e) => {
                 e.stopPropagation();
                 if (e.key === 'Enter') commitTyped();
-                else if (e.key === 'Escape') (setTyped(''), inputRef.current?.blur());
+                else if (e.key === 'Escape') (cancel(), inputRef.current?.blur());
               }}
             />
             <span style={{ color: '#aaa' }}>mm · Enter</span>
-            <span style={{ color: '#777', cursor: 'pointer', marginLeft: 2 }} title="Cerrar" onClick={() => setTypeAxis(null)}>
+            <span style={{ color: '#777', cursor: 'pointer', marginLeft: 2 }} title="Cerrar" onClick={() => (cancel(), setTypeAxis(null))}>
               ×
             </span>
           </div>
