@@ -352,3 +352,11 @@ html.compact .pick-opt { padding: 9px 10px; }
 .dpick-row.drop-into { outline: 1px dashed var(--accent, #2ecc9a); outline-offset: -2px; background: rgba(46,204,154,.10); }
 .dpick-out { opacity: 0; }
 .dpick-row:hover .dpick-out { opacity: 1; }
+.bparts { margin-bottom: 10px; }
+.bpart-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bpart { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 9px; border: 1px solid var(--line, #33403d); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; text-align: left; }
+.bpart:hover { border-color: #ffb02e88; }
+.bpart.on { border-color: #ffb02e; background: #ffb02e1a; }
+.bpart-n { font-weight: 600; }
+input.bpart-n { width: 130px; }
+.bpart-act { display: flex; gap: 4px; flex-wrap: wrap; }

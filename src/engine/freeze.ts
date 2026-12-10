@@ -133,6 +133,7 @@ export function freezeProject(project: Project, catalog: Catalog): FreezeResult 
   const groups = (project.groups ?? []).map((g) => ({ ...g, keys: g.keys.map(pk) }));
   const rotations = (project.rotations ?? []).map((r) => ({ ...r, keys: r.keys.map(pk) }));
   const labels = remapRec(project.labels, pk);
+  const budgets = (project.budgets ?? []).map((b) => ({ ...b, keys: [...new Set(b.keys.map((k) => (k.startsWith('cajon-') ? k : pk(k))))] }));
   // uniones elegidas a mano: la unión nueva es la del mismo extremo de la misma pieza
   const jointOverrides: Project['jointOverrides'] = {};
   for (const j of asm.joints) {
@@ -140,7 +141,7 @@ export function freezeProject(project: Project, catalog: Catalog): FreezeResult 
     if (ov) jointOverrides[`j-${mk(j.b)}-${j.bEnd}`] = structuredClone(ov);
   }
   return {
-    patch: { frozen: true, extraMembers: members, extraPanels: panels, removed: [], memberTrim: {}, memberColors, endCaps, panelGrain, freeScrews, jointOverrides, groups, rotations, labels },
+    patch: { frozen: true, extraMembers: members, extraPanels: panels, removed: [], memberTrim: {}, memberColors, endCaps, panelGrain, freeScrews, jointOverrides, groups, rotations, labels, budgets },
     keyMap,
   };
 }

@@ -477,6 +477,8 @@ export interface Project {
   rotations?: ViewRotation[];
   /** nombres puestos a mano a las piezas del diseño base (perfiles y tablas), por clave */
   labels?: Record<string, string>;
+  /** presupuestos separados dentro del mismo archivo (varios muebles en el mismo modelo) */
+  budgets?: BudgetPart[];
   /** tapas terminales a gusto: "claveDePieza:0|1" → con/sin tapa (sólo extremos visibles) */
   endCaps?: Record<string, boolean>;
   /** dirección de la veta elegida por tabla (clave de la tabla → eje) */
@@ -537,6 +539,7 @@ export interface Template {
   groups?: PieceGroup[];
   rotations?: ViewRotation[];
   labels?: Record<string, string>;
+  budgets?: BudgetPart[];
   createdAt: string;
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];
@@ -616,7 +619,15 @@ export interface ViewRotation {
   pivot: [number, number];
 }
 
+export interface BudgetPart {
+  id: string;
+  name: string;
+  /** piezas del mueble (claves de perfiles, tablas y cajones) */
+  keys: string[];
+}
+
 export interface ProjectSnapshot {
+  budgets?: BudgetPart[];
   groups?: PieceGroup[];
   rotations?: ViewRotation[];
   labels?: Record<string, string>;

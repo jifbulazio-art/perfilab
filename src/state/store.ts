@@ -189,6 +189,9 @@ interface State {
   applyDrop: (plan: { order: string[]; join?: { ids: string[]; with: string | null } }) => void;
   /** grupos de variantes plegados en "Mis diseños" */
   collapsedGroups: string[];
+  /** presupuesto separado que se está viendo (null = todo junto) */
+  budgetView: string | null;
+  setBudgetView: (id: string | null) => void;
   toggleGroupCollapsed: (key: string) => void;
   /** borra un diseño de "Mis diseños" y el proyecto abierto con ese nombre */
   deleteDesign: (templateId: string) => void;
@@ -690,7 +693,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []), labels: { ...(p.labels ?? {}) }, order: prev?.order };
+          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []), labels: { ...(p.labels ?? {}) }, budgets: structuredClone(p.budgets ?? []), order: prev?.order };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -711,6 +714,8 @@ export const useStore = create<State>()(
       },
       setTemplateOrder: (ids) => set((s) => ({ templates: s.templates.map((t) => (ids.includes(t.id) ? { ...t, order: ids.indexOf(t.id) } : t)) })),
       collapsedGroups: [],
+      budgetView: null,
+      setBudgetView: (budgetView) => set({ budgetView }),
       toggleGroupCollapsed: (key) => set((s) => ({ collapsedGroups: s.collapsedGroups.includes(key) ? s.collapsedGroups.filter((k) => k !== key) : [...s.collapsedGroups, key] })),
       setTemplateGroup: (id, withId) =>
         set((s) => {
@@ -852,6 +857,7 @@ export function projectFromTemplate(t: Template): Project {
   p.groups = structuredClone(t.groups ?? []);
   p.rotations = structuredClone(t.rotations ?? []);
   p.labels = { ...(t.labels ?? {}) };
+  p.budgets = structuredClone(t.budgets ?? []);
   if (t.group) p.variantGroup = t.group;
   p.saved = snapshotOf(p);
   return p;
@@ -876,11 +882,12 @@ export function snapshotOf(p: Project): ProjectSnapshot {
     ...(p.groups?.length ? { groups: p.groups } : {}),
     ...(p.rotations?.length ? { rotations: p.rotations } : {}),
     ...(p.labels && Object.keys(p.labels).length ? { labels: p.labels } : {}),
+    ...(p.budgets?.length ? { budgets: p.budgets } : {}),
   });
 }
 
 export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
-  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, groups: undefined, rotations: undefined, labels: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
+  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, groups: undefined, rotations: undefined, labels: undefined, budgets: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
 }
 
 /** ¿Hay cambios sin guardar? */
