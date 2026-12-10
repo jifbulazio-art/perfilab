@@ -19,12 +19,12 @@ export function selectedMemberKeys(): string[] {
 }
 
 /** Copia de cada tabla, con medidas propias en el mismo lugar (no depende de los perfiles ni de otra tabla). */
-function panelCopies(keys: string[]): Omit<ExtraPanel, 'id'>[] {
+function panelCopies(keys: string[]): { from: string; def: Omit<ExtraPanel, 'id'> }[] {
   const st = useStore.getState();
   const project = st.current();
   const model = buildModel(project, st.catalog, st.inventory);
   const bases = [...new Set(keys.filter(isPanelKey).map((k) => k.split('~')[0]))];
-  const out: Omit<ExtraPanel, 'id'>[] = [];
+  const out: { from: string; def: Omit<ExtraPanel, 'id'> }[] = [];
   for (const b of bases) {
     const parts: Panel[] = model.assembly.panels.filter((p) => p.key.split('~')[0] === b);
     if (!parts.length) continue;
@@ -43,10 +43,10 @@ function panelCopies(keys: string[]): Omit<ExtraPanel, 'id'>[] {
         c.z = lo[2] - (glass ? extraGlassGap(c) : 0);
       }
       if (c.name) c.name = `${c.name} (copia)`;
-      out.push(c);
+      out.push({ from: b, def: c });
     } else if (!parts[0].normal) {
       // tapa del diseño base: pasa a ser una tabla suelta igual
-      out.push({ a: '', thickness: parts[0].size[2], overhang: 0, mount: 'apoyada', outline: [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]], z: lo[2] - (glass ? extraGlassGap({}) : 0), materialId: parts[0].materialId });
+      out.push({ from: b, def: { a: '', thickness: parts[0].size[2], overhang: 0, mount: 'apoyada', outline: [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]], z: lo[2] - (glass ? extraGlassGap({}) : 0), materialId: parts[0].materialId } });
     }
   }
   return out;
@@ -60,7 +60,19 @@ export function duplicateSelection(mirror?: 'x' | 'y', keys = selectedKeys()) {
   if (!mk.length && !pk.length) return toast(mirror ? 'Seleccioná uno o varios perfiles para espejar' : 'Seleccioná perfiles o tablas para duplicar');
   const copies = pk.length ? panelCopies(pk) : [];
   const nk = mk.length ? st.duplicateMembers(mk, mirror) : [];
-  const np = copies.length ? useStore.getState().addExtraPanels(copies).map((id) => `tabla-extra-${id}`) : [];
+  const np = copies.length ? useStore.getState().addExtraPanels(copies.map((c) => c.def)).map((id) => `tabla-extra-${id}`) : [];
+  // las copias de piezas agrupadas quedan agrupadas entre sí (cada grupo con su copia)
+  if (!mirror) {
+    const map = new Map<string, string>();
+    const asm = buildModel(st.current(), st.catalog, st.inventory).assembly;
+    const msKeys = mk.filter((k) => asm.members.some((m) => m.key === k));
+    if (msKeys.length === nk.length) msKeys.forEach((k, i) => map.set(k, nk[i]));
+    copies.forEach((c, i) => map.set(c.from, np[i]));
+    for (const g of st.current().groups ?? []) {
+      const ng = [...new Set(g.keys.map((k) => map.get(k) ?? map.get(k.split('~')[0])).filter((k): k is string => !!k))];
+      if (ng.length > 1) useStore.getState().groupKeys(ng);
+    }
+  }
   const all = [...nk, ...np];
   if (!all.length) return toast(mirror ? 'Del otro lado ya hay piezas iguales: no hace falta espejar' : 'No se pudo duplicar');
   const s2 = useStore.getState();

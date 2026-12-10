@@ -56,7 +56,8 @@ interface State {
   selection: Selection;
   /** selección múltiple de piezas (Ctrl/Shift+clic); la `selection` es la última tocada */
   multi: string[];
-  toggleMulti: (key: string) => void;
+  /** suma o saca una pieza (con todo su grupo, salvo single) */
+  toggleMulti: (key: string, single?: boolean) => void;
   /** suma varias piezas a la selección (recuadro) */
   addMulti: (keys: string[]) => void;
   flags: ViewFlags;
@@ -266,10 +267,15 @@ export const useStore = create<State>()(
           const last = multi[multi.length - 1];
           return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: kindOfKey(last), key: last } : null, moveMode: false };
         }),
-      toggleMulti: (key) =>
+      toggleMulti: (key, single) =>
         set((s) => {
-          const base = s.multi.length ? s.multi : s.selection?.kind === 'member' || s.selection?.kind === 'panel' ? [s.selection.key] : [];
-          const multi = base.includes(key) ? base.filter((k) => k !== key) : [...base, key];
+          const cur = s.projects.find((p) => p.id === s.currentId);
+          const whole = (k: string) => (!single && cur && groupOf(cur, k)?.keys) || [k];
+          const base = s.multi.length ? s.multi : s.selection?.kind === 'member' || s.selection?.kind === 'panel' ? whole(s.selection.key) : [];
+          const ks = whole(key);
+          const same = (a: string, b: string) => pieceBase(a) === pieceBase(b);
+          const on = base.some((k) => same(k, key));
+          const multi = on ? base.filter((k) => !ks.some((g) => same(g, k))) : [...base, ...ks.filter((k) => !base.some((b) => same(b, k)))];
           const last = multi.includes(key) ? key : multi[multi.length - 1];
           return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: kindOfKey(last), key: last } : null, moveMode: false };
         }),

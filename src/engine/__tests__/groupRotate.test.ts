@@ -53,3 +53,22 @@ it('los herrajes dentro de la zona girada giran con las piezas', () => {
   expect(c[2]).toBeCloseTo(leg.start[2] + 100, 6);
   expect((out[1] as unknown as { center: number[] }).center).toEqual([5000, 5000, 100]);
 });
+
+it('Shift+clic suma y saca grupos enteros; copiar y pegar mantiene los grupos', async () => {
+  const { useStore } = await import('../../state/store');
+  const { duplicateSelection } = await import('../../ui/dupActions');
+  useStore.getState().newProject('escritorio');
+  const st = () => useStore.getState();
+  st().groupKeys(['pata-F1', 'pata-F2']);
+  st().groupKeys(['pata-T1', 'pata-T2', 'tabla']);
+  st().pickPiece('pata-F1');
+  st().toggleMulti('tabla');
+  expect([...st().multi].sort()).toEqual(['pata-F1', 'pata-F2', 'pata-T1', 'pata-T2', 'tabla']);
+  st().toggleMulti('pata-T2');
+  expect([...st().multi].sort()).toEqual(['pata-F1', 'pata-F2']);
+  st().toggleMulti('tabla');
+  duplicateSelection(undefined, [...st().multi]);
+  const gs = st().current().groups!;
+  expect(gs.map((g) => g.keys.length).sort()).toEqual([2, 2, 3, 3]);
+  expect(gs.filter((g) => g.keys.every((k) => k.startsWith('extra-') || k.startsWith('tabla-extra-')))).toHaveLength(2);
+});
