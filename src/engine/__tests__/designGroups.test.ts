@@ -34,3 +34,24 @@ it('cambiar el nombre en el título y Guardar renombra el diseño (no crea otro)
   expect(st().templates.some((t) => t.name === 'Mesa prueba nueva')).toBe(true);
   expect(st().templates.some((t) => t.name === 'Mesa prueba renombre')).toBe(false);
 });
+
+it('reordenar Mis diseños: el original arrastra su grupo; las variantes se mueven dentro del grupo', async () => {
+  const { moveTemplate, groupedTemplates } = await import('../../state/designGroups');
+  const mk = (id: string, group: string, c: number) => ({ id, name: id, group, typologyId: 'escritorio', params: {}, createdAt: `2026-01-0${c}` }) as never;
+  let list = [mk('A', 'gA', 1), mk('A2', 'gA', 2), mk('B', 'gB', 3), mk('B2', 'gB', 4), mk('B3', 'gB', 5), mk('C', 'gC', 6)];
+  const apply = (ids: string[] | null) => {
+    expect(ids).not.toBeNull();
+    list = list.map((t: { id: string }) => ({ ...t, order: ids!.indexOf(t.id) })) as never;
+  };
+  // B (con sus variantes) antes de A
+  apply(moveTemplate(list, 'B', 'A', false));
+  expect(groupedTemplates(list).map((x) => x.t.id)).toEqual(['B', 'B2', 'B3', 'A', 'A2', 'C']);
+  // variante B3 antes de B2
+  apply(moveTemplate(list, 'B3', 'B2', false));
+  expect(groupedTemplates(list).map((x) => x.t.id)).toEqual(['B', 'B3', 'B2', 'A', 'A2', 'C']);
+  // una variante no se va a otro grupo
+  expect(moveTemplate(list, 'A2', 'C', true)).toBeNull();
+  // C después de A2 (cae después de todo el grupo A... y A queda arriba de C)
+  apply(moveTemplate(list, 'C', 'B', false));
+  expect(groupedTemplates(list).map((x) => x.t.id)).toEqual(['C', 'B', 'B3', 'B2', 'A', 'A2']);
+});

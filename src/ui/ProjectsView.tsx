@@ -1,4 +1,4 @@
-import { groupKey, groupedTemplates } from '../state/designGroups';
+import { groupKey, groupedTemplates, moveTemplate } from '../state/designGroups';
 import { confirmLeave } from './leaveGuard';
 import { useState } from 'react';
 import { useStore } from '../state/store';
@@ -49,7 +49,25 @@ export default function ProjectsView() {
   // las variantes del mismo mueble, juntas (el grupo se ubica por el que tocaste último)
   const all = groupedTemplates(templates, 'reciente');
   const hit = new Set(all.filter(({ t }) => norm(t.name).includes(norm(q))).map(({ t }) => groupKey(t)));
-  const shown = all.filter(({ t }) => hit.has(groupKey(t)));
+  const collapsed = useStore((s) => s.collapsedGroups);
+  const toggleCollapsed = useStore((s) => s.toggleGroupCollapsed);
+  // plegados: sólo el original (al buscar se muestran todos)
+  const shown = all.filter(({ t, child }) => hit.has(groupKey(t)) && (q.trim() || !child || !collapsed.includes(groupKey(t))));
+  // arrastrar para reordenar
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
+  const sideOf = (e: React.DragEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return e.clientX > r.left + r.width / 2;
+  };
+  const drop = (targetId: string, after: boolean) => {
+    if (!drag) return;
+    const ids = moveTemplate(templates, drag, targetId, after, 'reciente');
+    if (!ids) toast('Una variante se mueve dentro de su grupo. Para pasarla a otro grupo usá ⇄.');
+    else useStore.getState().setTemplateOrder(ids);
+    setDrag(null);
+    setOver(null);
+  };
   const setGroup = useStore((s) => s.setTemplateGroup);
   const heads = groupedTemplates(templates).filter((x) => !x.child).map((x) => x.t);
   const openTpl = (id: string) => confirmLeave().then((ok) => ok && newFromTemplate(id));
@@ -85,13 +103,47 @@ export default function ProjectsView() {
           const isCur = current && norm(current.name) === norm(t.name);
           const mates = templates.filter((x) => x.id !== t.id && groupKey(x) === groupKey(t));
           return (
-            <div key={t.id} className={`dcard${isCur ? ' cur' : ''}${size > 1 ? ' grouped' : ''}${child ? ' child' : ''}`}>
+            <div
+              key={t.id}
+              className={`dcard${isCur ? ' cur' : ''}${size > 1 ? ' grouped' : ''}${child ? ' child' : ''}${drag === t.id ? ' dragging' : ''}${over?.id === t.id ? (over.after ? ' drop-after' : ' drop-before') : ''}`}
+              draggable={!q.trim()}
+              title={child ? 'Arrastrala para cambiarla de lugar dentro de su grupo' : size > 1 ? 'Arrastralo para mover todo el grupo' : 'Arrastralo para cambiarlo de lugar'}
+              onDragStart={(e) => {
+                setDrag(t.id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', t.id);
+              }}
+              onDragEnd={() => (setDrag(null), setOver(null))}
+              onDragOver={(e) => {
+                if (!drag || drag === t.id) return;
+                e.preventDefault();
+                const after = sideOf(e);
+                if (over?.id !== t.id || over.after !== after) setOver({ id: t.id, after });
+              }}
+              onDragLeave={() => setOver((o) => (o?.id === t.id ? null : o))}
+              onDrop={(e) => {
+                e.preventDefault();
+                drop(t.id, sideOf(e));
+              }}
+            >
               <div className="thumb" onClick={() => openTpl(t.id)} title="Abrir">
                 {t.thumb ? <img src={t.thumb} alt="" /> : <span className="nothumb">sin vista previa<br /><small>se genera al guardar</small></span>}
                 {isCur && <span className="badge">abierto</span>}
               </div>
               <div className="dbody">
-                <div className="dname" title={t.name}>{t.name}</div>
+                <div className="dname" title={t.name}>
+                  {!child && size > 1 && (
+                    <button
+                      className="btn sm fold"
+                      title={collapsed.includes(groupKey(t)) ? `Mostrar las ${size - 1} variante(s)` : 'Ocultar las variantes'}
+                      onClick={() => toggleCollapsed(groupKey(t))}
+                    >
+                      {collapsed.includes(groupKey(t)) ? `▸ ${size}` : `▾ ${size}`}
+                    </button>
+                  )}
+                  {child && <span className="muted">↳ </span>}
+                  {t.name}
+                </div>
                 <div className="small muted">{getTypology(t.typologyId).name}{size > 1 ? ` · ${size} variantes juntas` : ''}</div>
                 <div className="small muted mono">{dims(t.params)}{t.updatedAt || t.createdAt ? ` · ${fmtDate(t.updatedAt ?? t.createdAt)}` : ''}</div>
                 <div className="dact">

@@ -183,6 +183,11 @@ interface State {
   deleteTemplate: (id: string) => void;
   /** pone el diseño en el grupo de otro (null = suelto) */
   setTemplateGroup: (id: string, withId: string | null) => void;
+  /** orden de "Mis diseños" (ids en el orden nuevo) */
+  setTemplateOrder: (ids: string[]) => void;
+  /** grupos de variantes plegados en "Mis diseños" */
+  collapsedGroups: string[];
+  toggleGroupCollapsed: (key: string) => void;
   /** borra un diseño de "Mis diseños" y el proyecto abierto con ese nombre */
   deleteDesign: (templateId: string) => void;
   /** borra los proyectos que no están en "Mis diseños" (menos el abierto) */
@@ -640,7 +645,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []) };
+          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []), order: prev?.order };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -670,6 +675,9 @@ export const useStore = create<State>()(
         p.saved = snapshotOf(p);
         set((s) => ({ projects: [...s.projects, p], currentId: p.id, view: 'diseno' }));
       },
+      setTemplateOrder: (ids) => set((s) => ({ templates: s.templates.map((t) => (ids.includes(t.id) ? { ...t, order: ids.indexOf(t.id) } : t)) })),
+      collapsedGroups: [],
+      toggleGroupCollapsed: (key) => set((s) => ({ collapsedGroups: s.collapsedGroups.includes(key) ? s.collapsedGroups.filter((k) => k !== key) : [...s.collapsedGroups, key] })),
       setTemplateGroup: (id, withId) =>
         set((s) => {
           const t = s.templates.find((x) => x.id === id);
@@ -787,7 +795,7 @@ export const useStore = create<State>()(
         return st as State;
       },
       // los cambios sin guardar NO se escriben: al recargar, cada proyecto vuelve a su último "Guardar"
-      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects.map((p) => (p.saved ? { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, drawers: undefined, ...p.saved } : p)), currentId: s.currentId, templates: s.templates, inventory: s.inventory }),
+      partialize: (s) => ({ layout: s.layout, recentColors: s.recentColors, catalog: s.catalog, projects: s.projects.map((p) => (p.saved ? { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, drawers: undefined, ...p.saved } : p)), currentId: s.currentId, templates: s.templates, inventory: s.inventory, collapsedGroups: s.collapsedGroups }),
     },
   ),
 );

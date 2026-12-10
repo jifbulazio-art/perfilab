@@ -526,6 +526,8 @@ export interface LoadSettings {
 export interface Template {
   id: string;
   name: string;
+  /** lugar en "Mis diseños" cuando el usuario los reordena (arrastrando) */
+  order?: number;
   typologyId: string;
   params: Record<string, unknown>;
   /** grupo de variantes (las del mismo mueble se muestran juntas) */

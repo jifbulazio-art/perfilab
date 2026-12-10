@@ -321,3 +321,9 @@ html.compact .pick-opt { padding: 9px 10px; }
 /* Mis diseños: variantes del mismo mueble juntas */
 .design-grid .dcard.grouped { border-left: 3px solid var(--accent, #2ecc9a); }
 .design-grid .dcard.child { opacity: 0.97; }
+
+.design-grid .dcard[draggable='true'] { cursor: grab; }
+.design-grid .dcard.dragging { opacity: 0.45; }
+.design-grid .dcard.drop-before { box-shadow: -4px 0 0 0 var(--accent, #2ecc9a); }
+.design-grid .dcard.drop-after { box-shadow: 4px 0 0 0 var(--accent, #2ecc9a); }
+.dcard .dname .fold { padding: 0 6px; margin-right: 6px; font-size: 11px; line-height: 18px; vertical-align: 1px; }
