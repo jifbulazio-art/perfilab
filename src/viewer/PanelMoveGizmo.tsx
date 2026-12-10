@@ -1,6 +1,7 @@
 import { viewToW } from './rotation';
 import { rotationOf } from '../state/store';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Html } from '@react-three/drei';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { ExtraPanel, Vec3 } from '../domain/types';
@@ -27,6 +28,20 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
   const catalog = useStore((s) => s.catalog);
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
   const [hot, setHot] = useState<number | null>(null);
+  // casillero para escribir cuánto mover en el eje tocado (no bloquea: se puede seguir arrastrando)
+  const [typeK, setTypeK] = useState<0 | 1 | 2 | null>(null);
+  const [typed, setTyped] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (typeK === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && /INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[0-9.,-]$/.test(e.key)) inputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [typeK]);
   const baseKey = pkey.split('~')[0];
   const def = (project.extraPanels ?? []).find((d) => `tabla-extra-${d.id}` === baseKey);
   const parts = model.assembly.panels.filter((p) => p.key.split('~')[0] === baseKey);
@@ -36,9 +51,39 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
   const c: Vec3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, hi[2] + 4];
   const L = 90;
 
+  /** prepara el movimiento en el eje k (la tabla y lo demás seleccionado); devuelve cómo aplicar d mm */
+  const prepare = (k: 0 | 1 | 2) => {
+    const st = useStore.getState();
+    const dcur = (st.current().extraPanels ?? []).find((d) => d.id === def.id);
+    if (!dcur) return null;
+    const own = ownGeometryPatch(dcur, parts);
+    const d0: ExtraPanel = { ...dcur, ...(own ?? {}) };
+    if (!d0.plane && !(d0.outline && d0.outline.length >= 3)) return null;
+    const glass = parts[0].look.core === 'vidrio' || parts[0].look.core === 'acrilico';
+    const z0 = d0.restOn ? lo[2] - (glass ? extraGlassGap(d0) : 0) : d0.z ?? lo[2] - (glass ? extraGlassGap(d0) : 0);
+    const pg = panelGroupOthers(project, model, pkey);
+    const mg = groupOthers(project, model, pkey);
+    if (own || Object.keys(pg.own).length) st.updateExtras({}, { ...pg.own, ...(own ? { [def.id]: own } : {}) });
+    const count = 1 + pg.items.length + mg.length;
+    return { count, apply: (d: number) => useStore.getState().updateExtras(movePatches(mg, k, d), { ...movePanelsPatches(pg.items, k, d), [def.id]: movePanelPatch(d0, k, d, z0) }) };
+  };
+  const commitTyped = () => {
+    if (typeK === null) return;
+    const d = Math.round(Number(typed.replace(',', '.')) * 10) / 10;
+    if (!typed.trim() || !Number.isFinite(d) || d === 0) return;
+    const mv = prepare(typeK);
+    if (!mv) return;
+    mv.apply(d);
+    useStore.getState().setAddHint(`Movido ${d > 0 ? '+' : ''}${d} mm en ${AX[typeK].toUpperCase()} (${NAMES[typeK]}) · podés escribir otro número o seguir arrastrando`);
+    setTimeout(() => useStore.getState().setAddHint(null), 2500);
+    setTyped('');
+  };
+
   const onDown = (k: 0 | 1 | 2) => (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    if (typeK !== k) setTyped('');
+    setTypeK(k);
     const st = useStore.getState();
     const dcur = (st.current().extraPanels ?? []).find((d) => d.id === def.id);
     if (!dcur) return;
@@ -132,6 +177,31 @@ export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: M
             </group>
           );
         }),
+      )}
+      {typeK !== null && (
+        <Html position={[0, 0, 0]} zIndexRange={[30, 0]} style={{ transform: 'translate(24px, 18px)' }}>
+          <div onPointerDown={(e) => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'rgba(16,18,22,0.92)', border: `1px solid ${COLORS[typeK]}`, borderRadius: 4, padding: '3px 6px', whiteSpace: 'nowrap', font: '12px system-ui' }}>
+            <span style={{ color: COLORS[typeK], fontWeight: 700 }}>{AX[typeK].toUpperCase()}</span>
+            <input
+              ref={inputRef}
+              className="inp"
+              inputMode="decimal"
+              placeholder="± mm"
+              value={typed}
+              style={{ width: 64, padding: '1px 4px' }}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') commitTyped();
+                else if (e.key === 'Escape') (setTyped(''), inputRef.current?.blur());
+              }}
+            />
+            <span style={{ color: '#aaa' }}>mm · Enter</span>
+            <span style={{ color: '#777', cursor: 'pointer', marginLeft: 2 }} title="Cerrar" onClick={() => setTypeK(null)}>
+              ×
+            </span>
+          </div>
+        </Html>
       )}
       <mesh renderOrder={8}>
         <sphereGeometry args={[7, 14, 10]} />
