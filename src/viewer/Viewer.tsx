@@ -563,21 +563,20 @@ function LabelProjector({ labels, overlay }: { labels: Label3D[]; overlay: React
 
 const FLOOR_KEY = '@suelo';
 
-function CameraRig({ center, size }: { center: Vec3; size: number }) {
+function CameraRig({ center, size, radius }: { center: Vec3; size: number; radius: number }) {
   const preset = useStore((s) => s.cameraPreset);
   const pid = useStore((s) => s.currentId);
   const lastPid = useRef(pid);
-  const { camera, controls } = useThree() as unknown as { camera: THREE.Camera; controls: { target: THREE.Vector3; update: () => void } | null };
-  useEffect(() => {
-    // al abrir otro diseño (o una tipología base) la cámara vuelve a la vista isométrica
-    const switched = lastPid.current !== pid;
-    lastPid.current = pid;
-    const name = switched ? 'iso' : preset?.name ?? 'iso';
+  const { camera, controls, size: view } = useThree() as unknown as { camera: THREE.Camera; controls: { target: THREE.Vector3; update: () => void } | null; size: { width: number; height: number } };
+  const place = (name: string) => {
     // centro en coordenadas three (Y arriba)
     const c = new THREE.Vector3(center[0], center[2], -center[1]);
     // pantalla vertical (celular): alejarse para que el mueble entre a lo ancho
-    const aspect = (camera as THREE.PerspectiveCamera).aspect ?? 1;
-    const d = (size * 1.6) / Math.min(1, Math.max(0.3, aspect * 0.8));
+    // distancia para que entre todo el mueble (esfera que lo contiene) con margen, sea cual sea la forma de la pantalla
+    const aspect = view.width / Math.max(1, view.height);
+    const vfov = (((camera as THREE.PerspectiveCamera).fov ?? 35) * Math.PI) / 180;
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
+    const d = Math.max((radius * 1.18) / Math.sin(Math.min(vfov, hfov) / 2), size * 0.8);
     const dirs: Record<string, [number, number, number]> = {
       iso: [0.85, 0.65, 1],
       frente: [0, 0, 1],
@@ -590,15 +589,47 @@ function CameraRig({ center, size }: { center: Vec3; size: number }) {
     camera.up.set(0, 1, 0);
     camera.lookAt(c);
     if ((camera as THREE.OrthographicCamera).isOrthographicCamera) {
-      (camera as THREE.OrthographicCamera).zoom = 0.6 * Math.min(window.innerWidth, window.innerHeight) / size;
+      (camera as THREE.OrthographicCamera).zoom = Math.min(view.width, view.height) / (2 * radius * 1.2);
       (camera as THREE.OrthographicCamera).updateProjectionMatrix();
     }
     if (controls) {
       controls.target.copy(c);
       controls.update();
     }
+  };
+  useEffect(() => {
+    // al abrir otro diseño (o una tipología base) la cámara vuelve a la vista isométrica
+    const switched = lastPid.current !== pid;
+    lastPid.current = pid;
+    place(switched ? 'iso' : preset?.name ?? 'iso');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset?.n, pid, controls, camera]);
+  // vista previa de otro diseño (lista de diseños): siempre la misma vista isométrica, con todo el diseño
+  // a la vista; al salir, la cámara vuelve a donde estaba
+  const previewFit = useStore((s) => s.previewFit);
+  const saved = useRef<{ pos: THREE.Vector3; target: THREE.Vector3; zoom: number; pid: string } | null>(null);
+  useEffect(() => {
+    if (previewFit) {
+      if (!saved.current) saved.current = { pos: camera.position.clone(), target: controls ? controls.target.clone() : new THREE.Vector3(), zoom: (camera as THREE.OrthographicCamera).zoom ?? 1, pid };
+      place('iso');
+    } else if (saved.current) {
+      const s = saved.current;
+      saved.current = null;
+      // si mientras tanto se abrió otro diseño, la cámara ya quedó encuadrada para ese
+      if (s.pid !== pid) return;
+      camera.position.copy(s.pos);
+      camera.up.set(0, 1, 0);
+      if ((camera as THREE.OrthographicCamera).isOrthographicCamera) {
+        (camera as THREE.OrthographicCamera).zoom = s.zoom;
+        (camera as THREE.OrthographicCamera).updateProjectionMatrix();
+      }
+      if (controls) {
+        controls.target.copy(s.target);
+        controls.update();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewFit, center[0], center[1], center[2], size, radius]);
   // enfocar una pieza: misma dirección de vista, acercándose al punto
   const focus = useStore((s) => s.focus);
   useEffect(() => {
@@ -1142,6 +1173,7 @@ export default function Viewer({ model }: { model: Model }) {
   const empty = !asm.members.length && !asm.panels.length;
   const center: Vec3 = empty ? [600, 300, 350] : [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   const size = empty ? 1400 : Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 300);
+  const radius = empty ? 900 : Math.max(150, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
 
   const clipPlanes = useMemo(() => (flags.clip ? [new THREE.Plane(new THREE.Vector3(-1, 0, 0), min[0] + flags.clipPos * (max[0] - min[0]))] : NO_CLIP), [flags.clip, flags.clipPos, flags.clip ? min[0] : 0, flags.clip ? max[0] : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1191,7 +1223,7 @@ export default function Viewer({ model }: { model: Model }) {
       <CadControls />
       <AltPicker />
       {tool === 'seleccionar' && <BoxSelect model={model} />}
-      <CameraRig center={center} size={size} />
+      <CameraRig center={center} size={size} radius={radius} />
       <ClipSetup on={flags.clip} />
       {!flags.technical && <EnvLight />}
       <ambientLight intensity={flags.technical ? 1 : 0.35} />

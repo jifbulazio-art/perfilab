@@ -32,6 +32,7 @@ export default function DesignPicker() {
     const st = useStore.getState();
     if (!key || !make) {
       st.setPreview(null);
+      st.setPreviewFit(null);
       st.setPickOpen(false);
       return;
     }
@@ -43,6 +44,7 @@ export default function DesignPicker() {
     }
     st.setPickOpen(true);
     st.setPreview(p ? () => p! : null);
+    st.setPreviewFit(p ? key : null);
   };
   const previewTpl = (id: string) => {
     const t = templates.find((x) => x.id === id);

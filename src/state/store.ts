@@ -155,6 +155,9 @@ interface State {
   /** vista previa pasajera (al pasar el mouse por una opción): no se guarda ni entra en el historial */
   preview: ((p: Project) => Project) | null;
   setPreview: (f: ((p: Project) => Project) | null) => void;
+  /** vista previa de otro diseño (pasando el mouse en la lista): la cámara lo encuadra entero */
+  previewFit: string | null;
+  setPreviewFit: (k: string | null) => void;
   /** hay una lista de opciones con vista previa abierta (no se tiñe lo seleccionado) */
   pickOpen: boolean;
   setPickOpen: (on: boolean) => void;
@@ -580,6 +583,8 @@ export const useStore = create<State>()(
       addHint: null,
       preview: null,
       setPreview: (preview) => set({ preview }),
+      previewFit: null,
+      setPreviewFit: (previewFit) => set({ previewFit }),
       pickOpen: false,
       setPickOpen: (pickOpen) => set({ pickOpen }),
       setAddHint: (addHint) => set({ addHint }),
