@@ -20,11 +20,11 @@ type Common = { selected: boolean; ghost?: boolean; onClick?: (e: ThreeEvent<Mou
 function mat(base: { color: string; metalness: number; roughness: number }, c: Common) {
   return (
     <meshStandardMaterial
-      color={c.ghost ? '#2ecc71' : base.color}
-      metalness={base.metalness}
-      roughness={base.roughness}
+      color={c.ghost ? '#2ecc71' : c.selected ? '#ffb02e' : base.color}
+      metalness={c.selected ? 0.1 : base.metalness}
+      roughness={c.selected ? 0.5 : base.roughness}
       emissive={c.selected ? SEL : '#000000'}
-      emissiveIntensity={c.selected ? 0.45 : 0}
+      emissiveIntensity={c.selected ? 0.7 : 0}
       transparent={!!c.ghost}
       opacity={c.ghost ? 0.5 : 1}
       depthWrite={!c.ghost}

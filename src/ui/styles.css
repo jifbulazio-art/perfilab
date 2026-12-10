@@ -327,3 +327,23 @@ html.compact .pick-opt { padding: 9px 10px; }
 .design-grid .dcard.drop-before { box-shadow: -4px 0 0 0 var(--accent, #2ecc9a); }
 .design-grid .dcard.drop-after { box-shadow: 4px 0 0 0 var(--accent, #2ecc9a); }
 .dcard .dname .fold { padding: 0 6px; margin-right: 6px; font-size: 11px; line-height: 18px; vertical-align: 1px; }
+
+.dpick { position: relative; }
+.dpick-btn { width: 100%; display: flex; align-items: center; gap: 6px; text-align: left; cursor: pointer; }
+.dpick-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dpick-caret { color: var(--dim); font-size: 10px; }
+.dpick-pop { position: absolute; z-index: 60; left: 0; top: calc(100% + 4px); width: max(100%, 280px); max-height: 62vh; overflow: auto; background: var(--bg2); border: 1px solid var(--line2); border-radius: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.45); padding: 4px 0; }
+.dpick-h { font-size: 11px; color: var(--dim); padding: 6px 10px 3px; text-transform: none; }
+.dpick-row { display: flex; align-items: center; gap: 4px; padding: 4px 10px 4px 6px; cursor: pointer; font-size: 12.5px; user-select: none; }
+.dpick-row:hover { background: rgba(255,255,255,.06); }
+.dpick-row.cur { background: rgba(46,204,154,.14); color: var(--accent, #2ecc9a); }
+.dpick-row.child { padding-left: 18px; }
+.dpick-row.off { opacity: .45; cursor: not-allowed; }
+.dpick-row.dragging { opacity: .4; }
+.dpick-row.drop-before { box-shadow: inset 0 2px 0 0 var(--accent, #2ecc9a); }
+.dpick-row.drop-after { box-shadow: inset 0 -2px 0 0 var(--accent, #2ecc9a); }
+.dpick-fold { width: 18px; flex: none; text-align: center; background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0; font-size: 11px; }
+.dpick-fold:hover:not(.sp) { color: var(--fg, #fff); }
+.dpick-fold.sp { cursor: inherit; }
+.dpick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dpick-n { font-size: 10.5px; color: var(--dim); border: 1px solid var(--line2); border-radius: 8px; padding: 0 5px; }

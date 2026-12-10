@@ -271,7 +271,17 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
     for (const x of m) {
       x.clippingPlanes = clip;
       // seleccionada: tinte amarillo (no mientras se previsualiza una terminación)
-      if (tint) x.emissive = new THREE.Color('#5a3a00');
+      if (tint) {
+        // amarillo bien visible (como los perfiles): la madera se tiñe y además brilla un poco
+        x.color = new THREE.Color('#ffc04a');
+        x.emissive = new THREE.Color('#8a5200');
+        x.emissiveIntensity = 1;
+        // vidrio / acrílico: casi no tienen color propio → se tiñen de amarillo
+        if (look.core === 'vidrio' || look.core === 'acrilico') {
+          x.color = new THREE.Color('#ffc14d');
+          x.opacity = Math.max(x.opacity, 0.35);
+        }
+      }
       // Transparente (rayos X): las tablas también
       if (xray) {
         x.transparent = true;
@@ -300,7 +310,7 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
         <MirrorFace sx={size[0]} sy={size[1]} z={size[2] / 2 + 0.3} radius={radius} outline={outline?.map((p) => [p[0] - pos[0], p[1] - pos[1]] as [number, number])} tint={tint} kind={String(look.coreSpecies)} onSelect={onSelect} />
       )}
       <lineSegments geometry={edges}>
-        <lineBasicMaterial color={technical ? '#1b1e24' : look.core === 'vidrio' ? '#5fa595' : look.core === 'acrilico' ? '#9fb8c0' : '#3d3126'} transparent opacity={technical ? 1 : look.core === 'vidrio' || look.core === 'acrilico' ? 0.7 : 0.25} clippingPlanes={clip} />
+        <lineBasicMaterial color={tint && !technical ? '#ffb02e' : technical ? '#1b1e24' : look.core === 'vidrio' ? '#5fa595' : look.core === 'acrilico' ? '#9fb8c0' : '#3d3126'} transparent opacity={technical || tint ? 1 : look.core === 'vidrio' || look.core === 'acrilico' ? 0.7 : 0.25} clippingPlanes={clip} />
       </lineSegments>
     </group>
   );

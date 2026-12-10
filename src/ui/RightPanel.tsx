@@ -258,6 +258,29 @@ export function removeMany(keys: string[]) {
   toast(`${keys.length} piezas eliminadas · Ctrl+Z para deshacer`);
 }
 
+/** Nombre a gusto de cualquier pieza (perfil o tabla, agregada o del diseño base) */
+function NameField({ pkey, current }: { pkey: string; current: string }) {
+  const project = useProject();
+  const base = pkey.split('~')[0];
+  const exM = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === base);
+  const exP = (project.extraPanels ?? []).find((e) => `tabla-extra-${e.id}` === base);
+  const value = exM ? exM.label ?? project.labels?.[base] ?? current : exP ? exP.name ?? project.labels?.[base] ?? '' : project.labels?.[base] ?? '';
+  const set = (v: string) => {
+    const st = useStore.getState();
+    if (exM) return st.updateExtraMember(exM.id, { label: v || undefined });
+    if (exP) return st.updateExtraPanel(exP.id, { name: v || undefined });
+    const labels = { ...(st.current().labels ?? {}) };
+    if (v) labels[base] = v;
+    else delete labels[base];
+    st.updateProject({ labels });
+  };
+  return (
+    <Field label="Nombre" wide>
+      <input className="inp" value={value} placeholder={current} onChange={(e) => set(e.target.value)} />
+    </Field>
+  );
+}
+
 function MemberInspector({ m, model }: { m: Member; model: Model }) {
   const catalog = useStore((s) => s.catalog);
   const removeMember = useStore((s) => s.removeMember);
@@ -272,6 +295,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
   return (
     <>
       <Section title={<><span className="pid">{m.id}</span> {m.label}</>}>
+        {!m.key.startsWith('extra-') && <NameField pkey={m.key} current={m.label} />}
         <dl className="kv">
           <dt>Marca de corte</dt>
           <dd>{markOf(model.cutList, m.id)}</dd>
@@ -1198,6 +1222,7 @@ export default function RightPanel({ model }: { model: Model }) {
       {joint && <JointInspector jKey={sel!.key} model={model} />}
       {panel && (
         <Section title={<><span className="pid">{panel.id}</span> {panel.label}</>}>
+          {!panel.key.startsWith('cajon-') && <NameField pkey={panel.key} current={panel.label} />}
           <dl className="kv">
             <dt>Medidas</dt>
             <dd>{[...panelFace(panel), panelThickness(panel)].map((v) => Math.round(v * 10) / 10).join(' × ')} mm{panel.normal ? ' (parada)' : ''}</dd>

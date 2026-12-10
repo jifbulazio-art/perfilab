@@ -217,6 +217,16 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     max.fill(0);
   }
 
+  // nombres puestos a mano
+  const L = project.labels ?? {};
+  if (Object.keys(L).length) {
+    for (const m of members) if (L[m.key]) m.label = L[m.key];
+    for (const pn of panels) {
+      const n = L[pn.key.split('~')[0]];
+      if (n) pn.label = n;
+    }
+  }
+
   // ordenar mecanizados por posición
   for (const m of members) m.machining.sort((a, b) => a.position - b.position || a.kind.localeCompare(b.kind));
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useThree } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useStore } from '../state/store';
 import { dragGuard } from './CadControls';
@@ -9,6 +9,7 @@ import { dragGuard } from './CadControls';
 // (después se borra con Supr como cualquier herraje).
 
 const fill = new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
+const selFill = new THREE.MeshBasicMaterial({ color: '#ffb02e', transparent: true, opacity: 0.45, depthTest: false, depthWrite: false });
 const line = new THREE.LineBasicMaterial({ color: '#ffb02e', transparent: true, opacity: 0.95, depthTest: false });
 
 const accIdOf = (o: THREE.Object3D | null) => {
@@ -20,6 +21,48 @@ export default function AltPicker() {
   const { camera, gl, scene } = useThree();
   const hover = useRef<{ id: string; root: THREE.Object3D } | null>(null);
   const overlay = useRef<THREE.Group>(new THREE.Group());
+  // herraje seleccionado: se sigue viendo en amarillo a través de lo que lo tapa
+  const selOv = useRef<THREE.Group>(new THREE.Group());
+  const selSrc = useRef<{ root: THREE.Object3D | null; pairs: [THREE.Object3D, THREE.Object3D][] }>({ root: null, pairs: [] });
+  useEffect(() => {
+    const g = selOv.current;
+    scene.add(g);
+    return () => {
+      scene.remove(g);
+    };
+  }, [scene]);
+  useFrame(() => {
+    const sel = useStore.getState().selection;
+    const acc = sel?.kind === 'accessory' ? scene.getObjectByName('herrajes') : undefined;
+    let root: THREE.Object3D | null = null;
+    if (acc && sel) acc.traverse((o) => { if (!root && o.userData?.accId === sel.key) root = o; });
+    const cur = selSrc.current;
+    const g = selOv.current;
+    if (root !== cur.root) {
+      for (const c of [...g.children]) {
+        g.remove(c);
+        if (c instanceof THREE.LineSegments) c.geometry.dispose();
+      }
+      cur.pairs = [];
+      cur.root = root;
+      if (root) {
+        (root as THREE.Object3D).traverse((o) => {
+          if (!(o instanceof THREE.Mesh) || !o.visible) return;
+          const m = new THREE.Mesh(o.geometry, selFill);
+          const e = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 30), line);
+          for (const x of [m, e]) {
+            x.matrixAutoUpdate = false;
+            x.raycast = () => {};
+            g.add(x);
+            cur.pairs.push([o, x]);
+          }
+          m.renderOrder = 18;
+          e.renderOrder = 19;
+        });
+      }
+    }
+    for (const [o, x] of cur.pairs) x.matrix.copy(o.matrixWorld);
+  });
 
   useEffect(() => {
     const ov = overlay.current;

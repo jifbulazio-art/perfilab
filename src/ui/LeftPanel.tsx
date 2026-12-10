@@ -1,12 +1,11 @@
-import { groupedTemplates } from '../state/designGroups';
+import DesignPicker from './DesignPicker';
 import { Fragment } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
-import { getTypology, TYPOLOGIES } from '../typologies/registry';
+import { getTypology } from '../typologies/registry';
 import { getPath, setPath, type ParamField, type ParamGroup } from '../typologies/types';
 import { ColorField, Field, NumInput, PreviewSelect, Section, Switch, ask, toast } from './widgets';
 import type { Model } from '../engine/model';
-import { confirmLeave } from './leaveGuard';
 
 let askOpen = false;
 
@@ -150,7 +149,6 @@ function frozenSchema(schema: ParamGroup[]): ParamGroup[] {
 export default function LeftPanel({ model }: { model: Model }) {
   const project = useProject();
   const templates = useStore((s) => s.templates);
-  const newFromTemplate = useStore((s) => s.newFromTemplate);
   const restore = useStore((s) => s.restoreMembers);
   const typ = getTypology(project.typologyId);
   const cl = model.cutList;
@@ -161,56 +159,7 @@ export default function LeftPanel({ model }: { model: Model }) {
           Acá van las medidas y la estructura base. Lo que agregás a mano (perfiles, tablas, tornillos) y cada pieza se editan seleccionándolos, en el panel derecho.
         </div>
         <div className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
-        <select
-          className="inp"
-          style={{ flex: 1, minWidth: 0 }}
-          value={project.baseOf ? project.baseOf : (() => {
-            const t = templates.find((x) => x.name.trim().toLowerCase() === project.name.trim().toLowerCase());
-            return t ? `tpl:${t.id}` : 'actual';
-          })()}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v === 'actual') return;
-            if (v.startsWith('tpl:')) {
-              const t = templates.find((x) => x.id === v.slice(4));
-              if (t)
-                confirmLeave().then((ok) => {
-                  if (!ok) return;
-                  newFromTemplate(t.id);
-                  toast(`Abriste "${t.name}"`);
-                });
-              return;
-            }
-            confirmLeave().then((ok) => {
-              if (!ok) return;
-              const cur = useStore.getState().current();
-              useStore.getState().openBase(v);
-              toast(`${TYPOLOGIES.find((t) => t.id === v)?.name ?? v} base, limpio.${cur.baseOf ? '' : ` "${cur.name}" queda como estaba.`} Para conservar lo que hagas, Guardar le pone nombre.`);
-            });
-          }}
-        >
-          {!project.baseOf && !templates.some((x) => x.name.trim().toLowerCase() === project.name.trim().toLowerCase()) && (
-            <option value="actual">{project.name} (sin guardar)</option>
-          )}
-          {templates.length > 0 && (
-            <optgroup label="Mis diseños">
-              {groupedTemplates(templates).map(({ t, child }) => (
-                <option key={t.id} value={`tpl:${t.id}`}>
-                  {child ? '\u00a0\u00a0\u00a0↳ ' : ''}
-                  {t.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          <optgroup label="Tipologías base (siempre limpias)">
-          {TYPOLOGIES.map((t) => (
-            <option key={t.id} value={t.id} disabled={t.status === 'pendiente'}>
-              {t.name}
-              {t.status === 'pendiente' ? ' (pendiente)' : ''}
-            </option>
-          ))}
-          </optgroup>
-        </select>
+        <DesignPicker />
         {(() => {
           const t = templates.find((x) => x.name.trim().toLowerCase() === project.name.trim().toLowerCase());
           return (
