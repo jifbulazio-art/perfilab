@@ -360,3 +360,5 @@ html.compact .pick-opt { padding: 9px 10px; }
 .bpart-n { font-weight: 600; }
 input.bpart-n { width: 130px; }
 .bpart-act { display: flex; gap: 4px; flex-wrap: wrap; }
+.bpart-x { background: none; border: none; color: inherit; opacity: 0.45; cursor: pointer; padding: 0 2px; font-size: 12px; }
+.bpart-x:hover { opacity: 1; color: var(--err); }

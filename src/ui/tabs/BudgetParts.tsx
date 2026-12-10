@@ -100,22 +100,22 @@ export default function BudgetParts({ model, parts }: { model: Model; parts: Map
   return (
     <div className="card bparts">
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-        <h4 style={{ margin: 0 }}>Presupuestos por mueble</h4>
+        <h4 style={{ margin: 0 }}>Presupuestos</h4>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {budgets.length > 1 && (
+            <button className="btn sm danger" onClick={() => confirm('¿Borrar todos los presupuestos por mueble? (las piezas no se tocan; «Todo junto» sigue)') && (setBudgets([]), setView(null))}>
+              Borrar todos
+            </button>
+          )}
           <button className="btn sm" onClick={create} title="Elegí en el 3D todas las piezas de un mueble (Shift+clic o recuadro) y apretá acá">
             + Presupuesto con lo seleccionado
             {nPicked ? ` (${nPicked} piezas)` : ''}
           </button>
         </div>
       </div>
-      {!budgets.length ? (
-        <div className="small muted" style={{ marginTop: 6 }}>
-          ¿Tenés varios muebles en el mismo archivo? Seleccioná todas las piezas de uno y apretá «+ Presupuesto con lo seleccionado» Cada mueble tiene su propio presupuesto; clic en uno para ver cuál es en el
-          3D.
-        </div>
-      ) : (
+      {
         <div className="bpart-list">
-          <button className={`bpart ${view === null ? 'on' : ''}`} onClick={() => setView(null)}>
+          <button className={`bpart ${view === null || !budgets.length ? 'on' : ''}`} onClick={() => setView(null)} title="Todo lo que hay en el archivo (siempre automático)">
             <span className="bpart-n">Todo junto</span>
             <span className="small muted">{all.length} piezas</span>
             <b className="mono">{fmtMoney(model.budget.total, cur)}</b>
@@ -156,6 +156,16 @@ export default function BudgetParts({ model, parts }: { model: Model; parts: Map
                 )}
                 <span className="small muted">{n} piezas</span>
                 <b className="mono">{m ? fmtMoney(m.budget.total, cur) : '—'}</b>
+                <button
+                  className="bpart-x"
+                  title="Borrar este presupuesto (las piezas no se tocan)"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    remove(b);
+                  }}
+                >
+                  ✕
+                </button>
                 {view === b.id && (
                   <span className="bpart-act" onClick={(e) => e.stopPropagation()}>
                     <button className="btn sm" onClick={() => showPart(model, b)} title="Marcar sus piezas en el 3D">
@@ -175,6 +185,11 @@ export default function BudgetParts({ model, parts }: { model: Model; parts: Map
               </div>
             );
           })}
+        </div>
+      }
+      {!budgets.length && (
+        <div className="small muted" style={{ marginTop: 6 }}>
+          «Todo junto» es el presupuesto de todo lo que hay en el archivo. Si además querés el de un mueble solo, seleccioná todas sus piezas y apretá «+ Presupuesto con lo seleccionado»; clic en cada uno para ver cuál es en el 3D.
         </div>
       )}
       {loose.length > 0 && (
