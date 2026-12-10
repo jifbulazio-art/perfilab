@@ -258,6 +258,12 @@ function Board({ min, size: wsize, look, textured, technical, selected, clip, se
       x.clippingPlanes = clip;
       // seleccionada: tinte amarillo (no mientras se previsualiza una terminación)
       if (tint) x.emissive = new THREE.Color('#5a3a00');
+      // vidrio/acrílico apoyado directo: que no "pelee" con la cara de la tabla que toca
+      if (look.core === 'vidrio' || look.core === 'acrilico') {
+        x.polygonOffset = true;
+        x.polygonOffsetFactor = -2;
+        x.polygonOffsetUnits = -4;
+      }
     }
     return m;
   }, [look, size, textured, seed, technical, tint, clip]);
