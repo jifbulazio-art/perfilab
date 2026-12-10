@@ -222,12 +222,16 @@ function inPoly(p: [number, number], poly: [number, number][]): boolean {
 }
 
 /** Tabla acostada que apoya sobre `z` y cubre el punto. */
+const GAP_MIN = -3; // tabla hundida hasta 3 mm (se encastra o se movió a mano)
+const GAP_MAX = 12; // tabla separada hasta 12 mm (el tornillo se alarga; avisa)
 function boardAt(panels: Panel[], x: number, y: number, z: number): Panel | undefined {
-  return panels.find((pn) => !pn.normal && Math.abs(pn.min[2] - z) < 1 && x > pn.min[0] && x < pn.min[0] + pn.size[0] && y > pn.min[1] && y < pn.min[1] + pn.size[1] && (!pn.outline || inPoly([x, y], pn.outline)));
+  return panels
+    .filter((pn) => !pn.normal && pn.min[2] - z >= GAP_MIN && pn.min[2] - z <= GAP_MAX && x > pn.min[0] && x < pn.min[0] + pn.size[0] && y > pn.min[1] && y < pn.min[1] + pn.size[1] && (!pn.outline || inPoly([x, y], pn.outline)))
+    .sort((a, b) => Math.abs(a.min[2] - z) - Math.abs(b.min[2] - z))[0];
 }
 
 /** Medidas del tornillo y del cajeado para una tabla de espesor T. */
-export function throughSpec(A: RawMember, pA: ProfileModel, x: number, y: number, T: number, cat: Catalog) {
+export function throughSpec(A: RawMember, pA: ProfileModel, x: number, y: number, T: number, cat: Catalog, gap = 0) {
   let thread: string;
   let onBore: 'centro' | 'esquina' | null = null;
   let nut: string | null = null;
@@ -249,7 +253,7 @@ export function throughSpec(A: RawMember, pA: ProfileModel, x: number, y: number
   const k = probe?.headHeight ?? d;
   // cajeado: alto de la cabeza + 0,5 (queda apenas hundida); si la tabla es muy fina, cabeza a la vista
   const cbDepth = T - (k + 0.5) >= 4 ? k + 0.5 : 0;
-  const grip = T - cbDepth;
+  const grip = T - cbDepth + Math.max(0, gap);
   const need = A.axis === 'z' ? grip + ENGAGEMENT * d : grip + pA.slot.neckDepth + Math.max(4, d * 0.6);
   const screw = cat.components.filter((c) => c.category === 'tornillo' && c.standard === 'DIN 912' && c.thread === thread && (c.length ?? 0) >= need).sort((a, b) => (a.length ?? 0) - (b.length ?? 0))[0];
   return { thread, d, dk, k, cbDepth, cbD: Math.ceil(dk + 1), clearance: CLEARANCE[thread] ?? d + 1, grip, need, screw, onBore, nut };
@@ -271,7 +275,9 @@ function throughScrew(def: FreeScrew, tag: string, members: Member[], panels: Pa
     return;
   }
   const T = pn.size[2];
-  const sp = throughSpec(A, pA, x, y, T, cat);
+  const gap = pn.min[2] - zs;
+  const sp = throughSpec(A, pA, x, y, T, cat, gap);
+  if (gap > 1) out.warnings.push({ severity: 'advertencia', code: 'tabla-separada', message: `Tornillo ${tag}: entre ${pn.id} y ${A.id} quedan ${Math.round(gap * 10) / 10} mm de luz; el tornillo se alargó para llegar, pero la tabla no apoya: bajala hasta el perfil o poné un separador.`, refs: [pn.id, A.id] });
   if (!sp.screw) {
     out.warnings.push({ severity: 'error', code: 'sin-tornillo', message: `Tornillo ${tag}: no hay DIN 912 ${sp.thread} de ≥ ${Math.ceil(sp.need)} mm en el catálogo.`, refs: [A.id] });
     return;
@@ -312,7 +318,7 @@ export function findBoardScrewCandidate(pn: Panel, hit: Vec3, normal: Vec3, memb
   let best: { d: number; A: RawMember; x: number; y: number; snapped: 'orificio' | 'ranura'; label: string } | null = null;
   for (const A of members) {
     const pA = cat.profiles.find((p) => p.id === A.profileId);
-    if (!pA || Math.abs(supportTop(A, pA) - zb) > 1) continue;
+    if (!pA || zb - supportTop(A, pA) < GAP_MIN || zb - supportTop(A, pA) > GAP_MAX) continue;
     const ext = sectionExtents(A, pA);
     if (A.axis === 'z') {
       const vAxis = otherAxis(A.axis, A.widthAxis);
@@ -340,13 +346,28 @@ export function findBoardScrewCandidate(pn: Panel, hit: Vec3, normal: Vec3, memb
       if (!best || dd < best.d) best = { d: dd, A, x: p[0], y: p[1], snapped: 'ranura', label: `${A.id ?? A.key} · ranura de arriba` };
     }
   }
-  if (!best) return { error: 'no hay un perfil justo debajo de la tabla en ese punto' };
+  if (!best) {
+    // decir qué tiene más cerca debajo, para saber qué corregir
+    let near: { id: string; gap: number; d: number } | null = null;
+    for (const A of members) {
+      const pA = cat.profiles.find((p) => p.id === A.profileId);
+      if (!pA) continue;
+      const ext = sectionExtents(A, pA);
+      const lo = [A.start[0] - ext.x / 2, A.start[1] - ext.y / 2];
+      const hi = [A.start[0] + ext.x / 2 + (A.axis === 'x' ? A.length : 0), A.start[1] + ext.y / 2 + (A.axis === 'y' ? A.length : 0)];
+      const d = Math.hypot(Math.max(lo[0] - hit[0], 0, hit[0] - hi[0]), Math.max(lo[1] - hit[1], 0, hit[1] - hi[1]));
+      const gap = zb - supportTop(A, pA);
+      if (d < 60 && gap > -50 && (!near || d < near.d)) near = { id: A.id ?? A.key, gap, d };
+    }
+    if (near) return { error: near.gap > GAP_MAX ? `la tabla está ${Math.round(near.gap)} mm por encima de ${near.id}: bajala para que apoye` : `${near.id} se mete ${Math.round(-near.gap)} mm dentro de la tabla: subila o acortá el perfil` };
+    return { error: 'no hay un perfil justo debajo de la tabla en ese punto (acercá el mouse a una pata o a un perfil que esté debajo)' };
+  }
   const pA = cat.profiles.find((p) => p.id === best!.A.profileId)!;
-  const sp = throughSpec(best.A, pA, best.x, best.y, T, cat);
+  const sp = throughSpec(best.A, pA, best.x, best.y, T, cat, zb - supportTop(best.A, pA));
   const L = sp.screw?.length ?? sp.need;
   const from: Vec3 = [best.x, best.y, zb + T - sp.cbDepth];
   const to: Vec3 = [best.x, best.y, from[2] - L];
-  const note = `${sp.thread}×${sp.screw?.length ?? '?'} · agujero Ø${sp.clearance}${sp.cbDepth ? ` + cajeado Ø${sp.cbD} × ${Math.round(sp.cbDepth * 10) / 10} mm (cabeza al ras)` : ' (tabla fina: cabeza a la vista)'}${best.snapped === 'ranura' ? ' · con tuerca martillo' : ''}`;
+  const note = `${sp.thread}×${sp.screw?.length ?? '?'} · agujero Ø${sp.clearance}${sp.cbDepth ? ` + cajeado Ø${sp.cbD} × ${Math.round(sp.cbDepth * 10) / 10} mm (cabeza al ras)` : ' (tabla fina: cabeza a la vista)'}${best.snapped === 'ranura' ? ' · con tuerca martillo' : ''}${zb - supportTop(best.A, pA) > 1 ? ` · ojo: la tabla está ${Math.round((zb - supportTop(best.A, pA)) * 10) / 10} mm separada del perfil` : ''}`;
   return { def: { a: best.A.key, dir: 'z', sign: 1, pos: 0, offset: 0, through: true, x: best.x, y: best.y }, from, to, snapped: best.snapped, label: best.label, note };
 }
 
