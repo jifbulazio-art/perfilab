@@ -20,7 +20,30 @@ controlar, armar y entregar.
 | Armado | Vos: en el depto (muebles chicos) o **en la casa del cliente** | Instructivo de la app | — |
 | Entrega | Vos (auto/taxi/flete) o el proveedor de la tabla directo al cliente | — | [A DEFINIR] |
 
-## Regla de diseño: "cero mecanizado" en el perfil
+## Mecanizado real que hace falta (aclarado 2026-12-11)
+Diseño elegido: el perfil horizontal apoya sobre la pata y un tornillo lo atraviesa
+de forma perpendicular y entra en el **agujero central del extremo de la pata**.
+Lo mismo cuando un travesaño se atornilla a otro perfil. El resto de las uniones
+se hacen con escuadras.
+
+Dos trabajos:
+1. **Roscar el extremo** (agujero central): el 4040 suele venir con ese agujero
+   **sin rosca**, del diámetro justo para roscar M8 [A VERIFICAR con CNC Shop]. Se
+   hace a mano: macho M8 + giramachos + aceite. En aluminio es fácil, silencioso y lleva minutos.
+2. **Agujero pasante en el perfil horizontal**, alineado con la pata:
+   - En el depto: taladro + **guía de perforación** (bloque que se calza en el perfil
+     y centra la mecha) o un **soporte vertical para taladro**. Ocupan poco. El
+     aluminio se agujerea en segundos, así que el ruido dura muy poco. Como
+     el agujero (Ø 9 para M8) tiene juego, no hace falta precisión de taladro de banco.
+   - Tercerizado: preguntar a CNC Shop o a una tornería de la zona, con plano de la app.
+
+## Barras de 6 m: cuándo importan
+CNC Shop vende **tramos de 1 m** y corta el 4040 sin cargo: por eso en la app
+"cortado a medida" sale **más barato** que comprar tramos completos (banco: $292k
+contra $394k). La optimización a 6 m sólo sirve si aparece un proveedor que venda
+barras de 6 m más baratas por metro.
+
+## Regla de diseño: menos mecanizado en el perfil
 El agujero de acceso y el roscado sólo hacen falta para la **unión por tornillo
 axial pasante**. Si las uniones se hacen con **escuadras**, el perfil llega cortado
 y ya está: no hay que agujerear ni roscar nada.
@@ -43,9 +66,9 @@ hundida), apoyada sobre soportes que se traban en la ranura y atornillada desde 
 | Opción | Qué es | Pros | Contras |
 |---|---|---|---|
 | **A. Soporte para panel de CNC Shop** ("Escuadra Perfil Aluminio Acrílico Vidrio 4040", publicado como "soporte acrílico para perfiles 4040-4080", $4.221 c/u, tornillos incluidos) | Escuadrita que se fija en la ranura y sostiene un panel | Se consigue acá, ya | Falta confirmar que la forma sirva de "lengüeta" para una tabla → **comprar 2 y probar** |
-| **B. Ángulo de ferretería + tuerca martillo** | Ángulo chico de acero/aluminio con agujero (ej. 20×20 o 25×25) + tornillo M8 + tuerca martillo M8 en la ranura ($630 + $744 en CNC Shop) | Es exactamente la "L" que buscás; se consigue en cualquier ferretería; poné cuantas quieras; altura regulable → al ras u hundida | Hay que comprar el ángulo cortado o cortar una tira (una ferretería/metalúrgica lo hace) |
+| **B. Ángulo de ferretería + tuerca martillo** (la pieza que se traba en la ranura es la tuerca martillo, que sí es específica del perfil; el ángulo sólo apoya en la cara del perfil) | Ángulo chico de acero/aluminio con agujero (ej. 20×20 o 25×25) + tornillo M8 + tuerca martillo M8 en la ranura ($630 + $744 en CNC Shop) | Es exactamente la "L" que buscás; se consigue en cualquier ferretería; poné cuantas quieras; altura regulable → al ras u hundida | Hay que comprar el ángulo cortado o cortar una tira (una ferretería/metalúrgica lo hace) |
 | C. Escuadra exterior usada como apoyo | Un ala en el perfil, la otra bajo la tabla | Producto estándar | Más cara y más grande |
-| D. Importado ("panel mounting bracket" / "panel holder" para perfil 40) | El accesorio específico | Prolijo | Plazo y costo de importación |
+| D. Importado (buscar: "panel mounting bracket", "panel holder", "panel fixing clip" para perfil 2020/4040). Es la pieza vista en fotos: pedir muestras antes de comprar en volumen | El accesorio específico | Prolijo | Plazo y costo de importación |
 | E. Rebaje perimetral para entrar en la ranura | Router CNC en todo el canto | Unión a la vista muy linda | Canto queda finito (frágil), la madera se mueve con la humedad y se traba, hay que armar el marco alrededor de la tabla. Reservarlo para paneles chicos que no cargan (laterales, puertas) |
 
 Recomendación: **B como solución base** (barata, se consigue, regulable) y probar A
@@ -63,6 +86,25 @@ marco (tolerancia de corte de la madera + dilatación). Pedir la tabla con esa m
 | Vidrio sobre topes de goma, con tabla abajo | Marco (y tabla) | 6–8 mm | Combinación madera + vidrio |
 | **Vidrio dentro de la ranura** (encerrado) | Bordes, dentro de la ranura | 4040: ranura de 8 mm → vidrio de 6 mm con burlete. 2020: ranura de 6 mm → vidrio de 4–5 mm con burlete | El marco se arma alrededor del vidrio. Bien para laterales, puertas, estantes chicos; como superficie de apoyo grande no conviene (sólo agarra unos mm de borde) |
 
+### Vidrio encerrado en marco de 2020 (mesa ratona, mesa de luz)
+- Problema: las escuadras internas de las esquinas ocupan la misma ranura que el vidrio.
+- Solución sin cortar esquinas del vidrio: unir las esquinas con la **unión triple
+  externa 2020** (bloque, $7.374 c/u). Va atornillada al agujero central de los extremos
+  (pata + 2 perfiles), así que deja **libres las ranuras** para el vidrio. Sólo hay que
+  roscar M5 los extremos, no agujerear nada.
+- Los perfiles del marco quedan unidos entre sí a través del bloque. No conviene que
+  estén unidos sólo a las patas: un marco de 2020 sin uniones firmes en las esquinas
+  se deforma.
+- Ranura del 2020: ~6 mm. Un vidrio de 6 mm entra justo y sin burlete (los dos tienen
+  tolerancia); con 4–5 mm + burlete queda más seguro. Para mesa ratona (~80–100 × 60) el vidrio
+  encerrado sirve **de tapa decorativa sobre una tabla**, o como superficie con 5–6 mm
+  si es chica. Confirmar con la vidriería [A VERIFICAR].
+- El vidrio se coloca durante el armado (se cierra el marco a su alrededor), así que se
+  arma en destino o viaja armado.
+- 2020 cuesta ~1/3 por metro que el 4040 ($17.921 contra $57.867), pero los cortes menores
+  a 1 m cobran $2.000 cada uno. Patas de 2020 en mesa ratona: agregar travesaño
+  inferior o usar 2040 para que no se mueva de costado.
+
 Siempre **templado**, canto pulido, esquinas con radio. El templado se hace después
 de cortar: medida final sí o sí antes de pedirlo. Espesores y medidas máximas:
 **confirmar con la vidriería** para cada uso [A VERIFICAR]. La app ya modela vidrio
@@ -71,6 +113,13 @@ en ranura y sobre topes de goma.
 Vidrio = **opcional** en la oferta ("¿Le agregamos vidrio?"), con precio aparte.
 
 ## Madera y terminación
+Nota sobre "fenólico": en corralón, *fenólico* suele ser multilaminado con film
+fenólico marrón para encofrado (no queda lindo de mueble). Lo que se busca es
+**multilaminado de calidad** (guatambú, eucalipto, pino, o abedul importado) con el
+canto de capas a la vista, o **enchapado** (MDF/aglomerado con chapa de madera real).
+Pedir muestras y precios por placa y por corte [A COTIZAR]. Plan: una sola familia
+(multilaminado 18 mm), terminación clara con laca; la versión entintada oscura, después.
+
 **Etapa 1 (sin pintar nada):**
 - Melamina en colores ya terminados: negro, nogal, roble oscuro, etc. Superficie
   resistente de fábrica, canto ABS al tono, la corta el centro de corte. Cero trabajo propio.
@@ -116,6 +165,18 @@ Plazo comercial sugerido: **10–15 días hábiles** (melamina) / **20–25 día
 Juego de llaves Allen (incluir la de 5/6 mm de cabeza botón), taladro atornillador,
 macho M8 + giramachos (por si se rosca), escuadra, cinta métrica, nivel, cúter,
 guantes, mantas para armar sin rayar.
+
+## Logística sin auto
+No manejás → todo traslado se terceriza y **va en el precio** (el competidor ofrece
+envío sin cargo en CABA: es el estándar a igualar).
+- Perfiles y herrajes: CNC Shop envía al depto (o a quien los vaya a mecanizar).
+- Tabla: el centro de corte entrega en el depto o directo al cliente.
+- Al cliente: flete por app o fletero de confianza para muebles medianos; envíos por
+  app en auto para cosas chicas (mesa de luz) [A COTIZAR tarifas típicas en CABA].
+- Forma de entrega estándar: **pre-armado en subconjuntos** (patas con herrajes ya
+  puestos, perfiles roscados y agujereados, tabla con las fijaciones colocadas) + bolsa
+  de tornillos + llave + instructivo con QR a video. El cliente arma en 10–15 min.
+  Armado a domicilio como extra (vas vos en transporte o un armador).
 
 ## Dónde se arma
 - Muebles chicos (banco, mesa ratona, auxiliar): en el depto, para foto y control.

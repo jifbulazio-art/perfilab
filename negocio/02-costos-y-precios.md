@@ -55,4 +55,5 @@ pesa mucho. Antes de fijar precios de venta hay que:
 ## Relevamiento de competencia [A COMPLETAR]
 | Vendedor | Producto | Medidas | Material | Precio | Envío | Plazo | Link |
 |---|---|---|---|---|---|---|---|
+| Competidor 1 | Banco BN-100 | 100×41×40 | 4040 + multilaminado 2 paños | $1.140.000 lista / $969.000 efectivo; 20 % off por 2+ | Sin cargo CABA | 2 semanas (otras medidas 4) | |
 | | | | | | | | |
