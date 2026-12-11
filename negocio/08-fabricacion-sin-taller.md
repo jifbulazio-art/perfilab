@@ -71,8 +71,41 @@ hundida), apoyada sobre soportes que se traban en la ranura y atornillada desde 
 | D. Importado (buscar: "panel mounting bracket", "panel holder", "panel fixing clip" para perfil 2020/4040). Es la pieza vista en fotos: pedir muestras antes de comprar en volumen | El accesorio específico | Prolijo | Plazo y costo de importación |
 | E. Rebaje perimetral para entrar en la ranura | Router CNC en todo el canto | Unión a la vista muy linda | Canto queda finito (frágil), la madera se mueve con la humedad y se traba, hay que armar el marco alrededor de la tabla. Reservarlo para paneles chicos que no cargan (laterales, puertas) |
 
-Recomendación: **B como solución base** (barata, se consigue, regulable) y probar A
-en paralelo. La app ya tiene un componente "fijación de tablero (ángulo + tuerca
+### La pieza china identificada (2026-12-11)
+Por las fotos y videos que encontraste, en China se llama **层板托** ("soporte de
+estante/tabla" para perfil). Es un extruido de aluminio con una lengüeta que se
+**encastra a presión en la ranura** y un ala plana. Hay dos usos:
+- **Apoyo** (sin tornillo): la tabla apoya sobre el ala, por dentro del marco. En el
+  video, un multilaminado de 18 mm queda **al ras** de un perfil 3030. Sirve para
+  superficies de apoyo (asiento de banco, tapa de mesa).
+- **Con tornillo y tuerca martillo**: la pieza queda fija en la ranura y aprieta o
+  atornilla el panel. Sirve para laterales, fondos o paneles que no deben moverse.
+
+Cómo buscarla y qué pedir:
+- Taobao/1688: **层板托 铝型材** + serie. AliExpress / Alibaba: *aluminum profile shelf
+  support*, *laminate support*, *panel support bracket*, *shelf bracket for T-slot*.
+- **Compatibilidad de ranura** (lo más importante): CNC Shop es "tipo Bosch", ranura 8
+  en el 4040 (ranura de 8 mm de ancho, ~12 mm de profundidad) y ranura 6 en el 2020. En China eso es
+  **欧标 (estándar europeo)**. El 4040 **国标 (estándar nacional)** tiene ranura 10 y
+  **no sirve**. Pedir siempre "European standard 4040 slot 8" / "2020 slot 6".
+- Preguntar la **altura del ala** respecto a la cara del perfil: define el espesor
+  de tabla que queda al ras (en 3030 → 18 mm). En 4040 puede quedar al ras una tabla
+  más gruesa o una de 18 algo hundida. En 2020 el perfil mide 20 mm de alto: al ras
+  entra sólo una tabla fina (~9–12 mm) o un vidrio.
+- Pedir **muestras** (5–10 unidades) antes de comprar en cantidad: probar que
+  quede firme y que no se corra con carga.
+- En Mercado Libre Argentina no apareció a la venta con búsquedas rápidas. Preguntar
+  a CNC Shop si la traen o la pueden conseguir.
+
+### Panel metido directo en la ranura (sin rebaje)
+Foto 2 del video: un panel fino entra **7–9 mm dentro de la ranura**. En 4040
+(ranura 8) entra un multilaminado o un MDF de **hasta ~7–8 mm** sin ningún router.
+Sirve para laterales, fondos y puertas fijas, no para superficies que cargan. El marco
+se arma alrededor del panel. Ojo con la tolerancia de espesor del multilaminado
+(medir la placa real).
+
+Recomendación: **traer muestras del soporte chino (层板托) como solución definitiva**.
+Mientras llegan, **B** (ángulo + tuerca martillo) para el prototipo, y probar A. La app ya tiene un componente "fijación de tablero (ángulo + tuerca
 martillo)" que modela la B.
 
 Holgura: la tabla debe quedar 1–2 mm más chica por lado que el hueco interior del
