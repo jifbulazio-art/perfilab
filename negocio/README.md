@@ -13,6 +13,7 @@ diseño y presupuesto; esto es el emprendimiento alrededor.
 | 5 | [05-logistica-y-entrega.md](05-logistica-y-entrega.md) | Embalaje, envíos, armado, retiro, devoluciones, posventa |
 | 6 | [06-legal-e-impositivo.md](06-legal-e-impositivo.md) | ARCA, facturación, Defensa del Consumidor, garantía, marca |
 | 7 | [07-decisiones-pendientes.md](07-decisiones-pendientes.md) | Lo que falta definir, con el orden en que conviene resolverlo |
+| 8 | [08-fabricacion-sin-taller.md](08-fabricacion-sin-taller.md) | Modelo actual: todo tercerizado, a pedido; cómo sostener la tabla, vidrio, terminaciones |
 
 Convención: lo marcado **[A DEFINIR]** es una decisión tuya; lo marcado
 **[A VERIFICAR]** es un dato externo (precio, norma, tarifa) que hay que confirmar
