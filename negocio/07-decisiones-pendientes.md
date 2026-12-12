@@ -22,12 +22,13 @@ Ordenadas por lo que más condiciona al resto.
 | 2026-12-11 | Trabajar a pedido, sin stock de perfil | Perfil caro; no inmovilizar plata sin ventas |
 | 2026-12-11 | Sin taller: todo proceso tercerizado | Monoambiente, sin herramientas (08) |
 | 2026-12-11 | Perfil natural o anodizado negro, sin pintar | Evita un proceso |
+| 2026-12-12 | No importar de China | Limitaciones de compra; la tabla al ras se resuelve con planchuela en la ranura (08) |
 | 2026-12-11 | Vidrio como opcional | Distintas variantes de diseño (08) |
 
 ## Abiertas desde 08
 | Decisión | Opciones | Sugerido |
 |---|---|---|
 | Unión de perfiles | Escuadras (sin mecanizado) / tornillo axial (agujero + rosca) | Escuadras |
-| Sostén de tabla encerrada | Ángulo + tuerca martillo / soporte panel CNC Shop / importado / rebaje | Ángulo + tuerca martillo; probar soporte CNC Shop |
+| Sostén de tabla encerrada | Planchuela en la ranura / copia impresa o fresada / tabla hundida con ángulo | Planchuela (validar con calibre y prueba de carga) |
 | Material de tabla etapa 1 | Melamina color / multilaminado con laca | Melamina color |
 | Armado | En depto / en casa del cliente | Chicos en depto, grandes en casa del cliente |

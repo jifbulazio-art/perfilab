@@ -111,16 +111,44 @@ Opciones, de la más parecida a la menos:
 
 | # | Opción | Resultado | Notas |
 |---|---|---|---|
-| 1 | **Traer la pieza igual** (AliExpress u otro, por courier) | Idéntico al video | Lo más probable es que se pueda: es chica, liviana y barata. Pedir muestras ya [A VERIFICAR costo de envío e impuestos] |
+| 1 | ~~Traer la pieza de China~~ | — | Descartado: no se importa |
 | 2 | **Copia local**: impresa en 3D (PETG / nylon) para prototipo; en aluminio, fresada por un tornero/fresador a partir de una muestra o un plano | Idéntico | Impresa: probar con carga antes de usarla en asientos. Fresada: cotizar por 20–50 unidades |
 | 3 | **Tabla hundida ~8–10 mm**: ángulo de aluminio 20×20 o 25×25 (casa de aluminio / ferretería) con el ala vertical hacia arriba contra el perfil, tornillo **cabeza fresada** M6 + tuerca martillo M6 ranura 8 (queda al ras del ángulo), tabla apoyada en el ala de abajo | Tabla tipo "bandeja", hundida respecto del marco. Prolijo y firme | Holgura de la tabla: +3 mm por lado por el espesor del ángulo. Todo se consigue acá. Medidas a validar con una muestra |
 | 4 | **Tabla fina al ras** (≤ 9–10 mm) con el ángulo abajo, tornillo en la ranura por debajo del ala | Al ras | Sirve para estantes, mesas de luz, fondos. **No** para asientos ni tapas que cargan |
 | 5 | **Tabla arriba del marco**, atornillada desde abajo con escuadras o con la fijación de tablero (ángulo + tuerca martillo) | Lo clásico | Lo más simple y resistente. No es el look buscado |
 | 6 | Perfil con la ranura a la altura justa (3030 como en el video, si aparece proveedor) | Al ras con 18 mm | CNC Shop no vende 3030 |
 
-Recomendación: **pedir ya muestras de la pieza china (1)** y en paralelo **imprimir
-una copia en 3D (2)** para el prototipo. Si ninguna convence, el diseño pasa a
-**tabla hundida (3)**, que se hace con piezas locales y queda bien.
+Recomendación: **planchuela en la ranura** (sección siguiente). Plan B: copia
+impresa o fresada (2). Plan C: tabla hundida (3).
+
+### Decisión: sin importar de China → solución local con planchuela (2026-12-12)
+Es la misma idea que la pieza china, hecha con un material común.
+
+- Material: **planchuela de aluminio de 1/4" × 1" (6,35 × 25,4 mm)** en barra, de casa de aluminio.
+- Se corta en tacos de 30–40 mm, o en tiras largas (ver abajo).
+- Cada taco se mete **de canto** en la abertura de la ranura (entra ~3–4 mm, lo que
+  mide el labio) y **apoya sobre el labio de abajo de la ranura**. El resto sobresale
+  hacia adentro del marco y hace de ala.
+- Cuenta en el 4040: labio de abajo a ~24 mm del borde superior − 6 mm de planchuela
+  = **apoyo a ~18 mm** → **tabla de 18 mm al ras**. Con 1/4" (6,35) la tabla sobresale
+  ~0,3 mm, que no se nota. Si hace falta, se calza con cinta o goma fina.
+- Fijación: un tornillo para madera desde abajo, a través de la planchuela hacia la
+  tabla. La tabla traba la planchuela (no puede salirse de la ranura porque la tabla
+  la tapa) y la planchuela traba la tabla (no puede levantarse). Es el mismo
+  principio que la pieza china.
+- **Variante en tira continua**: en vez de tacos, una tira a lo largo de todo el lado,
+  que se desliza por la ranura antes de cerrar el marco. La tabla queda apoyada en
+  todo el borde. Dejarla más corta que la distancia entre escuadras, porque las
+  escuadras internas de las esquinas ocupan la misma ranura.
+- **2020** (ranura de 6 mm centrada a 10 mm): con planchuela de 1/8" (3,2 mm) el
+  apoyo queda a ~10 mm → tabla de ~10 mm al ras (mesas de luz, estantes).
+- Herramientas: lo corta la casa de aluminio, o se corta a mano con sierra de arco
+  (el aluminio se corta fácil). Agujero con taladro común.
+
+**Antes de diseñar, validar con el perfil real** (con un calibre, que es barato):
+ancho de la abertura de la ranura, espesor del labio y altura exacta del labio de
+abajo respecto del borde superior. Comprar 1 m de planchuela, probar 3–4 tacos con
+un recorte de tabla y cargarlos con peso.
 
 ### Panel metido directo en la ranura (sin rebaje)
 Foto 2 del video: un panel fino entra **7–9 mm dentro de la ranura**. En 4040
@@ -129,8 +157,7 @@ Sirve para laterales, fondos y puertas fijas, no para superficies que cargan. El
 se arma alrededor del panel. Ojo con la tolerancia de espesor del multilaminado
 (medir la placa real).
 
-Recomendación: **traer muestras del soporte chino (层板托) como solución definitiva**.
-Mientras llegan, **B** (ángulo + tuerca martillo) para el prototipo, y probar A. La app ya tiene un componente "fijación de tablero (ángulo + tuerca
+Recomendación: ver "Decisión: sin importar de China" más abajo (planchuela en la ranura). La app ya tiene un componente "fijación de tablero (ángulo + tuerca
 martillo)" que modela la B.
 
 Holgura: la tabla debe quedar 1–2 mm más chica por lado que el hueco interior del
