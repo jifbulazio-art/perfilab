@@ -97,6 +97,31 @@ Cómo buscarla y qué pedir:
 - En Mercado Libre Argentina no apareció a la venta con búsquedas rápidas. Preguntar
   a CNC Shop si la traen o la pueden conseguir.
 
+### Si no se consigue la pieza china: alternativas (2026-12-12)
+
+**Por qué la pieza china es especial (geometría):** en el 4040 la ranura está
+centrada a 20 mm del borde superior y ocupa la franja de 16 a 24 mm. Una tabla de
+18 mm al ras tiene la cara de abajo a 18 mm, **justo dentro de esa franja**. Por eso
+cualquier soporte que se atornille en esa ranura (ángulo, escuadra) choca con la
+tabla. La pieza china lo resuelve con la lengüeta metida *en* la ranura. En el
+3030 pasa lo mismo y por eso la venden. En el 2020 (ranura a 10 mm del borde),
+al ras sólo entra algo de unos 4–5 mm, como un vidrio.
+
+Opciones, de la más parecida a la menos:
+
+| # | Opción | Resultado | Notas |
+|---|---|---|---|
+| 1 | **Traer la pieza igual** (AliExpress u otro, por courier) | Idéntico al video | Lo más probable es que se pueda: es chica, liviana y barata. Pedir muestras ya [A VERIFICAR costo de envío e impuestos] |
+| 2 | **Copia local**: impresa en 3D (PETG / nylon) para prototipo; en aluminio, fresada por un tornero/fresador a partir de una muestra o un plano | Idéntico | Impresa: probar con carga antes de usarla en asientos. Fresada: cotizar por 20–50 unidades |
+| 3 | **Tabla hundida ~8–10 mm**: ángulo de aluminio 20×20 o 25×25 (casa de aluminio / ferretería) con el ala vertical hacia arriba contra el perfil, tornillo **cabeza fresada** M6 + tuerca martillo M6 ranura 8 (queda al ras del ángulo), tabla apoyada en el ala de abajo | Tabla tipo "bandeja", hundida respecto del marco. Prolijo y firme | Holgura de la tabla: +3 mm por lado por el espesor del ángulo. Todo se consigue acá. Medidas a validar con una muestra |
+| 4 | **Tabla fina al ras** (≤ 9–10 mm) con el ángulo abajo, tornillo en la ranura por debajo del ala | Al ras | Sirve para estantes, mesas de luz, fondos. **No** para asientos ni tapas que cargan |
+| 5 | **Tabla arriba del marco**, atornillada desde abajo con escuadras o con la fijación de tablero (ángulo + tuerca martillo) | Lo clásico | Lo más simple y resistente. No es el look buscado |
+| 6 | Perfil con la ranura a la altura justa (3030 como en el video, si aparece proveedor) | Al ras con 18 mm | CNC Shop no vende 3030 |
+
+Recomendación: **pedir ya muestras de la pieza china (1)** y en paralelo **imprimir
+una copia en 3D (2)** para el prototipo. Si ninguna convence, el diseño pasa a
+**tabla hundida (3)**, que se hace con piezas locales y queda bien.
+
 ### Panel metido directo en la ranura (sin rebaje)
 Foto 2 del video: un panel fino entra **7–9 mm dentro de la ranura**. En 4040
 (ranura 8) entra un multilaminado o un MDF de **hasta ~7–8 mm** sin ningún router.
