@@ -1,4 +1,4 @@
-import type { Catalog, ExtraMember, ExtraPanel, FreeScrew, Member, Project } from '../domain/types';
+import type { Catalog, ExtraMember, ExtraPanel, FreeScrew, JointSpec, Member, Project } from '../domain/types';
 import { buildAssembly } from './assembly';
 import { extraGlassGap, isRectOutline } from './extraMembers';
 
@@ -139,6 +139,12 @@ export function freezeProject(project: Project, catalog: Catalog): FreezeResult 
   for (const j of asm.joints) {
     const ov = project.jointOverrides[j.key];
     if (ov) jointOverrides[`j-${mk(j.b)}-${j.bEnd}`] = structuredClone(ov);
+    else {
+      // uniones que el diseño base resolvió distinto que su grupo (p. ej. escuadras donde dos tornillos se cruzarían)
+      const js = (project.params.joints ?? {}) as Record<string, JointSpec | undefined>;
+      const grp = j.group === 'pata-larguero' ? js.legRail : j.group === 'travesano-larguero' ? js.crossRail : j.group === 'refuerzo-pata' ? js.lowerLeg : undefined;
+      if (grp && grp.method !== j.spec.method) jointOverrides[`j-${mk(j.b)}-${j.bEnd}`] = { method: j.spec.method, bracketType: j.spec.bracketType, bracketCount: j.spec.bracketCount };
+    }
   }
   return {
     patch: { frozen: true, extraMembers: members, extraPanels: panels, removed: [], memberTrim: {}, memberColors, endCaps, panelGrain, freeScrews, jointOverrides, groups, rotations, labels, budgets },

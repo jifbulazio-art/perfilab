@@ -213,12 +213,6 @@ function ViewportTools() {
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
   const hint = useStore((s) => s.addHint);
-  const freeLength = useStore((s) => s.freeLength);
-  const addDir = useStore((s) => s.addDir);
-  const addFlip = useStore((s) => s.addFlip);
-  const setAddDir = useStore((s) => s.setAddDir);
-  const setAddFlip = useStore((s) => s.setAddFlip);
-  const setFreeLength = useStore((s) => s.setFreeLength);
   const measures = useStore((s) => s.measures);
   const tablaMode = useStore((s) => s.tablaMode);
   const entreMount = useStore((s) => s.entreMount);
@@ -339,31 +333,7 @@ function ViewportTools() {
     )}
     {tool === 'agregar' && !copyPick && (
       <div className="add-hint">
-        <b>Agregar perfil</b>{' '}
-        <label className="small" title="Largo de las patas nuevas (clic en el piso) y de los perfiles libres" style={{ margin: '0 6px' }}>
-          Largo{' '}
-          <input className="inp" type="number" min={20} step={10} style={{ width: 70 }} value={freeLength} onChange={(e) => setFreeLength(Math.max(20, Number(e.target.value) || 0))} /> mm
-        </label>
-        <span className="seg" style={{ display: 'inline-flex', gap: 2, margin: '0 6px', verticalAlign: 'middle' }} title="Dirección del perfil nuevo. Automático: sale de la cara o va al perfil de enfrente. Las otras: lo pone en esa dirección, acostado sobre la cara (lado con lado) o parado si la cara mira hacia allá. Tecla G cambia.">
-          {(
-            [
-              ['auto', 'Automático'],
-              ['x', '↔ Izq–Der'],
-              ['y', '⤢ Adel–Atrás'],
-              ['z', '↕ Vertical'],
-            ] as const
-          ).map(([k, l]) => (
-            <button key={k} className={`btn small ${addDir === k ? 'on' : ''}`} onClick={() => setAddDir(k)}>
-              {l}
-            </button>
-          ))}
-          {addDir !== 'auto' && (
-            <button className={`btn small ${addFlip ? 'on' : ''}`} title="Invierte para qué lado crece desde el punto (tecla V)" onClick={() => setAddFlip(!addFlip)}>
-              ⇄ Invertir
-            </button>
-          )}
-        </span>
-        · {hint} <span className="muted">· Esc para salir</span>
+        <b>Agregar perfil</b> <span className="muted">(perfil, largo y dirección: panel derecho)</span> · {hint} <span className="muted">· Esc para salir</span>
       </div>
     )}
     {tool === 'tabla' && !copyPick && (

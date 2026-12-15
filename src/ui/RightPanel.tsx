@@ -13,6 +13,8 @@ import { buildSection } from '../catalog/section';
 import type { DrawerDef, EdgeKey, JointSpec, Member, Panel, ProfileModel, Vec3 } from '../domain/types';
 import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
+import AddProfilePanel from './AddProfilePanel';
+import { ParamInput } from './LeftPanel';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
@@ -747,7 +749,7 @@ function JointInspector({ jKey, model }: { jKey: string; model: Model }) {
             </a>
           </dd>
           <dt>Dirección</dt>
-          <dd>{j.direction.map((v) => v.toFixed(0)).join(', ')}</dd>
+          <dd>{dirName(j.direction)}</dd>
         </dl>
         <div style={{ marginTop: 8 }}>
           <Field label="Método" wide>
@@ -1186,7 +1188,30 @@ function DrawerInspector({ id, model }: { id: string; model: Model }) {
   );
 }
 
+/** tabla del diseño base: sus opciones (material, espesor, montaje, voladizos, cantos...) también acá */
+const TOP_FIELD = /^(top(?!Enabled)|overhang|insetTop|insetAlign|tongue|glass|tabletopFixings)/;
+function BaseTopFields() {
+  const project = useProject();
+  const fields = getTypology(project.typologyId).schema.flatMap((g) => g.fields).filter((f) => TOP_FIELD.test(f.path) && (!f.visible || f.visible(project.params)));
+  if (!fields.length) return null;
+  return (
+    <div className="base-top-fields" style={{ marginTop: 8 }}>
+      {fields.map((f) => (
+        <ParamInput key={f.path} f={f} params={project.params} />
+      ))}
+    </div>
+  );
+}
+
+/** dirección de una unión en palabras (hacia dónde entra el tornillo) */
+function dirName(d: Vec3): string {
+  const i = [0, 1, 2].reduce((b, k) => (Math.abs(d[k]) > Math.abs(d[b]) ? k : b), 0);
+  const pos = d[i] >= 0;
+  return [pos ? 'hacia la derecha (+X)' : 'hacia la izquierda (−X)', pos ? 'hacia atrás (+Y)' : 'hacia adelante (−Y)', pos ? 'hacia arriba (+Z)' : 'hacia abajo (−Z)'][i];
+}
+
 export default function RightPanel({ model }: { model: Model }) {
+  const tool = useStore((s) => s.tool);
   const sel = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
   const member = sel?.kind === 'member' ? model.assembly.members.find((m) => m.key === sel.key) : undefined;
@@ -1209,7 +1234,8 @@ export default function RightPanel({ model }: { model: Model }) {
           </button>
         )}
       </div>
-      <SelectionTools model={model} />
+      {tool === 'agregar' && <AddProfilePanel model={model} />}
+      {multiSel.length > 1 && <SelectionTools model={model} />}
       {multiSel.length > 1 ? (
         <>
           {mKeys.length > 1 ? <MultiInspector keys={mKeys} model={model} /> : mKeys.length === 1 && mOne && <MemberInspector m={mOne} model={model} />}
@@ -1258,11 +1284,13 @@ export default function RightPanel({ model }: { model: Model }) {
           {panel.inset && <div className="small muted" style={{ marginTop: 6 }}>La lengüeta es continua en todo el perímetro (también en las esquinas). La tabla se coloca antes de cerrar el último lado del bastidor.</div>}
           {!panel.normal && !clearPanel(panel) && <GrainControl panel={panel} />}
           {panel.works?.length ? <div className="small" style={{ marginTop: 6 }}><b>Trabajos:</b> {panel.works.join(' · ')}</div> : null}
-          {!panel.key.startsWith('tabla-extra-') && !panel.key.startsWith('cajon-') && <div className="small muted" style={{ marginTop: 6 }}>Es la tabla del diseño base. Cualquier perfil que la atraviese la recorta (o la divide en partes). Si preferís armar vos las tablas, apagá "Superficie de apoyo" a la izquierda y usá + Tabla.</div>}
+          {!panel.key.startsWith('tabla-extra-') && !panel.key.startsWith('cajon-') && <BaseTopFields />}
+          {!panel.key.startsWith('tabla-extra-') && !panel.key.startsWith('cajon-') && <div className="small muted" style={{ marginTop: 6 }}>Es la tabla del diseño base (estas mismas opciones están a la izquierda). Cualquier perfil que la atraviese la recorta (o la divide en partes). Si preferís armar vos las tablas, apagá "Superficie de apoyo" a la izquierda y usá + Tabla.</div>}
         </Section>
       )}
       {panel && panel.key.startsWith('tabla-extra-') && <ExtraPanelEditor pkey={panel.key} model={model} />}
       {panel && panel.key.startsWith('cajon-') && <DrawerInspector id={panel.key.split('-')[1]} model={model} />}
+      {multiSel.length <= 1 && <SelectionTools model={model} compact />}
       {!sel && <Overview model={model} />}
     </aside>
   );

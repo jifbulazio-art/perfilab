@@ -370,8 +370,12 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
         const seg = legXs.findIndex((lx, k) => k < legXs.length - 1 && c.x > lx && c.x < legXs[k + 1]);
         return `larguero-sup-${side}${legXs.length > 2 ? seg + 1 : ''}`;
       };
-      joints.push({ key: `j-${key}-a`, group: 'travesano-larguero', label: 'Travesaño → larguero del.', a: railAt('F'), b: key, bEnd: 0, direction: [0, -1, 0], point: [c.x, ya, zc(hC)], spec: { ...crossSpec } });
-      joints.push({ key: `j-${key}-b`, group: 'travesano-larguero', label: 'Travesaño → larguero tras.', a: railAt('T'), b: key, bEnd: 1, direction: [0, 1, 0], point: [c.x, yb, zc(hC)], spec: { ...crossSpec } });
+      // justo sobre una pata, el tornillo del travesaño cruzaría al de la pata dentro del larguero:
+      // ahí el travesaño va con escuadras (como se arma de verdad)
+      const overLeg = A && crossSpec.method === 'tornillo-axial' && legRailSpec.method === 'tornillo-axial' && legXs.some((lx) => Math.abs(lx - c.x) < 12);
+      const cs: JointSpec = overLeg ? { ...crossSpec, method: 'solo-escuadras', bracketType: crossSpec.bracketType === 'ninguna' ? 'interna' : crossSpec.bracketType, bracketCount: Math.max(1, crossSpec.bracketCount) } : { ...crossSpec };
+      joints.push({ key: `j-${key}-a`, group: 'travesano-larguero', label: 'Travesaño → larguero del.', a: railAt('F'), b: key, bEnd: 0, direction: [0, -1, 0], point: [c.x, ya, zc(hC)], spec: { ...cs } });
+      joints.push({ key: `j-${key}-b`, group: 'travesano-larguero', label: 'Travesaño → larguero tras.', a: railAt('T'), b: key, bEnd: 1, direction: [0, 1, 0], point: [c.x, yb, zc(hC)], spec: { ...cs } });
     }
   });
 
@@ -380,6 +384,12 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
   const checkLowerHeight = (name: string, h: number, ext: number) => {
     if (h < zFloor) warnings.push({ severity: 'advertencia', code: 'altura-inferior', message: `${name}: la altura (${h} mm) es menor que la base de la pata (${zFloor} mm).`, refs: [] });
     if (h + ext > legTop) warnings.push({ severity: 'error', code: 'altura-inferior', message: `${name}: la altura (${h} mm) + sección (${ext} mm) supera el extremo superior de la pata.`, refs: [] });
+  };
+  // dos tornillos axiales que entran a la misma pata a la misma altura (por caras distintas) se
+  // cruzan o se tapan: el segundo va con escuadras (el primero, la pieza que se arma antes, sigue atornillado)
+  const lowerSpecAt = (leg: string, z: number): JointSpec => {
+    const clash = lowerSpec.method === 'tornillo-axial' && joints.some((j) => j.a === leg && j.group === 'refuerzo-pata' && j.spec.method === 'tornillo-axial' && Math.abs(j.point[2] - z) < 12);
+    return clash ? { ...lowerSpec, method: 'solo-escuadras', bracketType: lowerSpec.bracketType === 'ninguna' ? 'interna' : lowerSpec.bracketType, bracketCount: Math.max(1, lowerSpec.bracketCount) } : { ...lowerSpec };
   };
   const addLowerX = (side: 'F' | 'T', enabled: boolean, h: number) => {
     if (!enabled) return;
@@ -403,8 +413,8 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
         optional: true,
         group: 'Refuerzos inferiores',
       });
-      joints.push({ key: `j-${key}-a`, group: 'refuerzo-pata', label: 'Refuerzo → pata', a: legKey(side, i), b: key, bEnd: 0, direction: [-1, 0, 0], point: [xa, legY, z], spec: { ...lowerSpec } });
-      joints.push({ key: `j-${key}-b`, group: 'refuerzo-pata', label: 'Refuerzo → pata', a: legKey(side, i + 1), b: key, bEnd: 1, direction: [1, 0, 0], point: [xb, legY, z], spec: { ...lowerSpec } });
+      joints.push({ key: `j-${key}-a`, group: 'refuerzo-pata', label: 'Refuerzo → pata', a: legKey(side, i), b: key, bEnd: 0, direction: [-1, 0, 0], point: [xa, legY, z], spec: lowerSpecAt(legKey(side, i), z) });
+      joints.push({ key: `j-${key}-b`, group: 'refuerzo-pata', label: 'Refuerzo → pata', a: legKey(side, i + 1), b: key, bEnd: 1, direction: [1, 0, 0], point: [xb, legY, z], spec: lowerSpecAt(legKey(side, i + 1), z) });
     }
   };
   addLowerX('T', p.lower.rear, p.lower.rearHeight);
@@ -431,8 +441,8 @@ export function generateRectFrame(raw: Record<string, unknown>, catalog: Catalog
         optional: true,
         group: 'Refuerzos inferiores',
       });
-      joints.push({ key: `j-${key}-a`, group: 'refuerzo-pata', label: 'Refuerzo lateral → pata del.', a: legKey('F', li), b: key, bEnd: 0, direction: [0, -1, 0], point: [legXs[li], ya, z], spec: { ...lowerSpec } });
-      joints.push({ key: `j-${key}-b`, group: 'refuerzo-pata', label: 'Refuerzo lateral → pata tras.', a: legKey('T', li), b: key, bEnd: 1, direction: [0, 1, 0], point: [legXs[li], yb, z], spec: { ...lowerSpec } });
+      joints.push({ key: `j-${key}-a`, group: 'refuerzo-pata', label: 'Refuerzo lateral → pata del.', a: legKey('F', li), b: key, bEnd: 0, direction: [0, -1, 0], point: [legXs[li], ya, z], spec: lowerSpecAt(legKey('F', li), z) });
+      joints.push({ key: `j-${key}-b`, group: 'refuerzo-pata', label: 'Refuerzo lateral → pata tras.', a: legKey('T', li), b: key, bEnd: 1, direction: [0, 1, 0], point: [legXs[li], yb, z], spec: lowerSpecAt(legKey('T', li), z) });
     });
   }
 

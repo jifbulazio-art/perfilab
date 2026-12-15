@@ -51,10 +51,22 @@ describe('Escritorio de referencia 1500×700×750, 4040, configuración A', () =
     const L = lengths(m);
     expect(L.filter(([r, l]) => r === 'pata' && l === 635)).toHaveLength(4);
   });
-  it('detecta interferencia de tornillos sobre las patas y genera herrajes', () => {
+  it('de fábrica, los travesaños justo sobre una pata van con escuadras (sin tornillos cruzados)', () => {
     const m = desk();
+    expect(m.warnings.some((w) => w.code === 'interferencia-perforaciones')).toBe(false);
+    const ends = m.assembly.joints.filter((j) => j.group === 'travesano-larguero' && /travesano-sup-[13]/.test(j.b));
+    expect(ends.length).toBe(4);
+    expect(ends.every((j) => j.spec.method === 'solo-escuadras')).toBe(true);
+    // el intermedio sigue atornillado
+    expect(m.assembly.joints.filter((j) => j.b === 'travesano-sup-2').every((j) => j.spec.method === 'tornillo-axial')).toBe(true);
+  });
+  it('detecta interferencia de tornillos sobre las patas y genera herrajes', () => {
+    const axial = (p: Project) => {
+      for (const j of buildModel(p, cat).assembly.joints.filter((x) => x.group === 'travesano-larguero')) p.jointOverrides[j.key] = { method: 'tornillo-axial' };
+    };
+    const m = desk(axial);
     expect(m.warnings.some((w) => w.code === 'interferencia-perforaciones')).toBe(true);
-    const m2 = desk((p) => (p.params = setPath(p.params, 'crossEndInset', 40)));
+    const m2 = desk((p) => (axial(p), (p.params = setPath(p.params, 'crossEndInset', 40))));
     expect(m2.warnings.some((w) => w.code === 'interferencia-perforaciones')).toBe(false);
     expect(m.budget.lines.some((l) => l.description.includes('M8×40'))).toBe(true);
     expect(m.assembly.screws.every((s) => s.hidden)).toBe(true);
@@ -142,6 +154,7 @@ describe('tornillos a elección', () => {
   it('mover el tornillo de la pata a un orificio de esquina resuelve el choque y rehace los agujeros', async () => {
     const { borePositions } = await import('../joints');
     const p = newProjectFromTypology('escritorio');
+    for (const j of buildModel(p, cat).assembly.joints.filter((x) => x.group === 'travesano-larguero')) p.jointOverrides[j.key] = { method: 'tornillo-axial' };
     const base = buildModel(p, cat);
     const prof = cat.profiles.find((x) => x.id === '4040-aluar-cncshop')!;
     const corner = borePositions(prof).find((b) => b.kind === 'esquina' && b.uv[0] > 0 && b.uv[1] > 0)!.uv;

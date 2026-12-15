@@ -38,7 +38,8 @@ import { groupOthers, stretchPatches } from './group';
 import { FREE_HINT, freeDrag, snapTol, stepRound } from './dragSnap';
 import { roundProfile, shapedNotchedGeometry } from './boardShape';
 import { hideMemberPrims, rotatePrims, viewToW } from './rotation';
-import { rotationOf } from '../state/store';
+import { newProfileOf, rotationOf } from '../state/store';
+import LengthPrompt, { placedLength } from './LengthPrompt';
 import type { ViewRotation } from '../domain/types';
 
 const NO_CLIP: THREE.Plane[] = [];
@@ -1004,15 +1005,17 @@ export default function Viewer({ model }: { model: Model }) {
   const addDir = useStore((s) => s.addDir);
   const snapGuide = useStore((s) => s.snapGuide);
   const addFlip = useStore((s) => s.addFlip);
+  const addProfileId = useStore((s) => s.addProfileId);
+  const newPid = newProfileOf(project, addProfileId);
   const lastHover = useRef<{ key: string; hit: Vec3; nrm: Vec3; shift: boolean } | null>(null);
   const memberCand = (key: string, hit: Vec3, nrm: Vec3, shift: boolean) => {
     const M = model.assembly.members.find((m) => m.key === key);
     if (addDir !== 'auto' && M) {
-      const c = lieOnCandidate(M, hit, nrm, catalog, freeLength, addDir, addFlip);
+      const c = lieOnCandidate(M, hit, nrm, catalog, freeLength, addDir, addFlip, newPid);
       if ('error' in c) return setCand({ error: c.error, fromKey: key });
       return setCand({ def: c.def, geometry: { member: c.member, joints: [], posMin: 0, posMax: 0, length: c.member.length }, targetKey: '', fromKey: key, lie: { axis: c.axis, sign: c.sign, snaps: c.snaps } } as typeof cand);
     }
-    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, shift, freeLength);
+    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, shift, freeLength, newPid);
     setCand({ ...c, fromKey: key } as typeof cand);
   };
   // al cambiar la dirección (botones o teclas) la vista previa se actualiza sin mover el mouse
@@ -1020,13 +1023,13 @@ export default function Viewer({ model }: { model: Model }) {
     const h = lastHover.current;
     if (tool === 'agregar' && h && cand && cand.fromKey === h.key) memberCand(h.key, h.hit, h.nrm, h.shift);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addDir, addFlip, freeLength]);
+  }, [addDir, addFlip, freeLength, newPid]);
   /** piso (herramienta Agregar): pata nueva parada donde se apunta */
   const floorZ = model.assembly.floorZ ?? 0;
   const onFloorMove = (e: ThreeEvent<PointerEvent>) => {
     if (tool !== 'agregar' || flags.explode > 0) return;
     e.stopPropagation();
-    const legP = catalog.profiles.find((p) => p.id === (project.params.profiles as { legs?: string } | undefined)?.legs) ?? catalog.profiles.find((p) => p.id === model.assembly.members[0]?.profileId) ?? catalog.profiles[0];
+    const legP = catalog.profiles.find((p) => p.id === newPid) ?? catalog.profiles.find((p) => p.id === (project.params.profiles as { legs?: string } | undefined)?.legs) ?? catalog.profiles.find((p) => p.id === model.assembly.members[0]?.profileId) ?? catalog.profiles[0];
     const hw = legP.width / 2;
     let x = Math.round(e.point.x / 5) * 5;
     let y = Math.round(-e.point.z / 5) * 5;
@@ -1057,6 +1060,7 @@ export default function Viewer({ model }: { model: Model }) {
     const id = addExtra(cand.def);
     setCand(null);
     select({ kind: 'member', key: `extra-${id}` });
+    placedLength(cand.def, id, cand.lie?.sign);
   };
   const onPanelMove = (pn: Panel) => (e: ThreeEvent<PointerEvent>) => {
     if (rotationOf(project, pn.key)?.angle) return;
@@ -1085,7 +1089,7 @@ export default function Viewer({ model }: { model: Model }) {
     e.stopPropagation();
     const P = e.point;
     const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
-    const c = findPanelPostCandidate(pn, [P.x, -P.z, P.y], [nW.x, -nW.z, nW.y], model.assembly.members, catalog, model.assembly.members[0]?.profileId ?? catalog.profiles[0].id, freeLength);
+    const c = findPanelPostCandidate(pn, [P.x, -P.z, P.y], [nW.x, -nW.z, nW.y], model.assembly.members, catalog, newPid ?? model.assembly.members[0]?.profileId ?? catalog.profiles[0].id, freeLength);
     setCand({ ...c, fromKey: pn.key } as typeof cand);
   };
   const asm = model.assembly;
@@ -1241,6 +1245,7 @@ export default function Viewer({ model }: { model: Model }) {
 
       {/* Mueble en sistema Z-arriba → Y-arriba de three */}
       <group rotation={[-Math.PI / 2, 0, 0]} name="mueble">
+        <LengthPrompt model={model} />
         <group ref={(g) => setExportRoot(g)} name="geometria">
         {asm.members
           .filter((m) => !hidden.has(m.key))
@@ -1326,6 +1331,7 @@ export default function Viewer({ model }: { model: Model }) {
                     const id = addExtra(cand.def);
                     setCand(null);
                     select({ kind: 'member', key: `extra-${id}` });
+                    placedLength(cand.def, id, cand.lie?.sign);
                   }
                   return;
                 }
@@ -1461,6 +1467,7 @@ export default function Viewer({ model }: { model: Model }) {
                       const id = addExtra(cand.def);
                       setCand(null);
                       select({ kind: 'member', key: `extra-${id}` });
+                      placedLength(cand.def, id, cand.lie?.sign);
                     }
                     return;
                   }

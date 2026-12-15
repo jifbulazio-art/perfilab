@@ -28,7 +28,7 @@ export function ungroupSelection() {
 }
 
 /** Agrupar / desagrupar y girar (sólo vista) lo seleccionado */
-export default function SelectionTools({ model }: { model: Model }) {
+export default function SelectionTools({ model, compact }: { model: Model; compact?: boolean }) {
   const sel = useStore((s) => s.selection);
   const multi = useStore((s) => s.multi);
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
@@ -42,7 +42,7 @@ export default function SelectionTools({ model }: { model: Model }) {
   const st = useStore.getState();
   const turn = (deg: number) => st.rotateKeys(keys, deg, piecesCenter(keys, model.assembly, catalog));
   return (
-    <Section title={keys.length > 1 ? `Selección (${keys.length} piezas)` : 'Pieza'}>
+    <Section title={keys.length > 1 ? `Selección (${keys.length} piezas)` : 'Agrupar y girar'} defaultOpen={!compact || rotated || groups.size > 0}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
         {keys.length > 1 && !oneGroup && (
           <button className="btn sm" title="Un clic en cualquiera de estas piezas elige todas (Ctrl+G)" onClick={groupSelection}>

@@ -48,7 +48,7 @@ export default function PartsTab({ model }: { model: Model }) {
               <tr key={it.mark} className={selId && it.memberIds.includes(selId) ? 'sel' : ''}>
                 <td className="pid">{it.mark}</td>
                 <td>
-                  {it.nominal} <span className="muted small">{it.profileName.split('·').slice(1).join('·')}</span>
+                  <span title={it.profileName} style={{ whiteSpace: 'nowrap' }}>{it.nominal}</span>
                 </td>
                 <td className="n" style={{ color: '#ffb02e' }}>
                   {fmtN(it.length)} mm

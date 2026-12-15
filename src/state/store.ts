@@ -132,6 +132,12 @@ interface State {
   snapGuide: [Vec3, Vec3] | null;
   setSnapGuide: (g: [Vec3, Vec3] | null) => void;
   setAddDir: (d: State['addDir']) => void;
+  /** ＋ Perfil: perfil elegido para lo que se agrega (null = el predeterminado del diseño) */
+  addProfileId: string | null;
+  /** perfil recién colocado: se ofrece escribir su largo exacto */
+  lengthPrompt: { id: string; length: number; endAt?: number } | null;
+  setLengthPrompt: (p: { id: string; length: number; endAt?: number } | null) => void;
+  setAddProfileId: (id: string | null) => void;
   setAddFlip: (f: boolean) => void;
   /** herramienta tabla: automática (clic en un perfil) o forma libre por puntos */
   tablaMode: 'auto' | 'puntos' | 'entre';
@@ -564,6 +570,10 @@ export const useStore = create<State>()(
       snapGuide: null,
       setSnapGuide: (snapGuide) => set({ snapGuide }),
       setAddDir: (addDir) => set({ addDir }),
+      addProfileId: null,
+      lengthPrompt: null,
+      setLengthPrompt: (lengthPrompt) => set({ lengthPrompt }),
+      setAddProfileId: (addProfileId) => set({ addProfileId }),
       setAddFlip: (addFlip) => set({ addFlip }),
       tablaMode: 'auto',
       entreMount: 'calada',
@@ -898,4 +908,10 @@ export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
 /** ¿Hay cambios sin guardar? */
 export function isDirty(p: Project): boolean {
   return !p.saved || JSON.stringify(snapshotOf(p)) !== JSON.stringify(p.saved);
+}
+
+/** perfil con el que se crean las piezas nuevas: el elegido en ＋ Perfil, o el predeterminado del diseño
+ *  (undefined = como siempre: el mismo perfil de la pieza de la que sale) */
+export function newProfileOf(p: Project, chosen: string | null): string | undefined {
+  return chosen ?? ((p.params.newProfileId as string | undefined) || undefined);
 }

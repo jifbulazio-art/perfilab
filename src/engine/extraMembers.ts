@@ -1030,7 +1030,7 @@ export interface BridgeCandidate {
  * La posición se "imanta" a una grilla de 5 mm, al centro de A y a la altura
  * de otras piezas existentes.
  */
-export function findBridgeCandidate(aKey: string, hit: Vec3, normal: Vec3, members: RawMember[], cat: Catalog, spec: JointSpec, forceFree = false, freeLength = DEFAULT_FREE_LENGTH): BridgeCandidate | { error: string } {
+export function findBridgeCandidate(aKey: string, hit: Vec3, normal: Vec3, members: RawMember[], cat: Catalog, spec: JointSpec, forceFree = false, freeLength = DEFAULT_FREE_LENGTH, profileId?: string): BridgeCandidate | { error: string } {
   const A = members.find((m) => m.key === aKey);
   if (!A) return { error: 'pieza no encontrada' };
   const pA = cat.profiles.find((p) => p.id === A.profileId)!;
@@ -1052,7 +1052,7 @@ export function findBridgeCandidate(aKey: string, hit: Vec3, normal: Vec3, membe
       }
     }
     const sgn: 1 | -1 = hit[axisIndex(bestAx)] - A.start[axisIndex(bestAx)] >= 0 ? 1 : -1;
-    const def: Omit<ExtraMember, 'id'> = { a: A.key, b: '', dir: bestAx, pos: 0, offset: 0, profileId: null, orientation: 'canto', kind: 'extremo', end: endIdx, sign: sgn, length: freeLength };
+    const def: Omit<ExtraMember, 'id'> = { a: A.key, b: '', dir: bestAx, pos: 0, offset: 0, profileId: profileId ?? null, orientation: 'canto', kind: 'extremo', end: endIdx, sign: sgn, length: freeLength };
     const g = resolveEndCap({ ...def, id: 'preview' }, members.map((m) => (m.key === A.key ? { ...m, ends: [{ ...m.ends[0] }, { ...m.ends[1] }] as RawMember['ends'] } : m)), cat, spec, 'Nuevo perfil');
     if ('error' in g) return g;
     return { def, geometry: g, targetKey: '' };
@@ -1094,14 +1094,14 @@ export function findBridgeCandidate(aKey: string, hit: Vec3, normal: Vec3, membe
   pos = near ?? Math.round(pos / SNAP_GRID) * SNAP_GRID;
 
   if (!best || forceFree) {
-    const def: Omit<ExtraMember, 'id'> = { a: A.key, b: '', dir: n, pos, offset: 0, profileId: null, orientation: 'canto', kind: 'libre', sign: sign as 1 | -1, length: freeLength };
+    const def: Omit<ExtraMember, 'id'> = { a: A.key, b: '', dir: n, pos, offset: 0, profileId: profileId ?? null, orientation: 'canto', kind: 'libre', sign: sign as 1 | -1, length: freeLength };
     const g = resolveFree({ ...def, id: 'preview' }, members, cat, spec, 'Nuevo perfil');
     if ('error' in g) return g;
     def.pos = Math.min(g.posMax, Math.max(g.posMin, pos));
     return { def, geometry: g, targetKey: '' };
   }
 
-  const def: Omit<ExtraMember, 'id'> = { a: A.key, b: best.key, dir: n, pos, offset: 0, profileId: null, orientation: 'canto' };
+  const def: Omit<ExtraMember, 'id'> = { a: A.key, b: best.key, dir: n, pos, offset: 0, profileId: profileId ?? null, orientation: 'canto' };
   const g = resolveBridge({ ...def, id: 'preview' }, members, cat, spec, 'Nuevo perfil');
   if ('error' in g) return g;
   def.pos = Math.min(g.posMax, Math.max(g.posMin, pos));

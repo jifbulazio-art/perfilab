@@ -9,7 +9,40 @@ import type { Model } from '../engine/model';
 
 let askOpen = false;
 
-function ParamInput({ f, params }: { f: ParamField; params: Record<string, unknown> }) {
+/** un solo perfil para todo el bastidor (patas, largueros, travesaños y refuerzos) y para lo que se agregue */
+function AllProfiles() {
+  const project = useStore((s) => s.current());
+  const catalog = useStore((s) => s.catalog);
+  const setParam = useStore((s) => s.setParam);
+  const pr = (project.params.profiles ?? {}) as Record<string, string | undefined>;
+  const legs = pr.legs ?? '';
+  const ids = ['legs', 'rails', 'cross', 'lower'].map((k) => pr[k] || legs);
+  const same = ids.every((x) => x === ids[0]) ? ids[0] : '';
+  return (
+    <div className="field">
+      <label title="Cambia de una vez el perfil de patas, largueros, travesaños y refuerzos (y el de los perfiles que agregues). Después podés cambiar cada grupo por separado abajo.">Perfil de todo el bastidor</label>
+      <select
+        className="inp"
+        value={same}
+        onChange={(e) => {
+          const id = e.target.value;
+          if (!id) return;
+          setParam('profiles', { ...pr, legs: id, rails: id, cross: id, lower: id });
+          setParam('newProfileId', id);
+        }}
+      >
+        {!same && <option value="">Varios</option>}
+        {catalog.profiles.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.nominal} · {p.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+export function ParamInput({ f, params }: { f: ParamField; params: Record<string, unknown> }) {
   const setParam = useStore((s) => s.setParam);
   const catalog = useStore((s) => s.catalog);
   const v = getPath(params, f.path);
@@ -221,8 +254,9 @@ export default function LeftPanel({ model }: { model: Model }) {
       </Section>
       {(project.frozen ? frozenSchema(typ.schema) : typ.schema).map((g) => (
         <Section key={`${g.id}${project.frozen ? '-f' : ''}`} title={g.title} defaultOpen={project.frozen ? g.id === 'aesthetic' || g.id === 'pies' : g.id !== 'joints' && g.id !== 'aesthetic'}>
+          {g.id === 'struct' && !project.frozen && <AllProfiles />}
           {g.fields
-            .filter((f) => !f.visible || f.visible(project.params))
+            .filter((f) => !f.pending && (!f.visible || f.visible(project.params)))
             .map((f) => (
               <ParamInput key={f.path} f={f} params={project.params} />
             ))}
