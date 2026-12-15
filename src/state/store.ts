@@ -81,6 +81,8 @@ interface State {
   addExtraMember: (def: Omit<ExtraMember, 'id'>) => string;
   /** convierte un perfil agregado anclado en pieza suelta (con su posición actual) */
   detachExtraMember: (id: string) => void;
+  /** varias de una vez (un solo paso de deshacer): pasan a piezas sueltas para moverlas juntas */
+  detachExtraMembers: (ids: string[]) => void;
   /** largo propio de una pieza base (los perfiles que salen de ella quedan donde están) */
   setMemberTrim: (key: string, trim: [number, number]) => void;
   /** "Comenzar": el diseño base pasa a piezas sueltas */
@@ -494,6 +496,18 @@ export const useStore = create<State>()(
         const d0 = n[0] - old[0];
         const extraMembers = d0 ? (cur.extraMembers ?? []).map((e) => (e.a === key && e.kind !== 'fijo' && e.kind !== 'extremo' && e.base !== 'tabla' ? { ...e, pos: Math.round((e.pos + d0) * 10) / 10 } : e)) : cur.extraMembers;
         get().updateProject({ memberTrim: all, extraMembers });
+      },
+      detachExtraMembers: (ids) => {
+        const cur = get().current();
+        const defs = (cur.extraMembers ?? []).filter((e) => ids.includes(e.id) && e.kind !== 'fijo');
+        if (!defs.length) return;
+        const asm = buildAssembly(cur, get().catalog);
+        const patches: Record<string, Partial<ExtraMember>> = {};
+        for (const def of defs) {
+          const m = asm.members.find((x) => x.key === `extra-${def.id}`);
+          if (m) patches[def.id] = memberToFixed(m, def.id, def.to === '@piso');
+        }
+        get().updateExtraMembers(patches);
       },
       detachExtraMember: (id) => {
         const cur = get().current();

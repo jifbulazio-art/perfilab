@@ -19,7 +19,7 @@ function AllProfiles() {
   const ids = ['legs', 'rails', 'cross', 'lower'].map((k) => pr[k] || legs);
   const same = ids.every((x) => x === ids[0]) ? ids[0] : '';
   return (
-    <div className="field">
+    <div className="field wide">
       <label title="Cambia de una vez el perfil de patas, largueros, travesaños y refuerzos (y el de los perfiles que agregues). Después podés cambiar cada grupo por separado abajo.">Perfil de todo el bastidor</label>
       <select
         className="inp"

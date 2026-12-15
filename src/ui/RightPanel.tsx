@@ -265,6 +265,7 @@ export function removeMany(keys: string[]) {
 function accLabelKey(ref: { type: string; [k: string]: unknown } | undefined): string | null {
   if (!ref) return null;
   if (ref.type === 'free-screw') return `acc:libre:${ref.id}`;
+  if (ref.type === 'screw' && !ref.jointKey && !ref.uv) return null; // tornillos de escuadra: varios iguales
   if (ref.type === 'screw') return `acc:tornillo:${ref.jointKey ?? ref.jointId}:${(ref.uv as number[] | undefined)?.join(',') ?? ''}`;
   if (ref.type === 'bracket') return `acc:escuadra:${ref.jointKey}:${ref.side}`;
   if (ref.type === 'foot' || ref.type === 'cap') return `acc:${ref.type}:${ref.memberId}`;

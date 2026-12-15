@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import Shortcuts from './Shortcuts';
 import { isDirty, useStore, type MainView } from '../state/store';
 import { useModel, useProject } from '../state/useModel';
 import LeftPanel from './LeftPanel';
@@ -232,10 +233,10 @@ function ViewportTools() {
     <div className="vp-tools">
       <div className="grp">
         <span className="grp-l">Construir</span>
-        <button className={`btn ${tool === 'agregar' ? 'on' : ''}`} title="Agregar un perfil desde cualquier cara de un perfil o de la tabla: hasta el perfil paralelo de enfrente o libre con el largo que quieras (Shift fuerza libre · Esc para salir)" onClick={() => setTool(tool === 'agregar' ? 'seleccionar' : 'agregar')}>
+        <button className={`btn ${tool === 'agregar' ? 'on' : ''}`} title="Agregar un perfil desde cualquier cara de un perfil o de la tabla: hasta el perfil paralelo de enfrente o libre con el largo que quieras (Shift fuerza libre · Esc para salir) · Atajo: P" onClick={() => setTool(tool === 'agregar' ? 'seleccionar' : 'agregar')}>
           ＋ Perfil
         </button>
-        <button className={`btn ${tool === 'tabla' ? 'on' : ''}`} title="Agregar una tabla (estante, base) apoyada sobre un rectángulo de perfiles (Esc para salir)" onClick={() => setTool(tool === 'tabla' ? 'seleccionar' : 'tabla')}>
+        <button className={`btn ${tool === 'tabla' ? 'on' : ''}`} title="Agregar una tabla (estante, base) apoyada sobre un rectángulo de perfiles (Esc para salir) · Atajo: T" onClick={() => setTool(tool === 'tabla' ? 'seleccionar' : 'tabla')}>
           ＋ Tabla
         </button>
         <button className={`btn ${tool === 'tornillo' ? 'on' : ''}`} title="Colocar un tornillo: se imanta a los orificios de la pieza de atrás (Esc para salir)" onClick={() => (useStore.getState().setMoving(null), setTool(tool === 'tornillo' ? 'seleccionar' : 'tornillo'))}>
@@ -405,6 +406,7 @@ async function saveOrName() {
 }
 
 export default function App() {
+  const [help, setHelp] = useState(false);
   const view = useStore((s) => s.view);
   const model = useModel();
   const project = useProject();
@@ -550,6 +552,25 @@ export default function App() {
         const order = ['auto', 'x', 'y', 'z'] as const;
         return st.setAddDir(order[(order.indexOf(st.addDir) + 1) % order.length]);
       }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?') {
+        setHelp(true);
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === 'p' || e.key === 'P' || e.key === 't' || e.key === 'T')) {
+        const st = useStore.getState();
+        const t = e.key === 'p' || e.key === 'P' ? 'agregar' : 'tabla';
+        st.setTool(st.tool === t ? 'seleccionar' : t);
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[1-5]$/.test(e.key) && !useStore.getState().moveMode && !useStore.getState().lengthPrompt) {
+        useStore.getState().setCameraPreset(['iso', 'frente', 'lateral', 'superior', 'posterior'][Number(e.key) - 1]);
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'x' || e.key === 'X')) {
+        const st = useStore.getState();
+        st.setFlags({ xray: !st.flags.xray });
+        return;
+      }
       if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'r' || e.key === 'R')) {
         const st = useStore.getState();
         st.setTool(st.tool === 'medir' ? 'seleccionar' : 'medir');
@@ -558,6 +579,20 @@ export default function App() {
       if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M')) {
         const st = useStore.getState();
         if (st.moveMode) return st.setMoveMode(false);
+        // varias piezas: se mueven juntas todas las que se pueden mover (perfiles y tablas agregados)
+        if (st.multi.length > 1 && sel && st.multi.includes(sel.key)) {
+          const movable = st.multi.filter((k) => k.startsWith('extra-') || k.startsWith('tabla-extra-'));
+          if (movable.length) {
+            const ids = movable.filter((k) => k.startsWith('extra-')).map((k) => k.slice(6));
+            st.detachExtraMembers(ids);
+            if (!movable.includes(sel.key)) useStore.setState({ selection: { kind: movable[0].startsWith('tabla') ? 'panel' : 'member', key: movable[0] } });
+            st.setTool('seleccionar');
+            st.setMoveMode(true);
+            const fixed = st.multi.length - movable.length;
+            toast(`Arrastrá las flechas: se mueven las ${movable.length} piezas juntas${fixed ? ` (${fixed} del diseño base quedan: se mueven con las medidas de la izquierda)` : ''} · M o Esc para terminar`);
+            return;
+          }
+        }
         if (sel?.kind === 'member' && sel.key.startsWith('extra-')) {
           const def = st.current().extraMembers?.find((x) => `extra-${x.id}` === sel.key);
           // cierra el extremo de otro: para moverlo se suelta y queda independiente
@@ -631,6 +666,7 @@ export default function App() {
 
   return (
     <div className="app">
+      {help && <Shortcuts onClose={() => setHelp(false)} />}
       <TopBar model={model} />
       <div className={`work ${compact ? 'compact' : ''}`} style={view === 'diseno' && !compact ? { gridTemplateColumns: `${layout.left}px 5px minmax(0,1fr) 5px ${layout.right}px` } : undefined}>
         {view === 'diseno' && (
@@ -671,7 +707,9 @@ export default function App() {
                   </span>
                   <span className="chip hide-compact">Config. {String(project.params.assembly ?? '')}</span>
                   <span className="chip">{model.assembly.members.length} piezas · {model.assembly.joints.length} uniones</span>
-                  <span className="chip hide-compact">mm · Clic: seleccionar · Shift+clic: varias · Ctrl+clic: una del grupo · Alt: herrajes de adentro · Doble clic o F: acercar · Alt o Shift + arrastrar con clic der.: vistas · Supr: eliminar</span>
+                  <button className="chip hide-compact chip-btn" onClick={() => setHelp(true)} title="Todos los atajos de teclado">
+                    ⌨ Atajos (?) · Shift+clic: varias · Ctrl+clic: una del grupo · Alt: herrajes de adentro
+                  </button>
                 </div>
               </div>
               {bottomOpen ? (
