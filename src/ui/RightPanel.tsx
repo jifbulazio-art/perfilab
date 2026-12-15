@@ -261,6 +261,16 @@ export function removeMany(keys: string[]) {
 }
 
 /** Nombre a gusto de cualquier pieza (perfil o tabla, agregada o del diseño base) */
+/** clave estable de un herraje para ponerle nombre (los ids de la lista cambian con el diseño) */
+function accLabelKey(ref: { type: string; [k: string]: unknown } | undefined): string | null {
+  if (!ref) return null;
+  if (ref.type === 'free-screw') return `acc:libre:${ref.id}`;
+  if (ref.type === 'screw') return `acc:tornillo:${ref.jointKey ?? ref.jointId}:${(ref.uv as number[] | undefined)?.join(',') ?? ''}`;
+  if (ref.type === 'bracket') return `acc:escuadra:${ref.jointKey}:${ref.side}`;
+  if (ref.type === 'foot' || ref.type === 'cap') return `acc:${ref.type}:${ref.memberId}`;
+  return null;
+}
+
 function NameField({ pkey, current }: { pkey: string; current: string }) {
   const project = useProject();
   const base = pkey.split('~')[0];
@@ -475,8 +485,11 @@ function AccessoryInspector({ id, model }: { id: string; model: Model }) {
   const p = prims.find((x) => x.id === id);
   if (!p || !p.info) return <div className="empty">El herraje ya no existe (cambió el diseño).</div>;
   const ref = p.info.ref;
+  const lkey = accLabelKey(ref);
+  const named = lkey ? project.labels?.[lkey] : undefined;
   return (
-    <Section title={p.info.title}>
+    <Section title={named ? `${named} · ${p.info.title}` : p.info.title}>
+      {lkey && <NameField pkey={lkey} current={p.info.title} />}
       <dl className="kv">
         {p.info.lines.map(([k, v]) => (
           <Fragment key={k}>

@@ -93,7 +93,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .unit-wrap { position: relative; }
 .unit-wrap .inp { padding-right: 30px; }
 .unit-wrap span { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 10.5px; pointer-events: none; }
-select.inp { padding: 3px 4px; }
+select.inp { padding: 3px 20px 3px 6px; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238a8f98'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 7px center; text-overflow: ellipsis; }
+select.inp option { background: #1d1f23; color: #e8eaed; }
 .switch { position: relative; width: 32px; height: 18px; background: #34363b; border-radius: 10px; cursor: pointer; border: 0; justify-self: end; }
 .switch::after { content: ''; position: absolute; width: 14px; height: 14px; top: 2px; left: 2px; border-radius: 50%; background: #8b93a3; transition: .15s; }
 .switch.on { background: var(--accent-d); }
