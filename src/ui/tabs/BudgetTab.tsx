@@ -7,6 +7,7 @@ import { useProject } from '../../state/useModel';
 import type { PurchaseSettings } from '../../domain/types';
 import { Field, NumInput, Status } from '../widgets';
 import BudgetParts, { usePartModels } from './BudgetParts';
+import MissingPrices from './MissingPrices';
 
 export default function BudgetTab({ model: whole }: { model: Model }) {
   const project = useProject();
@@ -26,6 +27,7 @@ export default function BudgetTab({ model: whole }: { model: Model }) {
   return (
     <>
       <BudgetParts model={whole} parts={parts} />
+      <MissingPrices model={whole} />
       <div className="cols c3">
         <div className="card">
           <h4>Condiciones de compra</h4>

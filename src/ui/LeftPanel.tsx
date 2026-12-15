@@ -9,6 +9,27 @@ import type { Model } from '../engine/model';
 
 let askOpen = false;
 
+/** pieza por pieza / en blanco: con qué perfil salen las piezas nuevas */
+function NewProfileDefault() {
+  const project = useStore((s) => s.current());
+  const catalog = useStore((s) => s.catalog);
+  const setParam = useStore((s) => s.setParam);
+  const v = (project.params.newProfileId as string | undefined) ?? '';
+  return (
+    <div className="field wide">
+      <label title="Las patas y perfiles que agregues salen con este perfil (también se elige en ＋ Perfil, panel derecho)">Perfil para piezas nuevas</label>
+      <select className="inp" value={v} onChange={(e) => setParam('newProfileId', e.target.value || undefined)}>
+        <option value="">Igual al perfil del que sale</option>
+        {catalog.profiles.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.nominal} · {p.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 /** un solo perfil para todo el bastidor (patas, largueros, travesaños y refuerzos) y para lo que se agregue */
 function AllProfiles() {
   const project = useStore((s) => s.current());
@@ -255,6 +276,7 @@ export default function LeftPanel({ model }: { model: Model }) {
       {(project.frozen ? frozenSchema(typ.schema) : typ.schema).map((g) => (
         <Section key={`${g.id}${project.frozen ? '-f' : ''}`} title={g.title} defaultOpen={project.frozen ? g.id === 'aesthetic' || g.id === 'pies' : g.id !== 'joints' && g.id !== 'aesthetic'}>
           {g.id === 'struct' && !project.frozen && <AllProfiles />}
+          {project.frozen && g.id === 'aesthetic' && <NewProfileDefault />}
           {g.fields
             .filter((f) => !f.pending && (!f.visible || f.visible(project.params)))
             .map((f) => (
