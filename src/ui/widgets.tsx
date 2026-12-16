@@ -237,6 +237,8 @@ export function Splitter({ dir, onStart, onDrag, onDouble, title }: { dir: 'v' |
 
 // --------------------------------------------------------------- pedir un texto
 const usePrompt = create<{ msg: string | null; value: string; resolve: ((v: string | null) => void) | null }>(() => ({ msg: null, value: '', resolve: null }));
+/** hay un cuadro de nombre abierto (Ctrl+S no abre otro encima) */
+export const promptOpen = () => !!usePrompt.getState().msg;
 export function askText(msg: string, initial = ''): Promise<string | null> {
   return new Promise((resolve) => {
     usePrompt.getState().resolve?.(null);
@@ -245,16 +247,39 @@ export function askText(msg: string, initial = ''): Promise<string | null> {
 }
 export function PromptDialog() {
   const { msg, value, resolve } = usePrompt();
-  if (!msg) return null;
+  const inp = useRef<HTMLInputElement>(null);
   const done = (v: string | null) => {
     usePrompt.setState({ msg: null, resolve: null });
     resolve?.(v);
   };
+  // cada vez que se abre (o se vuelve a pedir): el cursor en el nombre, todo marcado
+  useEffect(() => {
+    if (!msg) return;
+    const t = requestAnimationFrame(() => (inp.current?.focus(), inp.current?.select()));
+    return () => cancelAnimationFrame(t);
+  }, [msg, resolve]);
+  // Esc cierra aunque el foco se haya ido a otro lado
+  useEffect(() => {
+    if (!msg) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const st = usePrompt.getState();
+      usePrompt.setState({ msg: null, resolve: null });
+      st.resolve?.(null);
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [msg]);
+  if (!msg) return null;
   return (
-    <div className="modal-bg" onClick={() => done(null)}>
+    // clic afuera no cierra (no se pierde lo escrito) y devuelve el cursor al nombre: Cancelar o Esc para salir
+    <div className="modal-bg" onMouseDown={(e) => (e.preventDefault(), inp.current?.focus())}>
       <form
         className="modal"
         style={{ width: 440 }}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
@@ -262,7 +287,7 @@ export function PromptDialog() {
         }}
       >
         <div style={{ marginBottom: 10 }}>{msg}</div>
-        <input className="inp" autoFocus value={value} onChange={(e) => usePrompt.setState({ value: e.target.value })} />
+        <input ref={inp} className="inp" autoFocus value={value} onChange={(e) => usePrompt.setState({ value: e.target.value })} />
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
           <button type="button" className="btn" onClick={() => done(null)}>
             Cancelar

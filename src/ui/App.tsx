@@ -11,7 +11,7 @@ import ProjectsView, { exportProjectFile, importProjectFile } from './ProjectsVi
 import ErrorBoundary from './ErrorBoundary';
 import { groupSelection, ungroupSelection } from './SelectionTools';
 import { duplicateSelection, selectedKeys } from './dupActions';
-import { AskDialog, ChoiceDialog, PromptDialog, Splitter, Toast, ask, askChoice, askText, toast } from './widgets';
+import { AskDialog, ChoiceDialog, PromptDialog, Splitter, Toast, ask, askChoice, askText, promptOpen, toast } from './widgets';
 import { download, export3D } from '../export/exportRoot';
 import { sheetsToDxf } from '../drawings/dxf';
 import { bomCsv } from './tabs/BomTab';
@@ -94,7 +94,7 @@ function SaveMenu({ primary }: { primary: boolean }) {
             onClick={go(async () => {
               const name = await askText('Nombre del diseño nuevo:', `${project.name} (2)`);
               if (!name?.trim()) return;
-              if (useStore.getState().projects.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())) return toast('Ya hay un diseño con ese nombre: usá otro, o abrilo y apretá Guardar.');
+              if (useStore.getState().projects.some((p) => (p.id === project.id || !p.baseOf) && p.name.trim().toLowerCase() === name.trim().toLowerCase())) return toast('Ya hay un diseño con ese nombre: usá otro, o abrilo y apretá Guardar.');
               const st = useStore.getState();
               const mates = st.templates.filter((t) => t.group === project.variantGroup && t.name.trim().toLowerCase() !== project.name.trim().toLowerCase());
               const keep = mates.length
@@ -394,6 +394,7 @@ function ViewportTools() {
 
 /** Guardar: en un diseño propio confirma los cambios; en una tipología base pide un nombre y crea el diseño. */
 async function saveOrName() {
+  if (promptOpen()) return;
   const st = useStore.getState();
   const p = st.current();
   if (!p.baseOf) {
@@ -401,11 +402,28 @@ async function saveOrName() {
     toast(`"${p.name}" guardado`);
     return;
   }
-  const name = await askText('Nombre de tu diseño nuevo (la tipología base queda limpia):', p.name.replace(/ \(base\)$/, ' nuevo'));
-  if (!name?.trim()) return;
-  if (st.projects.some((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase())) return toast('Ya hay un diseño con ese nombre: usá otro.');
-  st.saveCurrentAs(name);
-  toast(`Guardado como "${name.trim()}"`);
+  // el propio diseño base (y las otras bases) no cuentan: no son "Mis diseños" y vuelven a quedar limpias
+  const norm = (x: string) => x.trim().toLowerCase();
+  const taken = (n: string) => st.projects.some((x) => x.id !== p.id && !x.baseOf && norm(x.name) === norm(n));
+  const free = (n: string) => {
+    let k = 2;
+    let c = n.trim();
+    while (taken(c)) c = `${n.trim()} (${k++})`;
+    return c;
+  };
+  let msg = 'Nombre de tu diseño nuevo (la tipología base queda limpia):';
+  let suggestion = free(p.name.replace(/ \(base\)$/, ' nuevo'));
+  for (;;) {
+    const name = await askText(msg, suggestion);
+    if (!name?.trim()) return;
+    if (!taken(name)) {
+      useStore.getState().saveCurrentAs(name);
+      toast(`Guardado como "${name.trim()}"`);
+      return;
+    }
+    msg = `Ya tenés un diseño llamado "${name.trim()}". Elegí otro nombre (o abrí ese y apretá Guardar):`;
+    suggestion = free(name);
+  }
 }
 
 export default function App() {
