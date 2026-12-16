@@ -23,7 +23,7 @@ const snap5 = (v: number) => Math.round(v / 5) * 5;
  * @param want  eje elegido para el perfil nuevo: si es el de la cara, sale parado de ella; si no, se acuesta sobre ella
  * @param flip  invierte el sentido en que crece desde el punto apuntado
  */
-export function lieOnCandidate(M: Member, hit: Vec3, nrm: Vec3, cat: Catalog, length: number, want: Axis, flip: boolean, profileId?: string): LieCandidate | { error: string } {
+export function lieOnCandidate(M: Member, hit: Vec3, nrm: Vec3, cat: Catalog, length: number, want: Axis, flip: boolean, profileId?: string, floor?: number): LieCandidate | { error: string } {
   const pM = cat.profiles.find((p) => p.id === M.profileId);
   const pN = cat.profiles.find((p) => p.id === (profileId ?? M.profileId)) ?? pM;
   if (!pM || !pN) return { error: 'perfil desconocido' };
@@ -52,12 +52,19 @@ export function lieOnCandidate(M: Member, hit: Vec3, nrm: Vec3, cat: Catalog, le
       if (nr) (c = nr[0], snaps.push(nr[1]));
       start[k] = c;
     }
-    const L0 = Math.max(20, length);
+    let L0 = Math.max(20, length);
     const free = { kind: 'libre' as const, cap: false, covered: false };
     const axis = AXES[ni];
+    // parado hacia abajo: llega solo hasta el piso (queda como pata)
+    const toFloor = axis === 'z' && s < 0 && floor != null && box.min[2] - floor > 5;
+    if (toFloor) {
+      L0 = box.min[2] - floor;
+      start[2] = floor;
+      snaps.push('hasta el piso');
+    }
     const widthAxis = AXES[inPlane[0]];
-    const member = { key: 'nuevo', role: 'refuerzo' as const, label: 'Perfil', profileId: pN.id, axis, start, length: L0, widthAxis, optional: true, group: 'Agregados', ends: [{ ...free }, { ...free }] as Member['ends'] };
-    const def: Omit<ExtraMember, 'id'> = { kind: 'fijo', a: '', b: '', dir: axis, pos: 0, offset: 0, profileId: pN.id, orientation: 'canto', start: [...start], length: L0, widthAxis, role: 'refuerzo', label: 'Perfil' };
+    const member = { key: 'nuevo', role: (toFloor ? 'pata' : 'refuerzo') as Member['role'], label: toFloor ? 'Pata' : 'Perfil', profileId: pN.id, axis, start, length: L0, widthAxis, optional: true, group: 'Agregados', ends: [{ ...free }, { ...free }] as Member['ends'] };
+    const def: Omit<ExtraMember, 'id'> = { kind: 'fijo', a: '', b: '', dir: axis, pos: 0, offset: 0, profileId: pN.id, orientation: 'canto', start: [...start], length: L0, widthAxis, role: toFloor ? 'pata' : 'refuerzo', label: toFloor ? 'Pata' : 'Perfil', ...(toFloor ? { to: '@piso' } : {}) };
     return { def, member, axis, sign: s, snaps: [...new Set(snaps)] };
   }
   // a lo ancho (eje de la cara que no es el del perfil): centrado o a ras de un borde
@@ -87,7 +94,12 @@ export function lieOnCandidate(M: Member, hit: Vec3, nrm: Vec3, cat: Catalog, le
   // por defecto crece hacia el otro lado de la pieza (la cruza); "invertir" lo da vuelta
   let sign: 1 | -1 = anchor <= (box.min[ai] + box.max[ai]) / 2 ? 1 : -1;
   if (flip) sign = (sign * -1) as 1 | -1;
-  const L = Math.max(20, length);
+  let L = Math.max(20, length);
+  // bajando a lo largo de una pieza parada: no atraviesa el piso
+  if (want === 'z' && sign < 0 && floor != null && anchor - L < floor && anchor - floor > 5) {
+    L = anchor - floor;
+    snaps.push('hasta el piso');
+  }
   const start: Vec3 = [0, 0, 0];
   start[ai] = sign > 0 ? anchor : anchor - L;
   start[ao] = co;

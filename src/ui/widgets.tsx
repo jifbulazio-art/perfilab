@@ -5,7 +5,7 @@ import { dryRunProject, isDryRun } from '../state/history';
 const useRecent = () => useAppStore((s) => s.recentColors);
 const pushRecent = (c: string) => useAppStore.getState().pushRecentColor(c);
 
-export function NumInput({ value, onChange, unit, min, max, step = 1, width, disabled, allowNull }: { value: number | null; onChange: (v: number | null) => void; unit?: string; min?: number; max?: number; step?: number; width?: number | string; disabled?: boolean; allowNull?: boolean }) {
+export function NumInput({ value, onChange, unit, min, max, step = 1, width, disabled, allowNull, placeholder }: { placeholder?: string; value: number | null; onChange: (v: number | null) => void; unit?: string; min?: number; max?: number; step?: number; width?: number | string; disabled?: boolean; allowNull?: boolean }) {
   const [txt, setTxt] = useState(value == null ? '' : String(value));
   const focused = useRef(false);
   useEffect(() => {
@@ -34,6 +34,7 @@ export function NumInput({ value, onChange, unit, min, max, step = 1, width, dis
       className="inp num"
       style={{ width }}
       value={txt}
+      placeholder={placeholder}
       disabled={disabled}
       inputMode="decimal"
       onFocus={() => (focused.current = true)}

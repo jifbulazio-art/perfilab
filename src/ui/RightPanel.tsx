@@ -556,7 +556,6 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
   if (def.kind === 'fijo') return <FixedEditor m={m} def={def} model={model} />;
   const idOf = (k: string) => model.assembly.members.find((x) => x.key === k)?.id ?? model.assembly.panels.find((x) => x.key === k)?.id ?? '?';
   const libre = def.kind === 'libre' || def.kind === 'extremo';
-  const setFree = useStore.getState().setFreeLength;
   return (
     <Section title="Perfil agregado">
       <div className="small muted" style={{ marginBottom: 6 }}>
@@ -570,14 +569,13 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
           </>
         )}
       </div>
-      <Field label="Largo" help={libre ? 'Largo del perfil libre. Los próximos perfiles libres se crean con este largo.' : 'Ahora llega hasta la pieza de enfrente. Si escribís otro largo, queda libre (más corto o más largo) y deja de seguir a esa pieza.'}>
+      <Field label="Largo" help={libre ? 'Largo del perfil libre (se estira desde la punta libre).' : 'Ahora llega hasta la pieza de enfrente. Si escribís otro largo, queda libre (más corto o más largo) y deja de seguir a esa pieza.'}>
         <NumInput
           value={Math.round(m.length * 10) / 10}
           onChange={(v) => {
             const L = Math.max(5, v ?? 400);
             if (libre) {
               update(def.id, { length: L, to: undefined });
-              setFree(L);
               return;
             }
             const A = model.assembly.members.find((x) => x.key === def.a);

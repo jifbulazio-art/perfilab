@@ -1008,14 +1008,17 @@ export default function Viewer({ model }: { model: Model }) {
   const addProfileId = useStore((s) => s.addProfileId);
   const newPid = newProfileOf(project, addProfileId);
   const lastHover = useRef<{ key: string; hit: Vec3; nrm: Vec3; shift: boolean } | null>(null);
+  /** largo del perfil nuevo: el elegido o, en automático, chiquito como un cubo (la medida del perfil) */
+  const lenFor = (pid: string | undefined | null) => freeLength ?? Math.max(10, catalog.profiles.find((p) => p.id === pid)?.width ?? 40);
   const memberCand = (key: string, hit: Vec3, nrm: Vec3, shift: boolean) => {
     const M = model.assembly.members.find((m) => m.key === key);
+    const len = lenFor(newPid ?? M?.profileId);
     if (addDir !== 'auto' && M) {
-      const c = lieOnCandidate(M, hit, nrm, catalog, freeLength, addDir, addFlip, newPid);
+      const c = lieOnCandidate(M, hit, nrm, catalog, len, addDir, addFlip, newPid, model.assembly.floorZ ?? 0);
       if ('error' in c) return setCand({ error: c.error, fromKey: key });
       return setCand({ def: c.def, geometry: { member: c.member, joints: [], posMin: 0, posMax: 0, length: c.member.length }, targetKey: '', fromKey: key, lie: { axis: c.axis, sign: c.sign, snaps: c.snaps } } as typeof cand);
     }
-    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, shift, freeLength, newPid);
+    const c = findBridgeCandidate(key, hit, nrm, model.assembly.members, catalog, extraSpec, shift, len, newPid);
     setCand({ ...c, fromKey: key } as typeof cand);
   };
   // al cambiar la dirección (botones o teclas) la vista previa se actualiza sin mover el mouse
@@ -1047,7 +1050,7 @@ export default function Viewer({ model }: { model: Model }) {
     const ny = near(y, ys);
     if (nx) x = nx[0];
     if (ny) y = ny[0];
-    const L = Math.max(20, freeLength);
+    const L = lenFor(legP.id);
     const def: Omit<ExtraMember, 'id'> = { kind: 'fijo', a: '', b: '', dir: 'z', pos: 0, offset: 0, profileId: legP.id, orientation: 'canto', start: [x, y, floorZ], length: L, widthAxis: 'x', role: 'pata', label: 'Pata', to: '@piso' };
     const free = { kind: 'libre' as const, cap: false, covered: false };
     const member = { key: 'nuevo', role: 'pata' as const, label: 'Pata', profileId: legP.id, axis: 'z' as const, start: [x, y, floorZ] as Vec3, length: L, widthAxis: 'x' as const, optional: true, group: 'Agregados', ends: [free, free] as [typeof free, typeof free] };
@@ -1089,7 +1092,7 @@ export default function Viewer({ model }: { model: Model }) {
     e.stopPropagation();
     const P = e.point;
     const nW = e.face.normal.clone().transformDirection(e.object.matrixWorld);
-    const c = findPanelPostCandidate(pn, [P.x, -P.z, P.y], [nW.x, -nW.z, nW.y], model.assembly.members, catalog, newPid ?? model.assembly.members[0]?.profileId ?? catalog.profiles[0].id, freeLength);
+    const c = findPanelPostCandidate(pn, [P.x, -P.z, P.y], [nW.x, -nW.z, nW.y], model.assembly.members, catalog, newPid ?? model.assembly.members[0]?.profileId ?? catalog.profiles[0].id, lenFor(newPid ?? model.assembly.members[0]?.profileId ?? catalog.profiles[0].id));
     setCand({ ...c, fromKey: pn.key } as typeof cand);
   };
   const asm = model.assembly;
@@ -1402,7 +1405,7 @@ export default function Viewer({ model }: { model: Model }) {
           );
         })()}
         {tool === 'agregar' && flags.explode === 0 && (
-          <mesh position={[center[0], center[1], floorZ - 0.2]} onPointerMove={onFloorMove} onPointerOut={() => setCand((c) => (c && c.fromKey === FLOOR_KEY ? null : c))} onClick={onFloorClick}>
+          <mesh userData={{ noPick: true }} position={[center[0], center[1], floorZ - 0.2]} onPointerMove={onFloorMove} onPointerOut={() => setCand((c) => (c && c.fromKey === FLOOR_KEY ? null : c))} onClick={onFloorClick}>
             <planeGeometry args={[40000, 40000]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />
           </mesh>

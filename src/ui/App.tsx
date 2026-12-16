@@ -254,6 +254,9 @@ function ViewportTools() {
       </div>
       <div className="grp">
         <span className="grp-l">Vista</span>
+        <button className="btn" title="Reiniciar vista: vuelve a ver todo el mueble (si la cámara se perdió). Atajo: 0 o Inicio" onClick={() => cam('iso')}>
+          ⟲ Reiniciar
+        </button>
         {[
           ['iso', 'Iso'],
           ['frente', 'Frente'],
@@ -560,6 +563,11 @@ export default function App() {
         const st = useStore.getState();
         const t = e.key === 'p' || e.key === 'P' ? 'agregar' : 'tabla';
         st.setTool(st.tool === t ? 'seleccionar' : t);
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '0' || e.key === 'Home') && !useStore.getState().moveMode && !useStore.getState().lengthPrompt) {
+        useStore.getState().setCameraPreset('iso');
+        toast('Vista reiniciada');
         return;
       }
       if (!e.ctrlKey && !e.metaKey && !e.altKey && /^[1-5]$/.test(e.key) && !useStore.getState().moveMode && !useStore.getState().lengthPrompt) {

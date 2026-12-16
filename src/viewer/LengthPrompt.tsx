@@ -13,6 +13,8 @@ const axisI = (a: string) => (a === 'x' ? 0 : a === 'y' ? 1 : 2);
 export function placedLength(def: Omit<ExtraMember, 'id'>, id: string, growSign?: 1 | -1) {
   const st = useStore.getState();
   if (def.b || typeof def.length !== 'number') return st.setLengthPrompt(null); // de perfil a perfil: el largo es el justo
+  // bajó hasta el piso (o va hasta otra pieza): el largo ya es el justo. La pata puesta en el piso sí pregunta.
+  if (def.to && !(def.kind === 'fijo' && growSign !== -1 && def.to === '@piso')) return st.setLengthPrompt(null);
   // acostado o parado sobre una cara creciendo hacia atrás: la punta fija es la del final
   const anchorEnd = def.kind === 'fijo' && !!def.start && growSign === -1;
   st.setLengthPrompt({ id, length: def.length, ...(anchorEnd && def.start ? { endAt: def.start[axisI(def.dir)] + def.length } : {}) });

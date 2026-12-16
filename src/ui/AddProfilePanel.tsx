@@ -26,6 +26,7 @@ export default function AddProfilePanel({ model }: { model: Model }) {
   for (const m of model.assembly.members) used.set(m.profileId, (used.get(m.profileId) ?? 0) + 1);
   const profiles = [...catalog.profiles].sort((a, b) => (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0));
   const eff = newProfileOf(project, chosen);
+  const cube = catalog.profiles.find((x) => x.id === (eff ?? model.assembly.members[0]?.profileId))?.width ?? 40;
   const setDefault = (id: string) => {
     update({ params: { ...project.params, newProfileId: id || undefined } });
     toast(id ? `Perfil predeterminado del diseño: ${name(id)}` : 'Sin perfil predeterminado: cada perfil nuevo copia al perfil del que sale.');
@@ -55,8 +56,8 @@ export default function AddProfilePanel({ model }: { model: Model }) {
           </button>
         )}
       </div>
-      <Field label="Largo" help="Patas (clic en el piso) y perfiles libres. Los que van de un perfil al de enfrente toman el largo justo. Después de colocarlo podés escribir el largo exacto.">
-        <NumInput value={freeLength} min={20} step={10} unit="mm" onChange={(v) => setFreeLength(Math.max(20, v ?? 20))} />
+      <Field label="Largo" help="Vacío = automático: sale chiquito, como un cubo (40 mm en un 40×40, 20 mm en un 20×20). Los que bajan hasta el piso o van de un perfil al de enfrente toman el largo justo. Después de colocarlo escribís el largo exacto (Enter) o lo estirás con la flecha.">
+        <NumInput value={freeLength} allowNull placeholder={`auto: ${cube}`} width={110} min={5} step={10} unit="mm" onChange={(v) => setFreeLength(v == null ? null : Math.max(5, v))} />
       </Field>
       <Field label="Dirección" wide help="Automático: sale de la cara o va al perfil de enfrente. Las otras lo ponen en esa dirección, acostado sobre la cara o parado. Tecla G cambia, V invierte.">
         <div className="row" style={{ gap: 3, flexWrap: 'wrap' }}>

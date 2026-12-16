@@ -39,6 +39,7 @@ const GROUPS: [string, [string, string][]][] = [
   [
     'Ver',
     [
+      ['0 o Inicio', 'Reiniciar vista: ver todo el mueble de nuevo'],
       ['1 · 2 · 3 · 4 · 5', 'Iso · Frente · Lateral · Superior · Posterior'],
       ['F o doble clic', 'Acercarse a lo seleccionado'],
       ['X', 'Transparente (ver herrajes por dentro)'],

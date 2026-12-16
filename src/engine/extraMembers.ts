@@ -303,15 +303,44 @@ function applyReach(def: ExtraMember, g: BridgeGeometry, members: RawMember[], c
   return { ...g, member: { ...m, start, length: L, ends }, joints: [...g.joints, joint], length: L };
 }
 
+/**
+ * Perfil nuevo vertical que baja: llega solo hasta el piso (queda como pata). Si no hay piso abajo,
+ * queda como estaba (y sin "hasta").
+ */
+function autoFloor(def: Omit<ExtraMember, 'id'>, g: BridgeGeometry, members: RawMember[], cat: Catalog, spec: JointSpec): BridgeGeometry {
+  if (g.member.axis !== 'z' || (def.sign ?? 1) > 0 || def.to) return g;
+  const r = applyReach({ ...def, id: 'preview', to: FLOOR }, g, members, cat, spec, -1);
+  if (r === g) return g;
+  def.to = FLOOR;
+  return r;
+}
+
+/** Nada atraviesa el piso: lo que baja se corta en el piso (o, si es una pieza suelta, se sube hasta él). */
+function clampFloor(g: BridgeGeometry, members: RawMember[], ctx: ExtraCtx, move: boolean): BridgeGeometry {
+  const m = g.member;
+  if (m.axis !== 'z') return g;
+  const fz = ctx.floor?.z ?? floorZ(members);
+  if (m.start[2] >= fz - 0.5) return g;
+  const start: Vec3 = [...m.start];
+  start[2] = fz;
+  if (move) return { ...g, member: { ...m, start } };
+  const top = m.start[2] + m.length;
+  if (top - fz < 5) return g;
+  return { ...g, member: { ...m, start, length: top - fz }, length: top - fz };
+}
+
 export function resolveExtra(def: ExtraMember, members: RawMember[], cat: Catalog, spec: JointSpec, label: string, ctx: ExtraCtx = {}) {
-  if (def.kind === 'fijo') return resolveFixed(def, members, cat, label, ctx);
+  if (def.kind === 'fijo') {
+    const g = resolveFixed(def, members, cat, label, ctx);
+    return 'error' in g ? g : clampFloor(g, members, ctx, true);
+  }
   if (def.kind === 'extremo') {
     const g = resolveEndCap(def, members, cat, spec, label, ctx);
-    return 'error' in g ? g : applyReach(def, g, members, cat, spec, def.sign ?? 1);
+    return 'error' in g ? g : clampFloor(applyReach(def, g, members, cat, spec, def.sign ?? 1), members, ctx, false);
   }
   if (def.kind === 'libre') {
     const g = resolveFree(def, members, cat, spec, label, ctx);
-    return 'error' in g ? g : applyReach(def, g, members, cat, spec, def.sign ?? 1);
+    return 'error' in g ? g : clampFloor(applyReach(def, g, members, cat, spec, def.sign ?? 1), members, ctx, false);
   }
   return resolveBridge(def, members, cat, spec, label);
 }
@@ -1053,9 +1082,10 @@ export function findBridgeCandidate(aKey: string, hit: Vec3, normal: Vec3, membe
     }
     const sgn: 1 | -1 = hit[axisIndex(bestAx)] - A.start[axisIndex(bestAx)] >= 0 ? 1 : -1;
     const def: Omit<ExtraMember, 'id'> = { a: A.key, b: '', dir: bestAx, pos: 0, offset: 0, profileId: profileId ?? null, orientation: 'canto', kind: 'extremo', end: endIdx, sign: sgn, length: freeLength };
-    const g = resolveEndCap({ ...def, id: 'preview' }, members.map((m) => (m.key === A.key ? { ...m, ends: [{ ...m.ends[0] }, { ...m.ends[1] }] as RawMember['ends'] } : m)), cat, spec, 'Nuevo perfil');
+    const ms = members.map((m) => (m.key === A.key ? { ...m, ends: [{ ...m.ends[0] }, { ...m.ends[1] }] as RawMember['ends'] } : m));
+    const g = resolveEndCap({ ...def, id: 'preview' }, ms, cat, spec, 'Nuevo perfil');
     if ('error' in g) return g;
-    return { def, geometry: g, targetKey: '' };
+    return { def, geometry: autoFloor(def, g, members, cat, spec), targetKey: '' };
   }
   const sign = normal[ni] >= 0 ? 1 : -1;
   const ax = A.axis;
@@ -1098,7 +1128,7 @@ export function findBridgeCandidate(aKey: string, hit: Vec3, normal: Vec3, membe
     const g = resolveFree({ ...def, id: 'preview' }, members, cat, spec, 'Nuevo perfil');
     if ('error' in g) return g;
     def.pos = Math.min(g.posMax, Math.max(g.posMin, pos));
-    return { def, geometry: g, targetKey: '' };
+    return { def, geometry: autoFloor(def, g, members, cat, spec), targetKey: '' };
   }
 
   const def: Omit<ExtraMember, 'id'> = { a: A.key, b: best.key, dir: n, pos, offset: 0, profileId: profileId ?? null, orientation: 'canto' };
@@ -1128,7 +1158,7 @@ export function findPanelPostCandidate(panel: Panel, hit: Vec3, normal: Vec3, me
   if ('error' in g) return g;
   def.pos = g.member.start[0] - panel.min[0];
   def.offset = g.member.start[1] - panel.min[1];
-  return { def, geometry: g, targetKey: '' };
+  return { def, geometry: autoFloor(def, g, members, cat, { method: 'tornillo-axial', bracketType: 'ninguna', bracketCount: 0 }), targetKey: '' };
 }
 
 export const unitVec = unit;

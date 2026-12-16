@@ -60,20 +60,71 @@ export default function CadControls() {
     const forward = () => camera.getWorldDirection(new THREE.Vector3());
 
     /** Tamaño y centro del mueble (para pasos mínimos y profundidad del fondo). */
+    // sólo las piezas: sin el piso invisible de "Agregar" ni marcas/ayudas (noPick), que lo agrandaban a
+    // decenas de metros y hacían que el zoom y el giro saltaran
+    const tmpBox = new THREE.Box3();
     const sceneInfo = () => {
       const root = scene.getObjectByName('mueble');
       const box = new THREE.Box3();
-      if (root) box.setFromObject(root);
+      if (root) {
+        root.updateWorldMatrix(true, true);
+        const walk = (o: THREE.Object3D) => {
+          if (!o.visible || o.userData.noPick) return;
+          const m = o as THREE.Mesh;
+          const any = o as unknown as { isLineSegments2?: boolean; isLine2?: boolean };
+          if (m.isMesh && m.geometry && !any.isLineSegments2 && !any.isLine2) {
+            tmpBox.makeEmpty();
+            if ((m as THREE.InstancedMesh).isInstancedMesh) {
+              const im = m as THREE.InstancedMesh;
+              if (!im.boundingBox) im.computeBoundingBox();
+              if (im.boundingBox) tmpBox.copy(im.boundingBox);
+            } else {
+              if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+              if (m.geometry.boundingBox) tmpBox.copy(m.geometry.boundingBox);
+            }
+            if (!tmpBox.isEmpty()) box.union(tmpBox.applyMatrix4(m.matrixWorld));
+          }
+          for (const c of o.children) walk(c);
+        };
+        walk(root);
+      }
       if (box.isEmpty()) return { center: controls?.target.clone() ?? new THREE.Vector3(), size: 1000 };
-      return { center: box.getCenter(new THREE.Vector3()), size: Math.max(200, box.getSize(new THREE.Vector3()).length()) };
+      return { center: box.getCenter(new THREE.Vector3()), size: Math.min(60000, Math.max(200, box.getSize(new THREE.Vector3()).length())) };
     };
 
+    /** altura del piso en three (Y): abajo del mueble */
+    let floorCache = { t: 0, y: 0 };
+    const floorY = () => {
+      const now = performance.now();
+      if (now - floorCache.t > 500) {
+        const root = scene.getObjectByName('mueble');
+        let y = 0;
+        if (root) {
+          const b = new THREE.Box3();
+          root.traverseVisible((o) => {
+            const m = o as THREE.Mesh;
+            if (m.isMesh && !o.userData.noPick && m.geometry) {
+              if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+              if (m.geometry.boundingBox) b.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld));
+            }
+          });
+          if (!b.isEmpty()) y = Math.min(0, b.min.y);
+        }
+        floorCache = { t: now, y };
+      }
+      return floorCache.y;
+    };
     const hitPoint = (clientX: number, clientY: number): THREE.Vector3 | null => {
       setRay(clientX, clientY);
       const root = scene.getObjectByName('mueble');
       if (!root) return null;
       const meshes: THREE.Mesh[] = [];
+      const skip = (o: THREE.Object3D) => {
+        for (let x: THREE.Object3D | null = o; x && x !== root; x = x.parent) if (x.userData.noPick) return true;
+        return false;
+      };
       root.traverseVisible((o) => {
+        if (skip(o)) return;
         const m = o as THREE.Mesh;
         const any = o as unknown as { isLineSegments2?: boolean; isLine2?: boolean; isInstancedMesh?: boolean };
         if (m.isMesh && !o.userData.noPick && !any.isLineSegments2 && !any.isLine2) meshes.push(m);
@@ -92,15 +143,23 @@ export default function CadControls() {
     /** Punto bajo el mouse: pieza, o si no, el fondo a la profundidad del mueble. */
     const pointUnderMouse = (clientX: number, clientY: number): { p: THREE.Vector3; hit: boolean } => {
       const h = hitPoint(clientX, clientY);
-      if (h) return { p: h, hit: true };
       const { center, size } = sceneInfo();
+      // un punto absurdamente lejos (casi en el horizonte) no sirve de pivote: se usa el fondo
+      if (h && h.distanceTo(center) < size * 2) return { p: h, hit: true };
       const f = forward();
       let depth = center.clone().sub(camera.position).dot(f);
       if (!(depth > size * 0.05)) depth = Math.max(size * 0.3, controls ? controls.target.clone().sub(camera.position).dot(f) : size);
       setRay(clientX, clientY);
+      // en el piso (si se apunta al piso cerca del mueble)
+      const ground = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -floorY()), new THREE.Vector3());
+      if (ground && ground.distanceTo(center) < size * 1.2) return { p: ground, hit: false };
       const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(f, camera.position.clone().addScaledVector(f, depth));
       const out = new THREE.Vector3();
-      return { p: ray.ray.intersectPlane(plane, out) ?? camera.position.clone().addScaledVector(ray.ray.direction, depth), hit: false };
+      const p = ray.ray.intersectPlane(plane, out) ?? camera.position.clone().addScaledVector(ray.ray.direction, depth);
+      // nunca un pivote lejos del mueble (giraría "volando")
+      const off = p.clone().sub(center);
+      if (off.length() > size * 0.75) p.copy(center).addScaledVector(off.normalize(), size * 0.75);
+      return { p, hit: false };
     };
 
     /** Deja el objetivo sobre el eje de la vista, a la profundidad dada. */
@@ -224,6 +283,8 @@ export default function CadControls() {
       setTimeout(() => useStore.getState().addHint === `Vista: ${viewName(nEye)}` && useStore.getState().setAddHint(null), 1200);
     };
     let drag: Drag | null = null;
+    let wasLocked = false;
+    let lockSettle = 0;
     const up = new THREE.Vector3(0, 1, 0);
     // táctil: un dedo gira, dos dedos acercan (pellizco) y desplazan
     const touches = new Map<number, { x: number; y: number }>();
@@ -251,7 +312,10 @@ export default function CadControls() {
       }
       // Shift + arrastrar con el izquierdo: recuadro de selección (lo maneja BoxSelect)
       if (e.button === 0 && e.shiftKey && useStore.getState().tool === 'seleccionar') return;
-      if (e.button === 0) drag = { mode: 'orbit', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: 0 };
+      if (e.button === 0) {
+        drag = { mode: 'orbit', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: 0 };
+        wasLocked = document.pointerLockElement === el;
+      }
       else if (e.button === 2 && (e.altKey || e.shiftKey)) {
         e.preventDefault();
         const h = hitPoint(e.clientX, e.clientY);
@@ -327,10 +391,22 @@ export default function CadControls() {
       if (drag.mode === 'orbit') {
         // con el mouse bloqueado sólo hay movementX; en táctil/lápiz se calcula
         const locked = document.pointerLockElement === el;
-        const mx = locked ? e.movementX || 0 : e.clientX - last.x;
-        const my = locked ? e.movementY || 0 : e.clientY - last.y;
+        // al bloquear el puntero algunos navegadores mandan un primer movimiento enorme: se recorta
+        // (el salto que "pierde" el mueble): se ignoran los primeros eventos tras bloquear y se recorta el resto
+        const lim = (v: number) => Math.max(-60, Math.min(60, v));
+        let mx = lim(locked ? e.movementX || 0 : e.clientX - last.x);
+        let my = lim(locked ? e.movementY || 0 : e.clientY - last.y);
         last.x = e.clientX;
         last.y = e.clientY;
+        if (locked !== wasLocked) {
+          wasLocked = locked;
+          lockSettle = 2;
+        }
+        if (lockSettle > 0) {
+          lockSettle--;
+          mx = 0;
+          my = 0;
+        }
         const depthBefore = drag.pivot.clone().sub(camera.position).dot(forward());
         rotateAround(drag.pivot, new THREE.Quaternion().setFromAxisAngle(up, -mx * 0.006));
         const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);

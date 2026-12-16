@@ -125,8 +125,8 @@ interface State {
   /** copiar de otra pieza: se espera el clic sobre la pieza origen */
   copyPick: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' | 'tabla' } | null;
   setCopyPick: (c: { target: string | string[]; what: 'largo' | 'todo' | 'hasta' | 'tabla' } | null) => void;
-  /** largo con el que se crean los perfiles libres (recuerda el último usado) */
-  freeLength: number;
+  /** largo con el que se crean los perfiles libres; null = automático, como un cubo (largo = medida del perfil) */
+  freeLength: number | null;
   /** ＋ Perfil: dirección del perfil nuevo ('auto' = como siempre: sale de la cara o va al de enfrente) */
   addDir: 'auto' | 'x' | 'y' | 'z';
   addFlip: boolean;
@@ -158,7 +158,7 @@ interface State {
   setMoveMode: (on: boolean) => void;
   setMarkAll: (on: boolean) => void;
   setTablaMode: (m: 'auto' | 'puntos' | 'entre') => void;
-  setFreeLength: (n: number) => void;
+  setFreeLength: (n: number | null) => void;
   addHint: string | null;
   /** vista previa pasajera (al pasar el mouse por una opción): no se guarda ni entra en el historial */
   preview: ((p: Project) => Project) | null;
@@ -578,7 +578,7 @@ export const useStore = create<State>()(
       moving: null,
       setMoving: (moving) => set({ moving }),
       tool: 'seleccionar',
-      freeLength: 400,
+      freeLength: null,
       addDir: 'auto',
       addFlip: false,
       snapGuide: null,
@@ -618,7 +618,7 @@ export const useStore = create<State>()(
       newProject: (typologyId) => {
         const p = newProjectFromTypology(typologyId);
         p.saved = snapshotOf(p);
-        set((s) => ({ projects: [...s.projects, p], currentId: p.id, selection: null, view: 'diseno', ...(getTypology(typologyId).blank ? { tool: 'agregar' as const, freeLength: 720 } : {}) }));
+        set((s) => ({ projects: [...s.projects, p], currentId: p.id, selection: null, view: 'diseno', ...(getTypology(typologyId).blank ? { tool: 'agregar' as const, freeLength: null } : {}) }));
       },
       openProject: (id) => set({ currentId: id, selection: null, view: 'diseno' }),
       duplicateProject: (id, asVariant) => {
@@ -676,9 +676,9 @@ export const useStore = create<State>()(
           const prev = s.projects.find((p) => p.baseOf === typologyId);
           if (prev) {
             const p = { ...fresh, id: prev.id, variantGroup: prev.variantGroup ?? prev.id, createdAt: prev.createdAt };
-            return { projects: s.projects.map((x) => (x.id === prev.id ? p : x)), currentId: prev.id, selection: null, view: 'diseno', ...(t.blank ? { tool: 'agregar' as const, freeLength: 720 } : {}) };
+            return { projects: s.projects.map((x) => (x.id === prev.id ? p : x)), currentId: prev.id, selection: null, view: 'diseno', ...(t.blank ? { tool: 'agregar' as const, freeLength: null } : {}) };
           }
-          return { projects: [...s.projects, fresh], currentId: fresh.id, selection: null, view: 'diseno', ...(t.blank ? { tool: 'agregar' as const, freeLength: 720 } : {}) };
+          return { projects: [...s.projects, fresh], currentId: fresh.id, selection: null, view: 'diseno', ...(t.blank ? { tool: 'agregar' as const, freeLength: null } : {}) };
         });
       },
       saveCurrent: () => {
