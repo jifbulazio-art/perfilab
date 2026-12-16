@@ -44,8 +44,8 @@ describe('perfil nuevo que baja: llega solo al piso', () => {
 
   it('una pieza suelta no atraviesa el piso', () => {
     const q = structuredClone(p);
-    q.extraMembers = [{ id: 'z1', kind: 'fijo', a: '', b: '', dir: 'z', pos: 0, offset: 0, profileId: rail.profileId, orientation: 'canto', start: [0, 0, fz - 100], length: 300, widthAxis: 'x' }];
+    q.extraMembers = [{ id: 'z1', kind: 'fijo', a: '', b: '', dir: 'z', pos: 0, offset: 0, profileId: rail.profileId, orientation: 'canto', start: [0, 0, -100], length: 300, widthAxis: 'x' }];
     const mm = buildModel(q, cat).assembly.members.find((x) => x.key === 'extra-z1')!;
-    expect(mm.start[2]).toBeCloseTo(fz, 0);
+    expect(mm.start[2]).toBeCloseTo(0, 0); // apoya en el suelo
   });
 });

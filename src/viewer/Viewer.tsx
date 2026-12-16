@@ -926,10 +926,11 @@ export default function Viewer({ model }: { model: Model }) {
       return setAddHint(`Cajón en un hueco de ${Math.round(dcand.max[la] - dcand.min[la])} × ${Math.round(dcand.max[2] - dcand.min[2])} mm, ${Math.round(dcand.max[fa] - dcand.min[fa])} de profundidad · se abre hacia ${({ 'y-': 'adelante', 'y+': 'atrás', 'x-': 'la izquierda', 'x+': 'la derecha' } as const)[dcand.front]} · clic para agregarlo`);
     }
     if (tool !== 'agregar') return;
-    if (!cand && !model.assembly.members.length) return setAddHint('Escena vacía: pasá el mouse por el piso y hacé clic donde va la primera pata (se imanta cada 5 mm). El largo de la pata es el "Largo" de arriba; después la estirás con la flecha.');
+    if (!cand && !model.assembly.members.length) return setAddHint('Escena vacía: pasá el mouse por el piso y hacé clic donde va el primer perfil (crudo, sin pie). Parado por defecto; para acostarlo elegí Izq–Der o Adel–Atrás en el panel derecho (G cambia, V invierte). Después escribís el largo.');
     if (cand && !('error' in cand) && cand.fromKey === FLOOR_KEY) {
       const s = cand.geometry.member.start;
-      return setAddHint(`Pata nueva de ${Math.round(cand.geometry.member.length)} mm en X ${Math.round(s[0])} · Y ${Math.round(s[1])}${cand.targetKey ? ` (alineada con ${cand.targetKey})` : ''} · clic para ponerla`);
+      const gm = cand.geometry.member;
+      return setAddHint(`Perfil ${gm.axis === 'z' ? 'parado' : gm.axis === 'x' ? 'acostado izq–der' : 'acostado adel–atrás'} de ${Math.round(gm.length)} mm apoyado en el piso, en X ${Math.round(s[0])} · Y ${Math.round(s[1])}${cand.targetKey ? ` (alineado con ${cand.targetKey})` : ''} · clic para ponerlo · G parado/acostado · V invierte`);
     }
     if (cand && !('error' in cand) && cand.lie) {
       const g = cand.geometry.member;
@@ -937,7 +938,7 @@ export default function Viewer({ model }: { model: Model }) {
       const dirTxt = ({ x: ['hacia la izquierda', 'hacia la derecha'], y: ['hacia adelante', 'hacia atrás'], z: ['hacia abajo', 'hacia arriba'] } as const)[cand.lie.axis][cand.lie.sign > 0 ? 1 : 0];
       return setAddHint(`Perfil de ${Math.round(g.length)} mm sobre ${from}, ${dirTxt}${cand.lie.snaps.length ? ` · ${cand.lie.snaps.join(', ')}` : ''} · clic para ponerlo · V invierte el sentido · G cambia la dirección`);
     }
-    if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla), o sobre el piso para poner una pata nueva. Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Shift: forzar libre. Sobre la cara cortada (extremo): el nuevo sale perpendicular hacia el lado que apuntes.');
+    if (!cand) return setAddHint('Pasá el mouse sobre cualquier cara de un perfil (o sobre la tabla), o sobre el piso para apoyar un perfil (parado o acostado: G). Si hay un perfil paralelo enfrente, el nuevo va hasta él; si no, sale libre. Shift: forzar libre. Sobre la cara cortada (extremo): el nuevo sale perpendicular hacia el lado que apuntes.');
     if ('error' in cand) return setAddHint(`No se puede: ${cand.error}.`);
     const g = cand.geometry.member;
     const from = model.assembly.members.find((m) => m.key === cand.def.a)?.id ?? model.assembly.panels.find((pn) => pn.key === cand.def.a)?.id;
@@ -1027,16 +1028,22 @@ export default function Viewer({ model }: { model: Model }) {
     if (tool === 'agregar' && h && cand && cand.fromKey === h.key) memberCand(h.key, h.hit, h.nrm, h.shift);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addDir, addFlip, freeLength, newPid]);
-  /** piso (herramienta Agregar): pata nueva parada donde se apunta */
-  const floorZ = model.assembly.floorZ ?? 0;
+  /** piso (herramienta Agregar): perfil nuevo apoyado donde se apunta */
+  const lastFloor = useRef<{ x: number; y: number } | null>(null);
   const onFloorMove = (e: ThreeEvent<PointerEvent>) => {
     if (tool !== 'agregar' || flags.explode > 0) return;
     e.stopPropagation();
-    const legP = catalog.profiles.find((p) => p.id === newPid) ?? catalog.profiles.find((p) => p.id === (project.params.profiles as { legs?: string } | undefined)?.legs) ?? catalog.profiles.find((p) => p.id === model.assembly.members[0]?.profileId) ?? catalog.profiles[0];
+    lastFloor.current = { x: e.point.x, y: -e.point.z };
+    floorCand(e.point.x, -e.point.z);
+  };
+  /** perfil nuevo apoyado en el piso: crudo (sin pie; el nivelador o tapón se elige después).
+   *  Parado (automático / vertical) o acostado si se eligió Izq–Der o Adel–Atrás (G cambia, V invierte). */
+  const floorCand = (px: number, py: number) => {
+    const legP = catalog.profiles.find((p) => p.id === newPid) ?? catalog.profiles.find((p) => p.id === model.assembly.members[0]?.profileId) ?? catalog.profiles.find((p) => p.id === (project.params.profiles as { legs?: string } | undefined)?.legs) ?? catalog.profiles[0];
     const hw = legP.width / 2;
-    let x = Math.round(e.point.x / 5) * 5;
-    let y = Math.round(-e.point.z / 5) * 5;
-    // se imanta a la línea de otras patas y bajo los extremos de los perfiles horizontales
+    let x = Math.round(px / 5) * 5;
+    let y = Math.round(py / 5) * 5;
+    // se imanta a la línea de otras piezas paradas y bajo los extremos de los perfiles horizontales
     const xs: [number, string][] = [];
     const ys: [number, string][] = [];
     for (const m of model.assembly.members) {
@@ -1051,19 +1058,30 @@ export default function Viewer({ model }: { model: Model }) {
     if (nx) x = nx[0];
     if (ny) y = ny[0];
     const L = lenFor(legP.id);
-    const def: Omit<ExtraMember, 'id'> = { kind: 'fijo', a: '', b: '', dir: 'z', pos: 0, offset: 0, profileId: legP.id, orientation: 'canto', start: [x, y, floorZ], length: L, widthAxis: 'x', role: 'pata', label: 'Pata', to: '@piso' };
+    const lay = addDir === 'x' || addDir === 'y' ? addDir : null;
+    const axis = lay ?? 'z';
+    const widthAxis = lay === 'x' ? 'y' : 'x';
+    const ext = sectionExtents({ axis, widthAxis }, legP);
+    const start: Vec3 = [x, y, lay ? ext.z / 2 : 0];
+    if (lay && addFlip) start[lay === 'x' ? 0 : 1] -= L;
+    const def: Omit<ExtraMember, 'id'> = { kind: 'fijo', a: '', b: '', dir: axis, pos: 0, offset: 0, profileId: legP.id, orientation: 'canto', start: [...start], length: L, widthAxis, role: 'refuerzo', label: 'Perfil' };
     const free = { kind: 'libre' as const, cap: false, covered: false };
-    const member = { key: 'nuevo', role: 'pata' as const, label: 'Pata', profileId: legP.id, axis: 'z' as const, start: [x, y, floorZ] as Vec3, length: L, widthAxis: 'x' as const, optional: true, group: 'Agregados', ends: [free, free] as [typeof free, typeof free] };
+    const member = { key: 'nuevo', role: 'refuerzo' as const, label: 'Perfil', profileId: legP.id, axis, start, length: L, widthAxis, optional: true, group: 'Agregados', ends: [free, free] as [typeof free, typeof free] };
     const al = [...new Set([nx?.[1], ny?.[1]].filter(Boolean))].join(', ');
     setCand({ def, geometry: { member, joints: [], posMin: 0, posMax: 0, length: L }, targetKey: al, fromKey: FLOOR_KEY } as typeof cand);
   };
+  useEffect(() => {
+    const f = lastFloor.current;
+    if (tool === 'agregar' && f && cand && cand.fromKey === FLOOR_KEY) floorCand(f.x, f.y);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addDir, addFlip, freeLength, newPid]);
   const onFloorClick = (e: ThreeEvent<MouseEvent>) => {
     if (tool !== 'agregar' || !cand || 'error' in cand || cand.fromKey !== FLOOR_KEY || !clickAllowed()) return;
     e.stopPropagation();
     const id = addExtra(cand.def);
     setCand(null);
     select({ kind: 'member', key: `extra-${id}` });
-    placedLength(cand.def, id, cand.lie?.sign);
+    placedLength(cand.def, id, cand.def.dir !== 'z' && addFlip ? -1 : undefined);
   };
   const onPanelMove = (pn: Panel) => (e: ThreeEvent<PointerEvent>) => {
     if (rotationOf(project, pn.key)?.angle) return;
@@ -1405,7 +1423,7 @@ export default function Viewer({ model }: { model: Model }) {
           );
         })()}
         {tool === 'agregar' && flags.explode === 0 && (
-          <mesh userData={{ noPick: true }} position={[center[0], center[1], floorZ - 0.2]} onPointerMove={onFloorMove} onPointerOut={() => setCand((c) => (c && c.fromKey === FLOOR_KEY ? null : c))} onClick={onFloorClick}>
+          <mesh userData={{ noPick: true }} position={[center[0], center[1], -0.2]} onPointerMove={onFloorMove} onPointerOut={() => setCand((c) => (c && c.fromKey === FLOOR_KEY ? null : c))} onClick={onFloorClick}>
             <planeGeometry args={[40000, 40000]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />
           </mesh>

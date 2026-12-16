@@ -242,7 +242,7 @@ export default function LeftPanel({ model }: { model: Model }) {
           <div className="small" style={{ marginTop: 8, padding: '6px 8px', background: '#16262a', border: '1px solid #1f5a52', borderRadius: 4, lineHeight: 1.5 }}>
             {typ.blank && (
               <div style={{ marginBottom: 6 }}>
-                <b style={{ color: '#4cd9b0' }}>Estructura en blanco.</b> Con <b>＋ Perfil</b>: clic en el piso pone una pata (del largo elegido arriba, se imanta a la línea de las otras); clic en la cara de un perfil saca otro desde ahí (hasta el de enfrente o libre). Después cada pieza se estira con su flecha o se mueve con M.
+                <b style={{ color: '#4cd9b0' }}>Estructura en blanco.</b> Con <b>＋ Perfil</b>: clic en el piso apoya un perfil crudo, parado o acostado (dirección en el panel derecho; se imanta a la línea de los otros); clic en la cara de un perfil saca otro desde ahí (hasta el de enfrente o libre). Después cada pieza se estira con su flecha o se mueve con M.
               </div>
             )}
             <b style={{ color: '#4cd9b0' }}>Edición pieza por pieza.</b> Cada perfil y cada tabla es independiente: seleccionalo y editalo en el panel derecho (largo, posición, perfil, pata, tabla calada o apoyada…). Las uniones se arman solas donde una pieza toca a otra. Acá queda sólo lo general.

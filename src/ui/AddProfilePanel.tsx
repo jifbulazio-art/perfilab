@@ -80,7 +80,7 @@ export default function AddProfilePanel({ model }: { model: Model }) {
           )}
         </div>
       </Field>
-      <div className="small muted">Clic en el piso: pata parada. Clic en la cara de un perfil: sale desde ahí (hasta el de enfrente, o libre con Shift). Clic sobre una tabla: poste parado encima. Esc para salir.</div>
+      <div className="small muted">Clic en el piso: perfil crudo apoyado (sin pie; el nivelador o tapón lo elegís después en sus extremos). Parado con Automático/Vertical, acostado con Izq–Der o Adel–Atrás. Clic en la cara de un perfil: sale desde ahí (hasta el de enfrente, o libre con Shift). Clic sobre una tabla: poste parado encima. Esc para salir.</div>
     </Section>
   );
 }

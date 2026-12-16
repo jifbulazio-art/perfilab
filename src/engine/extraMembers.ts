@@ -316,10 +316,11 @@ function autoFloor(def: Omit<ExtraMember, 'id'>, g: BridgeGeometry, members: Raw
 }
 
 /** Nada atraviesa el piso: lo que baja se corta en el piso (o, si es una pieza suelta, se sube hasta él). */
-function clampFloor(g: BridgeGeometry, members: RawMember[], ctx: ExtraCtx, move: boolean): BridgeGeometry {
+function clampFloor(g: BridgeGeometry, move: boolean): BridgeGeometry {
   const m = g.member;
   if (m.axis !== 'z') return g;
-  const fz = ctx.floor?.z ?? floorZ(members);
+  // el suelo (z = 0): las patas con nivelador o tapón arrancan más arriba, pero una pieza cruda puede apoyar en el suelo
+  const fz = 0;
   if (m.start[2] >= fz - 0.5) return g;
   const start: Vec3 = [...m.start];
   start[2] = fz;
@@ -332,15 +333,15 @@ function clampFloor(g: BridgeGeometry, members: RawMember[], ctx: ExtraCtx, move
 export function resolveExtra(def: ExtraMember, members: RawMember[], cat: Catalog, spec: JointSpec, label: string, ctx: ExtraCtx = {}) {
   if (def.kind === 'fijo') {
     const g = resolveFixed(def, members, cat, label, ctx);
-    return 'error' in g ? g : clampFloor(g, members, ctx, true);
+    return 'error' in g ? g : clampFloor(g, true);
   }
   if (def.kind === 'extremo') {
     const g = resolveEndCap(def, members, cat, spec, label, ctx);
-    return 'error' in g ? g : clampFloor(applyReach(def, g, members, cat, spec, def.sign ?? 1), members, ctx, false);
+    return 'error' in g ? g : clampFloor(applyReach(def, g, members, cat, spec, def.sign ?? 1), false);
   }
   if (def.kind === 'libre') {
     const g = resolveFree(def, members, cat, spec, label, ctx);
-    return 'error' in g ? g : clampFloor(applyReach(def, g, members, cat, spec, def.sign ?? 1), members, ctx, false);
+    return 'error' in g ? g : clampFloor(applyReach(def, g, members, cat, spec, def.sign ?? 1), false);
   }
   return resolveBridge(def, members, cat, spec, label);
 }

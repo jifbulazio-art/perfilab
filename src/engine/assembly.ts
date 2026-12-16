@@ -28,7 +28,8 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   let gen = typ.generate(project.params, catalog, { removed });
   // piso y pie de las patas (para patas sueltas que llegan al piso)
   const leg0 = gen.members.filter((m) => m.role === 'pata' && m.axis === 'z').sort((a, b) => a.start[2] - b.start[2])[0];
-  const floor = leg0 ? { z: leg0.start[2], end: { ...leg0.ends[0] } } : undefined;
+  // estructura en blanco: no hay patas de la tipología (el piso es el suelo y las piezas van crudas, sin pie)
+  const floor = leg0 && !typ.blank ? { z: leg0.start[2], end: { ...leg0.ends[0] } } : undefined;
   const genLook = gen.panels[0]?.look;
   const genMat = gen.panels[0]?.materialId;
   // diseño aceptado: la tipología ya no genera piezas; sólo aporta la terminación general

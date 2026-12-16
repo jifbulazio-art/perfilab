@@ -26,6 +26,8 @@ import { buildModel } from '../engine/model';
 import { betweenPanelDef, extraGlassGap, isRectOutline } from '../engine/extraMembers';
 import { panelFace, panelThickness, planeAxes, sectionExtents } from '../domain/geometry';
 import { ownGeometryPatch } from '../engine/panelEdit';
+import { reorient } from '../engine/reorient';
+import { memberToFixed } from '../engine/freeze';
 import { shapeAllowed } from '../engine/panelShape';
 
 function SectionPreview({ p, size = 120 }: { p: ProfileModel; size?: number }) {
@@ -587,6 +589,7 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
           step={10}
         />
       </Field>
+      {libre && <OrientRow m={m} def={def} />}
       {libre && (
         <div className="row" style={{ gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
           <button className="btn sm" title="Hacé clic después en la pieza contra la que tiene que llegar: el largo se ajusta solo y la sigue si cambian las medidas. También podés arrastrar la bolita naranja del extremo en el 3D." onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'hasta' })}>
@@ -648,6 +651,38 @@ const AX_NAMES: Record<'x' | 'y' | 'z', string> = { x: 'izquierda → derecha', 
 const ROLE_NAMES: Record<string, string> = { pata: 'Pata', 'larguero-superior': 'Larguero superior', 'travesano-superior': 'Travesaño superior', 'larguero-inferior': 'Larguero inferior', 'travesano-inferior': 'Travesaño inferior', refuerzo: 'Refuerzo / otro' };
 
 /** Pieza suelta: todo lo suyo se edita acá (no depende de ninguna otra). */
+/** Girar la pieza: parada o acostada (apoyada donde estaba, con el mismo largo). */
+function OrientRow({ m, def }: { m: Member; def: import('../domain/types').ExtraMember }) {
+  const catalog = useStore((s) => s.catalog);
+  const update = useStore((s) => s.updateExtraMember);
+  const p = catalog.profiles.find((x) => x.id === m.profileId);
+  if (!p) return null;
+  const go = (axis: 'x' | 'y' | 'z') => {
+    if (axis === m.axis) return;
+    const r = reorient(m, p, axis);
+    const leg = m.role === 'pata' && axis !== 'z';
+    const fixed = memberToFixed({ ...m, axis, start: r.start, widthAxis: r.widthAxis, role: leg ? 'refuerzo' : m.role, label: def.label ?? (leg ? 'Perfil' : m.label) }, def.id);
+    update(def.id, { ...fixed, to: undefined, end: undefined, sign: undefined, base: undefined });
+    toast(axis === 'z' ? 'Pieza parada' : `Pieza acostada (${AX_NAMES[axis]})`);
+  };
+  const opts: ['x' | 'y' | 'z', string][] = [
+    ['z', '↕ Parada'],
+    ['x', '↔ Acostada izq–der'],
+    ['y', '⤢ Acostada adel–atrás'],
+  ];
+  return (
+    <Field label="Orientación" wide help="Gira la pieza: queda apoyada en el mismo lugar (misma esquina de abajo) y con el mismo largo. Acostada, el lado ancho del perfil queda abajo.">
+      <div className="row" style={{ gap: 3, flexWrap: 'wrap' }}>
+        {opts.map(([a, l]) => (
+          <button key={a} className={`btn sm ${m.axis === a ? 'on' : ''}`} onClick={() => go(a)}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </Field>
+  );
+}
+
 function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/types').ExtraMember; model: Model }) {
   const update = useStore((s) => s.updateExtraMember);
   const [side, setSide] = useState<'1' | '0' | 'ambos'>('1');
@@ -668,6 +703,7 @@ function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/type
       <Field label="Nombre" wide>
         <input className="inp" value={def.label ?? m.label} onChange={(e) => update(def.id, { label: e.target.value })} />
       </Field>
+      <OrientRow m={m} def={def} />
       <Field label="Tipo" help="Define qué uniones lleva por defecto y cómo se calcula (las patas llevan el pie elegido en el panel izquierdo).">
         <ActSelect className="inp" value={def.role ?? 'refuerzo'} onChange={(e) => update(def.id, { role: e.target.value as Member['role'] })}>
           {Object.entries(ROLE_NAMES).map(([k, v]) => (

@@ -22,7 +22,7 @@ export const TYPOLOGIES: Typology[] = [
     id: 'personalizada',
     name: 'Estructura personalizada (en blanco)',
     category: 'Libre',
-    description: 'Arrancás con la escena vacía y armás la estructura pieza por pieza: patas con clic en el piso y caños desde cualquier cara, del largo que quieras.',
+    description: 'Arrancás con la escena vacía y armás la estructura pieza por pieza: perfiles apoyados en el piso (parados o acostados) y caños desde cualquier cara, del largo que quieras.',
     blank: true,
   },
 ];
