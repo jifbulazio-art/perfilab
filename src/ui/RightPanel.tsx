@@ -196,6 +196,7 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
         <ColorField value={(() => { const cs = new Set(ms.map((m) => project.memberColors?.[m.key] ?? '')); return cs.size === 1 ? [...cs][0] : ''; })()} onChange={(c) => ms.forEach((m) => st.setMemberColor(m.key, c))} />
       </Field>
       <GroupLength ms={ms} />
+      {ms.some((m) => m.axis === 'z' && m.key.startsWith('extra-')) && <LegTools ms={ms} />}
       <div className="small muted" style={{ margin: '4px 0 8px' }}>
         Mover todas juntas: <b>M</b> (o el botón) y arrastrá las flechas. Estirar: tirá de la punta de cualquiera y las paralelas se estiran lo mismo.
       </div>
@@ -590,6 +591,7 @@ function ExtraEditor({ m, model }: { m: Member; model: Model }) {
         />
       </Field>
       {libre && <OrientRow m={m} def={def} />}
+      {libre && m.axis === 'z' && m.role === 'pata' && <LegTools ms={[m]} />}
       {libre && (
         <div className="row" style={{ gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
           <button className="btn sm" title="Hacé clic después en la pieza contra la que tiene que llegar: el largo se ajusta solo y la sigue si cambian las medidas. También podés arrastrar la bolita naranja del extremo en el 3D." onClick={() => useStore.getState().setCopyPick({ target: m.key, what: 'hasta' })}>
@@ -683,6 +685,60 @@ function OrientRow({ m, def }: { m: Member; def: import('../domain/types').Extra
   );
 }
 
+const FOOT_NAMES: Record<string, string> = { nivelador: 'Nivelador roscado', tapon: 'Tapón plástico', ninguno: 'Sin pie (crudo)' };
+/** Patas (una o varias): que lleguen al piso y qué pie llevan (el general o uno propio). */
+function LegTools({ ms }: { ms: Member[] }) {
+  const project = useProject();
+  const updateMany = useStore((s) => s.updateExtraMembers);
+  const defs = ms
+    .filter((m) => m.axis === 'z')
+    .map((m) => ({ m, d: (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key) }))
+    .filter((x): x is { m: Member; d: import('../domain/types').ExtraMember } => !!x.d);
+  if (!defs.length) return null;
+  const general = String(project.params.footType ?? 'nivelador');
+  const feet = new Set(defs.map((x) => x.d.foot ?? ''));
+  const foot = feet.size === 1 ? [...feet][0] : 'mix';
+  const onFloor = defs.every((x) => x.m.role === 'pata');
+  const all = (f: (x: { m: Member; d: import('../domain/types').ExtraMember }) => Partial<import('../domain/types').ExtraMember>) => updateMany(Object.fromEntries(defs.map((x) => [x.d.id, f(x)])));
+  const n = defs.length;
+  return (
+    <>
+      {!onFloor && (
+        <div className="row" style={{ gap: 6, margin: '4px 0 6px' }}>
+          <button
+            className="btn sm"
+            title="Bajan hasta el piso (el extremo de arriba queda donde está), quedan como patas y llevan el pie"
+            onClick={() => {
+              all((x) => (x.d.kind === 'fijo' || (x.d.sign ?? 1) < 0 ? { to: '@piso', role: 'pata' } : { role: 'pata' }));
+              toast(n > 1 ? `${n} patas: llegan al piso` : 'Llega al piso: es pata');
+            }}
+          >
+            {n > 1 ? `Son patas: llegan al piso (${n})` : 'Es pata: llega al piso'}
+          </button>
+        </div>
+      )}
+      <Field label={n > 1 ? `Pie de las ${n} patas` : 'Pie'} wide help="Lo que va abajo de la pata, en el piso. «General» sigue al pie elegido en el panel izquierdo (Terminación); si no, esta pata lleva el suyo. Sólo en patas que llegan al piso.">
+        <select
+          className="inp"
+          value={foot === 'mix' ? 'mix' : foot}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === 'mix') return;
+            all((x) => ({ foot: v ? (v as 'nivelador' | 'tapon' | 'ninguno') : undefined, ...(x.d.kind === 'fijo' && x.m.role !== 'pata' ? { to: '@piso', role: 'pata' as const } : {}) }));
+            toast(v ? `${FOOT_NAMES[v]} en ${n > 1 ? `${n} patas` : 'esta pata'}` : 'Siguen al pie general');
+          }}
+        >
+          {foot === 'mix' && <option value="mix">(distintos)</option>}
+          <option value="">General: {FOOT_NAMES[general] ?? general}</option>
+          <option value="nivelador">{FOOT_NAMES.nivelador}</option>
+          <option value="tapon">{FOOT_NAMES.tapon}</option>
+          <option value="ninguno">{FOOT_NAMES.ninguno}</option>
+        </select>
+      </Field>
+    </>
+  );
+}
+
 function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/types').ExtraMember; model: Model }) {
   const update = useStore((s) => s.updateExtraMember);
   const [side, setSide] = useState<'1' | '0' | 'ambos'>('1');
@@ -715,9 +771,10 @@ function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/type
       </Field>
       {m.axis === 'z' && (
         <Field label="Llega al piso" help="Como pata: baja hasta el piso, lleva el pie (nivelador o tapón) y sigue si cambiás el pie. El extremo de arriba queda donde está.">
-          <Switch on={def.to === '@piso'} onChange={(on) => update(def.id, { to: on ? '@piso' : undefined, ...(on ? { role: 'pata' as const } : { start: [...m.start] as [number, number, number], length: m.length }) })} />
+          <Switch on={def.to === '@piso' || (m.role === 'pata' && !def.to && Math.abs(def.start?.[2] ?? 1) < 0.5)} onChange={(on) => update(def.id, { to: on ? '@piso' : undefined, ...(on ? { role: 'pata' as const } : { start: [...m.start] as [number, number, number], length: m.length }) })} />
         </Field>
       )}
+      {m.axis === 'z' && (def.to === '@piso' || m.role === 'pata') && <LegTools ms={[m]} />}
       <Field label="Largo">
         <NumInput value={r1(m.length)} unit="mm" step={10} min={5} onChange={(v) => v != null && v >= 5 && setLength(v)} />
       </Field>

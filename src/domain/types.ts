@@ -601,6 +601,8 @@ export interface ExtraMember {
   length?: number;
   /** perfiles libres: el extremo libre llega hasta la cara de esta pieza (y la sigue si cambian las medidas) */
   to?: string;
+  /** pie propio de esta pata (si llega al piso); sin definir = el pie general del diseño */
+  foot?: 'nivelador' | 'tapon' | 'ninguno';
   /** origen: una pieza (a = clave de pieza) o una tabla (a = clave de tabla; pos/offset = x/y desde su esquina) */
   base?: 'pieza' | 'tabla';
 }

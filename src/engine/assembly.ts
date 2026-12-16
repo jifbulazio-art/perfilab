@@ -9,7 +9,7 @@ import { buildDrawer, drawerWalls } from './drawers';
 import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
 import { contactAt, contactJoints } from './contacts';
-import { applyExtraMembers, resolveExtraPanels, type ExtraCtx } from './extraMembers';
+import { applyExtraMembers, resolveExtraPanels, type ExtraCtx, type FootType } from './extraMembers';
 import type { DrawerSlide, ExtraPanel, Panel, PanelLook } from '../domain/types';
 import { panelLook, type RectParams } from '../typologies/rectFrame';
 import type { JointSpec } from '../domain/types';
@@ -28,8 +28,13 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   let gen = typ.generate(project.params, catalog, { removed });
   // piso y pie de las patas (para patas sueltas que llegan al piso)
   const leg0 = gen.members.filter((m) => m.role === 'pata' && m.axis === 'z').sort((a, b) => a.start[2] - b.start[2])[0];
-  // estructura en blanco: no hay patas de la tipología (el piso es el suelo y las piezas van crudas, sin pie)
-  const floor = leg0 && !typ.blank ? { z: leg0.start[2], end: { ...leg0.ends[0] } } : undefined;
+  // pie general del diseño (panel izquierdo): lo llevan todas las patas que llegan al piso, salvo las que eligen otro
+  const fp = project.params as { footType?: FootType; levelers?: boolean; levelerHeight?: number; footCapHeight?: number };
+  const footType: FootType = fp.footType ?? (fp.levelers === false ? 'ninguno' : leg0 ? (leg0.ends[0].kind === 'nivelador' ? 'nivelador' : leg0.ends[0].kind === 'tapon' ? 'tapon' : 'ninguno') : 'ninguno');
+  const heights: Record<FootType, number> = { nivelador: Number(fp.levelerHeight ?? 10), tapon: Number(fp.footCapHeight ?? 4), ninguno: 0 };
+  const floor = leg0
+    ? { z: leg0.start[2], end: { ...leg0.ends[0] }, type: footType, heights }
+    : { z: heights[footType], end: footType === 'ninguno' ? { kind: 'libre' as const, cap: false, covered: false } : { kind: footType, cap: false, covered: false }, type: footType, heights };
   const genLook = gen.panels[0]?.look;
   const genMat = gen.panels[0]?.materialId;
   // diseño aceptado: la tipología ya no genera piezas; sólo aporta la terminación general
@@ -121,17 +126,6 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   });
   const members: Member[] = raw.map((m, i) => ({ ...m, ends: [{ ...m.ends[0] }, { ...m.ends[1] }], id: `P${String(i + 1).padStart(2, '0')}`, machining: [] }));
   const byKey = new Map(members.map((m) => [m.key, m]));
-
-  // perfiles agregados verticales que llegan al piso como las patas → llevan el mismo pie
-  const legs = members.filter((m) => m.role === 'pata' && m.axis === 'z');
-  if (legs.length) {
-    const floorZ = Math.min(...legs.map((m) => m.start[2]));
-    const footEnd = legs.find((m) => Math.abs(m.start[2] - floorZ) < 0.5)!.ends[0];
-    for (const m of members) {
-      if (!m.key.startsWith('extra-') || m.axis !== 'z') continue;
-      if (Math.abs(m.start[2] - floorZ) < 1 && m.ends[0].kind === 'libre') m.ends[0] = { ...footEnd };
-    }
-  }
 
   // ---------------------------------------------------------------- uniones
   const joints: Joint[] = [];
@@ -233,7 +227,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
 
   return {
     typologyId: typ.id,
-    floorZ: floor?.z ?? 0,
+    floorZ: floor.z,
     members,
     joints,
     panels,

@@ -110,7 +110,7 @@ export interface ExtraCtx {
   /** resuelve tablas agregadas a pedido (para perfiles parados sobre ellas) */
   lookupPanel?: (key: string, members: RawMember[]) => Panel | undefined;
   /** nivel del piso (abajo de las patas) y el pie que llevan, para las patas sueltas */
-  floor?: { z: number; end: RawMember['ends'][0] };
+  floor?: { z: number; end: RawMember['ends'][0]; type?: FootType; heights?: Record<FootType, number> };
 }
 
 /** Contorno rectangular alineado a los ejes (tabla común guardada como contorno). */
@@ -132,14 +132,15 @@ export function resolveFixed(def: ExtraMember, members: RawMember[], cat: Catalo
   const loose = { kind: 'libre' as const, cap: !!ctx.endCaps, covered: false };
   const ends = (def.ends ?? [loose, loose]).map((e) => (e.kind === 'tope' || e.kind === 'oculto' ? { ...loose } : { ...e })) as RawMember['ends'];
   let role = def.role ?? 'refuerzo';
-  if (def.to === FLOOR && axis === 'z') {
-    // pata: baja hasta el piso (y lleva el pie de las patas); el extremo de arriba queda donde está
-    const fz = ctx.floor?.z ?? floorZ(members);
+  // apoyada en el suelo (o marcada "llega al piso"): es pata y lleva su pie (el propio o el general);
+  // el extremo de arriba queda donde está
+  if (axis === 'z' && (def.to === FLOOR || (!def.to && Math.abs(start[2]) < 0.5))) {
+    const ft = footOf(def, ctx, members);
     const top = start[2] + length;
-    if (top - fz > 5) {
-      start[2] = fz;
-      length = top - fz;
-      if (ctx.floor) ends[0] = { ...ctx.floor.end };
+    if (top - ft.z > 5) {
+      start[2] = ft.z;
+      length = top - ft.z;
+      ends[0] = ft.end;
       role = 'pata';
     }
   }
@@ -251,6 +252,17 @@ export function resolveEndCap(def: ExtraMember, members: RawMember[], cat: Catal
   return { member, joints, posMin: 0, posMax: 0, length: L };
 }
 
+export type FootType = 'nivelador' | 'tapon' | 'ninguno';
+
+/** Pie de una pata que llega al piso: el propio de la pieza o el general. Devuelve dónde arranca el perfil y su extremo de abajo. */
+export function footOf(def: Pick<ExtraMember, 'foot'>, ctx: ExtraCtx, members: RawMember[]): { z: number; end: RawMember['ends'][0] } {
+  const f = ctx.floor;
+  if (!f) return { z: floorZ(members), end: { kind: 'libre', cap: !!ctx.endCaps, covered: false } };
+  if (!def.foot || !f.heights) return { z: f.z, end: { ...f.end } };
+  const end: RawMember['ends'][0] = def.foot === 'ninguno' ? { kind: 'libre', cap: !!ctx.endCaps, covered: false } : { kind: def.foot, cap: false, covered: false };
+  return { z: f.heights[def.foot], end };
+}
+
 /** `to` especial: el perfil vertical llega al piso, como las patas. */
 export const FLOOR = '@piso';
 
@@ -274,18 +286,20 @@ export function reachLength(axis: Axis, base: number, sign: 1 | -1, toKey: strin
 }
 
 /** Ajusta el perfil libre a su "hasta" (largo + unión con esa pieza). */
-function applyReach(def: ExtraMember, g: BridgeGeometry, members: RawMember[], cat: Catalog, spec: JointSpec, sign: 1 | -1): BridgeGeometry {
+function applyReach(def: ExtraMember, g: BridgeGeometry, members: RawMember[], cat: Catalog, spec: JointSpec, sign: 1 | -1, ctx?: ExtraCtx): BridgeGeometry {
   if (!def.to) return g;
   const m = g.member;
   const i = axisIndex(m.axis);
   const base = sign > 0 ? m.start[i] : m.start[i] + m.length;
   if (def.to === FLOOR) {
     // pata: baja hasta el mismo nivel que las patas del mueble (y lleva su mismo pie)
-    const fz = floorZ(members);
+    const ft = ctx ? footOf(def, ctx, members) : { z: floorZ(members), end: null };
+    const fz = ft.z;
     if (m.axis !== 'z' || sign > 0 || base - fz < 5) return g;
     const start: Vec3 = [...m.start];
     start[2] = fz;
-    return { ...g, member: { ...m, role: 'pata', start, length: base - fz }, length: base - fz };
+    const ends = [ft.end ? { ...ft.end } : { ...m.ends[0] }, { ...m.ends[1] }] as RawMember['ends'];
+    return { ...g, member: { ...m, role: 'pata', start, length: base - fz, ends }, length: base - fz };
   }
   const L = reachLength(m.axis, base, sign, def.to, members, cat);
   if (L == null) return g;
@@ -330,6 +344,19 @@ function clampFloor(g: BridgeGeometry, move: boolean): BridgeGeometry {
   return { ...g, member: { ...m, start, length: top - fz }, length: top - fz };
 }
 
+/** Perfil que sale de otra pieza y, con su largo, justo llega al piso (al nivel de las patas o al suelo): lleva el pie. */
+function landOnFloor(def: ExtraMember, g: BridgeGeometry, members: RawMember[], ctx: ExtraCtx): BridgeGeometry {
+  const m = g.member;
+  if (m.axis !== 'z' || def.to || !ctx.floor) return g;
+  const ft = footOf(def, ctx, members);
+  const z0 = m.start[2];
+  if (Math.abs(z0 - ctx.floor.z) > 1 && Math.abs(z0 - ft.z) > 1 && Math.abs(z0) > 0.5) return g;
+  const top = z0 + m.length;
+  if (top - ft.z < 5) return g;
+  const start: Vec3 = [m.start[0], m.start[1], ft.z];
+  return { ...g, member: { ...m, start, length: top - ft.z, role: 'pata', ends: [{ ...ft.end }, { ...m.ends[1] }] }, length: top - ft.z };
+}
+
 export function resolveExtra(def: ExtraMember, members: RawMember[], cat: Catalog, spec: JointSpec, label: string, ctx: ExtraCtx = {}) {
   if (def.kind === 'fijo') {
     const g = resolveFixed(def, members, cat, label, ctx);
@@ -337,11 +364,11 @@ export function resolveExtra(def: ExtraMember, members: RawMember[], cat: Catalo
   }
   if (def.kind === 'extremo') {
     const g = resolveEndCap(def, members, cat, spec, label, ctx);
-    return 'error' in g ? g : clampFloor(applyReach(def, g, members, cat, spec, def.sign ?? 1), false);
+    return 'error' in g ? g : clampFloor(landOnFloor(def, applyReach(def, g, members, cat, spec, def.sign ?? 1, ctx), members, ctx), false);
   }
   if (def.kind === 'libre') {
     const g = resolveFree(def, members, cat, spec, label, ctx);
-    return 'error' in g ? g : clampFloor(applyReach(def, g, members, cat, spec, def.sign ?? 1), false);
+    return 'error' in g ? g : clampFloor(landOnFloor(def, applyReach(def, g, members, cat, spec, def.sign ?? 1, ctx), members, ctx), false);
   }
   return resolveBridge(def, members, cat, spec, label);
 }

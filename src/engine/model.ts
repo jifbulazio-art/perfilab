@@ -45,7 +45,8 @@ export function newProjectFromTypology(typologyId: string, name?: string): Proje
     id,
     name: name ?? `${t.name} ${new Date().toLocaleDateString('es-AR')}`,
     typologyId: t.id,
-    params: t.defaults(),
+    // estructura en blanco: las patas arrancan crudas (sin pie); el pie se elige después en general o pata por pata
+    params: t.blank ? { ...t.defaults(), footType: 'ninguno' } : t.defaults(),
     jointOverrides: {},
     removed: [],
     purchase: {

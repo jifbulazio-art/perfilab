@@ -1064,7 +1064,7 @@ export default function Viewer({ model }: { model: Model }) {
     const ext = sectionExtents({ axis, widthAxis }, legP);
     const start: Vec3 = [x, y, lay ? ext.z / 2 : 0];
     if (lay && addFlip) start[lay === 'x' ? 0 : 1] -= L;
-    const def: Omit<ExtraMember, 'id'> = { kind: 'fijo', a: '', b: '', dir: axis, pos: 0, offset: 0, profileId: legP.id, orientation: 'canto', start: [...start], length: L, widthAxis, role: 'refuerzo', label: 'Perfil' };
+    const def: Omit<ExtraMember, 'id'> = { kind: 'fijo', a: '', b: '', dir: axis, pos: 0, offset: 0, profileId: legP.id, orientation: 'canto', start: [...start], length: L, widthAxis, role: lay ? 'refuerzo' : 'pata', label: lay ? 'Perfil' : 'Pata', ...(lay ? {} : { to: '@piso' }) };
     const free = { kind: 'libre' as const, cap: false, covered: false };
     const member = { key: 'nuevo', role: 'refuerzo' as const, label: 'Perfil', profileId: legP.id, axis, start, length: L, widthAxis, optional: true, group: 'Agregados', ends: [free, free] as [typeof free, typeof free] };
     const al = [...new Set([nx?.[1], ny?.[1]].filter(Boolean))].join(', ');
