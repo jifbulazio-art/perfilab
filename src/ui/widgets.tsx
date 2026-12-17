@@ -316,25 +316,36 @@ export const BASE_COLORS: { c: string; n: string }[] = [
   { c: '#6b4a32', n: 'Nogal' },
 ];
 
+let unhoverTimer: ReturnType<typeof setTimeout> | null = null;
+
 /** Cuadraditos de colores base + recientes + selector libre. */
 export function ColorField({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   const recent = useRecent();
   const pick = (c: string) => {
-    unhover();
+    unhover(true);
     onChange(c);
     pushRecent(c);
   };
   // vista previa en el 3D al pasar el mouse por una muestra (sin aplicarla)
   const hover = (c: string) => {
+    if (unhoverTimer) clearTimeout(unhoverTimer);
+    unhoverTimer = null;
     const st = useAppStore.getState();
     const p = dryRunProject(() => onChange(c));
     st.setPickOpen(true);
     st.setPreview(p && p !== st.current() ? () => p : null);
   };
-  const unhover = () => {
-    const st = useAppStore.getState();
-    st.setPreview(null);
-    st.setPickOpen(false);
+  // al pasar de una muestra a la siguiente no se vuelve a pintar la selección en el medio
+  const unhover = (now?: boolean) => {
+    if (unhoverTimer) clearTimeout(unhoverTimer);
+    const clear = () => {
+      unhoverTimer = null;
+      const st = useAppStore.getState();
+      st.setPreview(null);
+      st.setPickOpen(false);
+    };
+    if (now) clear();
+    else unhoverTimer = setTimeout(clear, 180);
   };
   const sw = (c: string, title: string) => (
     <button
@@ -342,7 +353,7 @@ export function ColorField({ value, onChange }: { value: string; onChange: (c: s
       type="button"
       title={title}
       onMouseEnter={() => hover(c)}
-      onMouseLeave={unhover}
+      onMouseLeave={() => unhover()}
       onClick={() => pick(c)}
       style={{ width: 18, height: 18, borderRadius: 4, background: c, border: c.toLowerCase() === (value || '').toLowerCase() ? '2px solid #ffb02e' : '1px solid #4a5366', padding: 0, cursor: 'pointer' }}
     />

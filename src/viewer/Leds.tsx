@@ -20,7 +20,7 @@ const UNIT: Record<string, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const DIFF_OPACITY = { opal: 0.93, satinado: 0.78, transparente: 0.4 } as const;
 
 /** Una tira LED (y su difusor) en la canaleta, con la luz que tira hacia afuera. */
-export function LedStripMesh({ l, m, p, off, on, light, selected, onSelect }: { l: LedStrip; m: Member; p: ProfileModel; off: Vec3; on: boolean; light: boolean; selected: boolean; onSelect?: (e: ThreeEvent<MouseEvent>) => void }) {
+export function LedStripMesh({ l, m, p, off, on, light, onSelect }: { l: LedStrip; m: Member; p: ProfileModel; off: Vec3; on: boolean; light: boolean; selected: boolean; onSelect?: (e: ThreeEvent<MouseEvent>) => void }) {
   const g = useMemo(() => ledGeometry(l, m, p), [l, m, p]);
   const hex = ledHex(l.color);
   const b = Math.max(0, Math.min(1, l.brightness));
@@ -48,18 +48,12 @@ export function LedStripMesh({ l, m, p, off, on, light, selected, onSelect }: { 
     <group>
       <mesh position={at(g.strip.center)} onClick={onSelect} userData={{ led: l.id }}>
         <boxGeometry args={g.strip.size} />
-        {on ? <meshBasicMaterial color={glow} toneMapped={false} /> : <meshStandardMaterial color={selected ? '#ffd27a' : '#e9e4cf'} roughness={0.6} metalness={0} />}
+        {on ? <meshBasicMaterial color={glow} toneMapped={false} /> : <meshStandardMaterial color="#e9e4cf" roughness={0.6} metalness={0} />}
       </mesh>
       {g.diffuser && (
         <mesh position={at(g.diffuser.center)} onClick={onSelect} userData={{ led: l.id }} renderOrder={2}>
           <boxGeometry args={g.diffuser.size} />
           <meshStandardMaterial color="#ffffff" transparent opacity={DIFF_OPACITY[dt]} roughness={dt === 'transparente' ? 0.15 : 0.55} metalness={0} emissive={on ? glow : '#000000'} emissiveIntensity={on ? (dt === 'opal' ? 1.4 : dt === 'satinado' ? 1.1 : 0.6) : 0} toneMapped={!on} depthWrite={false} />
-        </mesh>
-      )}
-      {selected && (
-        <mesh position={at(g.mouth.center)} raycast={() => null}>
-          <boxGeometry args={g.strip.size.map((s, i) => (s < 3 ? 0.6 : i === 0 || i === 1 || i === 2 ? s + 0.5 : s)) as Vec3} />
-          <meshBasicMaterial color="#ffb02e" transparent opacity={0.45} depthTest={false} />
         </mesh>
       )}
       {light && power > 0 && lightQ && (

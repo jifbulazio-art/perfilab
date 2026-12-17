@@ -364,7 +364,7 @@ export const useStore = create<State>()(
       setView: (view) => set({ view }),
       setBottomTab: (bottomTab) => set({ bottomTab, bottomOpen: true }),
       toggleBottom: (open) => set((s) => ({ bottomOpen: open ?? !s.bottomOpen })),
-      select: (selection) => set((s) => ({ selection, multi: [], moveMode: s.moveMode && !!selection && selection.key === s.selection?.key })),
+      select: (selection) => set((s) => ({ selection, ledEdit: null, multi: [], moveMode: s.moveMode && !!selection && selection.key === s.selection?.key })),
       setFlags: (f) => set((s) => ({ flags: { ...s.flags, ...f } })),
       setCameraPreset: (name) => set((s) => ({ cameraPreset: { name, n: (s.cameraPreset?.n ?? 0) + 1 } })),
 
@@ -436,7 +436,7 @@ export const useStore = create<State>()(
         // el grupo ya estaba elegido: el segundo clic entra al grupo y elige sólo esa pieza
         const m = get().multi;
         if (m.length > 1 && g.keys.every((k) => m.includes(k)) && m.some((k) => pieceBase(k) === pieceBase(key))) return get().select({ kind: kindOfKey(key), key });
-        set({ selection: { kind: kindOfKey(key), key }, multi: g.keys.length > 1 ? [...g.keys] : [], moveMode: false });
+        set({ selection: { kind: kindOfKey(key), key }, ledEdit: null, multi: g.keys.length > 1 ? [...g.keys] : [], moveMode: false });
       },
       groupKeys: (keys) => {
         const ks = [...new Set(keys)];

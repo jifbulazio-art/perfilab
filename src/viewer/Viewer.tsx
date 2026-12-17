@@ -736,7 +736,17 @@ export default function Viewer({ model }: { model: Model }) {
   const flags = useStore((s) => s.flags);
   const selection = useStore((s) => s.selection);
   const select = useStore((s) => s.select);
-  const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
+  const realProject = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
+  const previewFn = useStore((s) => s.preview);
+  // con vista previa (pasar el mouse por un color, un material...) se dibuja el proyecto previsto
+  const project = useMemo(() => {
+    if (!previewFn) return realProject;
+    try {
+      return previewFn(realProject);
+    } catch {
+      return realProject;
+    }
+  }, [realProject, previewFn]);
   const [hover, setHover] = useState<string | null>(null);
   const tool = useStore((s) => s.tool);
   const addExtra = useStore((s) => s.addExtraMember);
@@ -1120,6 +1130,8 @@ export default function Viewer({ model }: { model: Model }) {
   const asm = model.assembly;
   // tiras LED por pieza; las primeras 16 encendidas iluminan de verdad (luz de área), el resto sólo brilla
   const ledEdit = useStore((s) => s.ledEdit);
+  // perfil dueño de la tira que se está editando: no se pinta ni muestra sus manijas
+  const ledOwner = ledEdit ? (project.leds ?? []).find((l) => l.id === ledEdit)?.member ?? null : null;
   const ledsAll = project.leds ?? [];
   const ledsBy = new Map<string, typeof ledsAll>();
   for (const l of ledsAll) ledsBy.set(l.member, [...(ledsBy.get(l.member) ?? []), l]);
@@ -1305,7 +1317,7 @@ export default function Viewer({ model }: { model: Model }) {
               map={project.memberColors?.[m.key] ? null : alumMap}
               endColor={(bareEnds || !!project.memberColors?.[m.key]) && !project.params.cutEndsFinished && !flags.colorByMark ? '#c9cdd2' : undefined}
               xray={flags.xray}
-              selected={(selection?.kind === 'member' && selection.key === m.key) || multiSel.includes(m.key)}
+              selected={((selection?.kind === 'member' && selection.key === m.key) || multiSel.includes(m.key)) && ledOwner !== m.key}
               hovered={hover === m.key || (tool === 'agregar' && !!cand && !('error' in cand) && cand.targetKey === m.key) || (tool === 'tabla' && (!!tpick?.keys.includes(m.key) || epick?.a === m.key))}
               technical={flags.technical}
               explode={flags.explode}
@@ -1383,6 +1395,13 @@ export default function Viewer({ model }: { model: Model }) {
                 // Shift: suma o saca (con su grupo; Ctrl+Shift: sólo la pieza) · Ctrl: sólo esa pieza, aunque esté agrupada
                 if (e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(m.key, e.nativeEvent.ctrlKey || e.nativeEvent.metaKey);
                 if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) return select({ kind: 'member', key: m.key });
+                // clic sobre una tira LED (se ve por la boca de la canaleta): se elige sólo la tira
+                const ledHit = e.intersections.find((h) => h.object.userData?.led && h.distance - e.distance < 25);
+                if (ledHit) {
+                  select({ kind: 'member', key: m.key });
+                  useStore.getState().setLedEdit(ledHit.object.userData.led as string);
+                  return;
+                }
                 useStore.getState().pickPiece(m.key);
               }}
               onMove={onMemberMove(m.key)}
@@ -1423,7 +1442,7 @@ export default function Viewer({ model }: { model: Model }) {
             p={{ id: 'ghost-screw', kind: 'screw', group: 'escuadras-libres', origin: scand.from, u: [(scand.from[0] - scand.to[0]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[1] - scand.to[1]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), (scand.from[2] - scand.to[2]) / Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number]))], length: Math.hypot(...([0, 1, 2].map((i) => scand.from[i] - scand.to[i]) as [number, number, number])), d: 8, dk: 13, k: 8, head: 'allen' }}
           />
         )}
-        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && (() => {
+        {tool === 'seleccionar' && flags.explode === 0 && selection?.kind === 'member' && ledOwner !== selection.key && (() => {
           const sm = asm.members.find((x) => x.key === selection.key);
           return sm ? <RotWrap r={rotationOf(project, sm.key)}>{useStore.getState().moveMode ? <MoveGizmo key={sm.key} m={sm} model={model} /> : <StretchHandle key={sm.key} m={sm} model={model} />}</RotWrap> : null;
         })()}

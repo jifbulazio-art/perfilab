@@ -29,7 +29,7 @@ function SlotPicker({ m, p, leds, active }: { m: Member; p: ProfileModel; leds: 
   };
   const st = useStore.getState();
   return (
-    <div style={{ position: 'relative', width: 150, height: 150, margin: '4px auto 10px' }}>
+    <div style={{ position: 'relative', width: 150, height: 150, margin: '4px auto 30px' }}>
       <div style={{ position: 'absolute', left: '25%', top: '25%', width: '50%', height: '50%', background: '#3a3f47', border: '1px solid #5b6270', borderRadius: 4 }} />
       <div className="small muted" style={{ position: 'absolute', left: 0, right: 0, top: '44%', textAlign: 'center', fontSize: 10, pointerEvents: 'none' }}>
         {p.nominal}
@@ -46,8 +46,20 @@ function SlotPicker({ m, p, leds, active }: { m: Member; p: ProfileModel; leds: 
           return (
             <button
               key={`${f}${s}`}
-              title={`Canaleta ${FACE_WORDS[f]}${n > 1 ? ` ${s + 1}` : ''}${isOn ? ' · con tira LED (clic para editarla)' : ' · clic para poner una tira LED'}`}
-              onClick={() => (here ? st.setLedEdit(here.id) : addLed(m, f, s, leds.find((l) => l.id === active) ?? leds[0]))}
+              title={`Canaleta ${FACE_WORDS[f]}${n > 1 ? ` ${s + 1}` : ''}${isOn ? (here.id === active ? ' · clic de nuevo para QUITAR la tira' : ' · con tira LED: clic para editarla (clic derecho la quita)') : ' · clic para poner una tira LED'}`}
+              onClick={() => {
+                if (!here) return addLed(m, f, s, leds.find((l) => l.id === active) ?? leds[0]);
+                if (here.id !== active) return st.setLedEdit(here.id);
+                // segundo clic sobre la tira que ya se está editando: se quita (como un interruptor)
+                removeLeds([here.id]);
+                toast('Tira LED quitada · Ctrl+Z para deshacer');
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (!here) return;
+                removeLeds([here.id]);
+                toast('Tira LED quitada · Ctrl+Z para deshacer');
+              }}
               style={{
                 position: 'absolute',
                 left,
@@ -76,6 +88,9 @@ function SlotPicker({ m, p, leds, active }: { m: Member; p: ProfileModel; leds: 
           </div>
         );
       })}
+      <div className="small muted" style={{ position: 'absolute', left: 0, right: 0, bottom: -26, textAlign: 'center', fontSize: 10 }}>
+        clic: poner / editar · otro clic o clic derecho: quitar
+      </div>
     </div>
   );
 }

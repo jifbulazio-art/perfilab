@@ -19,6 +19,7 @@ import { cutListCsv } from './tabs/PartsTab';
 import { getTypology } from '../typologies/registry';
 import { Logo } from './Logo';
 import { setAllBrackets, toggleBracketSide } from './bracketActions';
+import { removeLeds } from './ledActions';
 import { redo, undo } from '../state/history';
 import { buildModel } from '../engine/model';
 const modelRef = () => { const st = useStore.getState(); return buildModel(st.current(), st.catalog, st.inventory); };
@@ -659,6 +660,16 @@ export default function App() {
       }
       if (e.key === 'Escape' && useStore.getState().moveMode) {
         useStore.getState().setMoveMode(false);
+        return;
+      }
+      const led = useStore.getState().ledEdit;
+      if (led && (e.key === 'Delete' || e.key === 'Backspace')) {
+        removeLeds([led]);
+        toast('Tira LED eliminada · Ctrl+Z para deshacer');
+        return;
+      }
+      if (e.key === 'Escape' && led) {
+        useStore.getState().setLedEdit(null);
         return;
       }
       if (e.key === 'Escape') {
