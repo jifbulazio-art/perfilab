@@ -119,3 +119,58 @@ export function cncshopPrices(): PriceEntry[] {
   // (el tramo de 1 m de los perfiles no se carga aparte: la barra de 1000 mm sale del precio por metro)
   return out;
 }
+
+/** Piezas 3030 sin proveedor: precio ESTIMADO a mitad de camino entre la 2020 y la 4040 del mismo proveedor
+ *  (si falta una de las dos, se escala la que hay). Reemplazar cuando haya un precio real. */
+export const EST3030: { itemId: string; from2020: string; from4040: string }[] = [
+  { itemId: '3030-generico', from2020: '2020-generico', from4040: '4040-aluar-cncshop' },
+  { itemId: 'escuadra-interna-3030', from2020: 'escuadra-interna-2020', from4040: 'escuadra-interna-4040' },
+  { itemId: 'escuadra-exterior-3030', from2020: 'escuadra-exterior-2020', from4040: 'escuadra-exterior-4040' },
+  { itemId: 'conector-triple-3030', from2020: 'conector-triple-2020', from4040: 'conector-triple-4040' },
+  { itemId: 'union-triple-externa-3030', from2020: 'union-triple-externa-2020', from4040: 'union-triple-externa-4040' },
+  { itemId: 'union-articulada-3030', from2020: 'union-articulada-2020', from4040: 'union-articulada-4040' },
+  { itemId: 'escuadra-panel-3030', from2020: 'escuadra-panel-2020', from4040: 'escuadra-panel-4040' },
+  { itemId: 'bisagra-metal-3030', from2020: 'bisagra-metal-2020', from4040: 'bisagra-metal-4040' },
+  { itemId: 'bisagra-plastico-3030', from2020: 'bisagra-plastico-2020', from4040: 'bisagra-plastico-4040' },
+  { itemId: 'tapa-3030', from2020: 'tapa-2020', from4040: 'tapa-4080' },
+];
+
+export function estimated3030Prices(prices: PriceEntry[]): PriceEntry[] {
+  // precio más bajo por unidad/metro, preferentemente sin anodizar
+  const best = (id: string) => {
+    const c = prices.filter((p) => p.itemId === id && p.status !== 'estimado');
+    const nat = c.filter((p) => !p.finish || p.finish === 'natural');
+    const pool = nat.length ? nat : c;
+    return pool.length ? pool.reduce((a, b) => (b.price < a.price ? b : a)) : null;
+  };
+  const out: PriceEntry[] = [];
+  for (const e of EST3030) {
+    const a = best(e.from2020);
+    const b = best(e.from4040);
+    if (!a && !b) continue;
+    const price = a && b ? (a.price + b.price) / 2 : b ? b.price * 0.8 : a!.price * 1.4;
+    const how = a && b ? 'a mitad de camino entre la 2020 y la 4040' : b ? 'como el 80% de la 4040' : 'como 1,4 veces la 2020';
+    const ref = (b ?? a)!;
+    out.push({
+      id: `est3030-${e.itemId}`,
+      itemId: e.itemId,
+      supplierId: ref.supplierId,
+      price: Math.round(price * 100) / 100,
+      currency: 'ARS',
+      unit: ref.unit === 'm' ? 'm' : 'unidad',
+      barLength: null,
+      packSize: null,
+      finish: ref.unit === 'm' ? 'natural' : null,
+      date: CNCSHOP_DATE,
+      paymentMethod: 'promedio',
+      minQty: 1,
+      status: 'estimado',
+      url: '',
+      supplierName: 'ESTIMADO 3030 (sin proveedor todavía)',
+      notes: `Precio estimado ${how} del mismo proveedor. No hay proveedor de 3030 cargado: reemplazar cuando aparezca uno.`,
+      stock: null,
+      inUse: null,
+    } as PriceEntry);
+  }
+  return out;
+}

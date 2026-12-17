@@ -3,6 +3,7 @@ import { persist, type PersistStorage } from 'zustand/middleware';
 import { baseDesignName } from './designGroups';
 import type { Catalog, CornerMode, DrawerDef, ExtraMember, ExtraPanel, FaceDir, FreeScrew, LedStrip, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
+import { estimated3030Prices } from '../catalog/cncshop';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
 import { buildAssembly } from '../engine/assembly';
@@ -842,7 +843,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 15,
+      version: 17,
       storage: lazyStorage(),
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
@@ -902,6 +903,23 @@ export const useStore = create<State>()(
           const fresh = createDefaultCatalog();
           const hasC = new Set(st.catalog.components.map((x) => x.id));
           st.catalog = { ...st.catalog, components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
+        }
+        if (version < 17 && st.catalog) {
+          // precios ESTIMADOS para el perfil y las piezas 3030 (no hay proveedor todavía)
+          const has = new Set(st.catalog.prices.map((x) => x.id));
+          const hasItem = new Set(st.catalog.prices.map((x) => x.itemId));
+          const est = estimated3030Prices(st.catalog.prices).filter((x) => !has.has(x.id) && !hasItem.has(x.itemId));
+          if (est.length) st.catalog = { ...st.catalog, prices: [...st.catalog.prices, ...est] };
+        }
+        if (version < 16 && st.catalog) {
+          // piezas 3030 que faltaban (cubo de esquina, articulada, panel, bisagras) y tornillos martillo para ranura 8 en 3030
+          const fresh = createDefaultCatalog();
+          const hasC = new Set(st.catalog.components.map((x) => x.id));
+          const ser = new Set(['tornillo-martillo-m8x20', 'tornillo-martillo-m8x40']);
+          st.catalog = {
+            ...st.catalog,
+            components: [...st.catalog.components.map((c) => (ser.has(c.id) && !c.series.includes('30') ? { ...c, series: [...c.series, '30'] } : c)), ...fresh.components.filter((x) => !hasC.has(x.id))],
+          };
         }
         if (version < 15 && st.catalog) {
           // uniones de esquina modeladas: tornillos del bloque, prisioneros y descripciones nuevas

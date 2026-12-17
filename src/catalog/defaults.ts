@@ -1,5 +1,5 @@
 import type { Catalog, ComponentItem, ProfileModel, Supplier } from '../domain/types';
-import { cncshopPrices } from './cncshop';
+import { cncshopPrices, estimated3030Prices } from './cncshop';
 
 // ============================================================================
 // Catálogo inicial. TODO valor marcado en `unconfirmed` es un valor típico de
@@ -232,8 +232,8 @@ export const DEFAULT_COMPONENTS: ComponentItem[] = [
     ],
   }),
   comp({ id: 'tuerca-deslizante-m5', name: 'Tuerca deslizante (slider) M5 ranura 6', category: 'tuerca', series: ['20'], slotSystem: 'ranura-6', thread: 'M5' }),
-  comp({ id: 'tornillo-martillo-m8x20', name: 'Tornillo cabeza martillo M8×20 (ranura 8)', category: 'tornillo', series: ['40'], slotSystem: 'ranura-8', thread: 'M8', length: 20, notes: 'Requiere tuerca M8 por el otro lado.' }),
-  comp({ id: 'tornillo-martillo-m8x40', name: 'Tornillo cabeza martillo M8×40 (ranura 8)', category: 'tornillo', series: ['40'], slotSystem: 'ranura-8', thread: 'M8', length: 40 }),
+  comp({ id: 'tornillo-martillo-m8x20', name: 'Tornillo cabeza martillo M8×20 (ranura 8)', category: 'tornillo', series: ['40', '30'], slotSystem: 'ranura-8', thread: 'M8', length: 20, notes: 'Requiere tuerca M8 por el otro lado.' }),
+  comp({ id: 'tornillo-martillo-m8x40', name: 'Tornillo cabeza martillo M8×40 (ranura 8)', category: 'tornillo', series: ['40', '30'], slotSystem: 'ranura-8', thread: 'M8', length: 40 }),
   comp({ id: 'tornillo-martillo-m5x12', name: 'Tornillo cabeza martillo M5×12 (ranura 6)', category: 'tornillo', series: ['20'], slotSystem: 'ranura-6', thread: 'M5', length: 12 }),
   comp({ id: 'conector-triple-4040', name: 'Escuadra triple interna 4040 (unión de 3 perfiles)', category: 'conector', series: ['40'], slotSystem: 'ranura-8', notes: 'Va del lado de adentro de la esquina: un brazo en una ranura de cada perfil, ajustado con prisioneros (no incluidos).' }),
   comp({ id: 'conector-triple-3030', name: 'Escuadra triple interna 3030 (unión de 3 perfiles)', category: 'conector', series: ['30'], slotSystem: 'ranura-8', notes: 'Misma que la 4040 a escala 3030. No incluye tornillos.' }),
@@ -242,6 +242,11 @@ export const DEFAULT_COMPONENTS: ComponentItem[] = [
   comp({ id: 'tornillo-bloque-m8', name: 'Tornillo M8 para bloque de unión (largo a definir)', category: 'tornillo', thread: 'M8', notes: 'Atraviesa la cara del cubo y entra en el orificio central roscado del perfil. Largo a confirmar con el cubo.' }),
   comp({ id: 'tornillo-bloque-m6', name: 'Tornillo M6 para bloque de unión 2020 (largo a definir)', category: 'tornillo', thread: 'M6', notes: 'Según las cotas de CNC Shop, el centro del cubo 2020 es para M6. Largo a confirmar.' }),
   comp({ id: 'prisionero-escuadra-triple', name: 'Prisionero (tornillo sin cabeza) para escuadra triple (medida a definir)', category: 'tornillo', notes: 'CNC Shop no los incluye con la escuadra triple. Medida y cantidad por escuadra a confirmar (se cuentan 3, uno por brazo).' }),
+  comp({ id: 'union-triple-externa-3030', name: 'Unión triple externa 3030 (bloque 30×30×30)', category: 'conector', series: ['30'], slotSystem: 'ranura-8', material: 'Aluminio', notes: 'Cubo de esquina para 3 perfiles 3030; cada perfil se atornilla M8 al orificio central roscado; no ocupa las ranuras. Inventada a escala de la 4040 hasta tener proveedor: medida y precio a confirmar.' }),
+  comp({ id: 'union-articulada-3030', name: 'Unión articulada 3030 (ángulo variable)', category: 'conector', series: ['30'], slotSystem: 'ranura-8', notes: 'Inventada a escala de la 4040 hasta tener proveedor: medida y precio a confirmar.' }),
+  comp({ id: 'escuadra-panel-3030', name: 'Escuadra para panel (acrílico / vidrio) 3030', category: 'otro', series: ['30'], slotSystem: 'ranura-8', notes: 'Inventada a escala de la 4040 hasta tener proveedor: medida y precio a confirmar.' }),
+  comp({ id: 'bisagra-metal-3030', name: 'Bisagra metálica 3030', category: 'otro', series: ['30'], slotSystem: 'ranura-8', material: 'Zamak', notes: 'Inventada a escala de la 4040 hasta tener proveedor: medida y precio a confirmar.' }),
+  comp({ id: 'bisagra-plastico-3030', name: 'Bisagra plástica 3030', category: 'otro', series: ['30'], slotSystem: 'ranura-8', material: 'Polímero', notes: 'Inventada a escala de la 4040 hasta tener proveedor: medida y precio a confirmar.' }),
   comp({ id: 'union-triple-externa-2020', name: 'Unión triple externa 2020 (bloque 20×20×20)', category: 'conector', series: ['20'], slotSystem: 'ranura-6', material: 'Aluminio', notes: 'Cubo de esquina para 3 perfiles 2020. Cada perfil se atornilla M6 al orificio central roscado; no ocupa las ranuras. Trae tapitas.' }),
   comp({ id: 'union-articulada-4040', name: 'Unión articulada 4040 (ángulo variable)', category: 'conector', series: ['40'], slotSystem: 'ranura-8', notes: 'Útil para diagonales o lámparas con ángulo.' }),
   comp({ id: 'union-articulada-2020', name: 'Unión articulada 2020 (ángulo variable)', category: 'conector', series: ['20'], slotSystem: 'ranura-6' }),
@@ -371,7 +376,7 @@ export function createDefaultCatalog(): Catalog {
       { id: 'melamina-negra', name: 'Aglomerado melamínico', density: 650, color: '#26282b', core: 'aglomerado', factoryFace: 'melamina', thicknesses: [18, 25], notes: 'Densidad típica del aglomerado.' },
     ],
     suppliers: structuredClone(DEFAULT_SUPPLIERS),
-    prices: cncshopPrices(),
+    prices: [...cncshopPrices(), ...estimated3030Prices(cncshopPrices())],
     usdRate: null,
   };
 }
