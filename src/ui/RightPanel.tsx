@@ -16,7 +16,7 @@ import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel from './LedPanel';
 import { effLed, rotateFace } from '../engine/leds';
-import { copyLedsToMembers, removeLeds, updateLeds } from './ledActions';
+import { copyLedsToMembers, removeLeds } from './ledActions';
 import { ParamInput } from './LeftPanel';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
@@ -213,15 +213,6 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
                   Copiar las de {src.id} a las demás
                 </button>
               ))}
-              {(() => {
-                const ids = (project.leds ?? []).filter((l) => ms.some((m) => m.key === l.member)).map((l) => l.id);
-                const anyOn = (project.leds ?? []).some((l) => ids.includes(l.id) && l.on !== false);
-                return (
-                  <button className="btn sm" onClick={() => updateLeds(ids, () => ({ on: !anyOn }))}>
-                    {anyOn ? 'Apagar' : 'Prender'} las tiras de estas piezas
-                  </button>
-                );
-              })()}
               <button className="btn sm danger" onClick={() => removeLeds((project.leds ?? []).filter((l) => ms.some((m) => m.key === l.member)).map((l) => l.id))}>
                 Quitar todas
               </button>
@@ -421,7 +412,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
         )}
       </Section>
       {m.key.startsWith('extra-') && <ExtraEditor m={m} model={model} />}
-      <LedPanel m={m} p={p} members={model.assembly.members} profOf={(id) => catalog.profiles.find((x) => x.id === id)} />
+      <LedPanel m={m} p={p} members={model.assembly.members} panels={model.assembly.panels} profOf={(id) => catalog.profiles.find((x) => x.id === id)} />
       <Section title={`Mecanizados (${m.machining.length})`}>
         {m.machining.length === 0 && <div className="small muted">Sin mecanizados.</div>}
         {m.machining.map((h, i) => (

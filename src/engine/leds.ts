@@ -1,4 +1,4 @@
-import { axisIndex, sectionExtents } from '../domain/geometry';
+import { axisIndex, memberBox, sectionExtents } from '../domain/geometry';
 import type { Axis, FaceDir, LedColor, LedStrip, Member, ProfileModel, Vec3 } from '../domain/types';
 
 // ============================================================================
@@ -162,3 +162,39 @@ export function ledTotals(leds: LedStrip[], members: Pick<Member, 'key' | 'lengt
 
 /** Nombre de una cara en palabras, según el mundo (Z arriba, -Y = frente). */
 export const FACE_WORDS: Record<FaceDir, string> = { '+x': 'derecha', '-x': 'izquierda', '+y': 'atrás', '-y': 'frente', '+z': 'arriba', '-z': 'abajo' };
+
+/**
+ * Piezas del mismo conjunto (p. ej. una lámpara): todo lo que se toca con `key`, pasando de pieza en pieza
+ * (perfiles, tablas de por medio y piezas agrupadas). Devuelve claves de perfiles.
+ */
+export function connectedMembers(
+  members: Member[],
+  panels: { key: string; min: Vec3; size: Vec3 }[],
+  profOf: (id: string) => ProfileModel | undefined,
+  key: string,
+  groups: { keys: string[] }[] = [],
+): string[] {
+  const TOL = 0.6;
+  const boxes: { key: string; member: boolean; min: Vec3; max: Vec3 }[] = [];
+  for (const m of members) {
+    const p = profOf(m.profileId);
+    if (p) boxes.push({ key: m.key, member: true, ...memberBox(m, p) });
+  }
+  for (const pn of panels) boxes.push({ key: pn.key, member: false, min: pn.min, max: [pn.min[0] + pn.size[0], pn.min[1] + pn.size[1], pn.min[2] + pn.size[2]] });
+  const touch = (a: (typeof boxes)[number], b: (typeof boxes)[number]) => [0, 1, 2].every((i) => a.min[i] <= b.max[i] + TOL && b.min[i] <= a.max[i] + TOL);
+  const base = (k: string) => k.split('~')[0];
+  const seen = new Set<string>([key]);
+  const todo = [key];
+  while (todo.length) {
+    const k = todo.pop()!;
+    const bk = boxes.filter((b) => b.key === k);
+    const mates = new Set<string>();
+    for (const b of boxes) if (!seen.has(b.key) && bk.some((x) => touch(x, b))) mates.add(b.key);
+    for (const g of groups) if (g.keys.some((x) => base(x) === base(k))) for (const x of g.keys) for (const b of boxes) if (base(b.key) === base(x) && !seen.has(b.key)) mates.add(b.key);
+    for (const x of mates) {
+      seen.add(x);
+      todo.push(x);
+    }
+  }
+  return members.filter((m) => seen.has(m.key)).map((m) => m.key);
+}

@@ -2,6 +2,8 @@ import { groupOf, rotationOf, useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { piecesCenter } from '../viewer/rotation';
 import { Section, toast } from './widgets';
+import { connectedMembers } from '../engine/leds';
+import { updateLeds } from './ledActions';
 
 /** piezas elegidas ahora (una o varias) */
 export function pickedKeys(): string[] {
@@ -56,6 +58,28 @@ export default function SelectionTools({ model, compact }: { model: Model; compa
         )}
         {oneGroup && <span className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>Agrupadas · Ctrl+clic (u otro clic) en una pieza la elige sola</span>}
       </div>
+      {(() => {
+        const leds = project.leds ?? [];
+        const mine = leds.filter((l) => keys.includes(l.member));
+        const profOf = (id: string) => catalog.profiles.find((x) => x.id === id);
+        const lampKeys = new Set(keys.flatMap((k) => connectedMembers(model.assembly.members, model.assembly.panels, profOf, k, project.groups ?? [])));
+        const lamp = leds.filter((l) => lampKeys.has(l.member));
+        if (!lamp.length) return null;
+        const btn = (list: typeof leds, what: string) => {
+          const anyOn = list.some((l) => l.on !== false);
+          return (
+            <button className="btn sm" onClick={() => (updateLeds(list.map((l) => l.id), () => ({ on: !anyOn })), toast(`${list.length} tiras ${anyOn ? 'apagadas' : 'prendidas'}`))}>
+              💡 {anyOn ? 'Apagar' : 'Prender'} {what} ({list.length})
+            </button>
+          );
+        };
+        return (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+            {mine.length > 0 && btn(mine, 'las tiras elegidas')}
+            {lamp.length > mine.length && btn(lamp, 'toda la lámpara')}
+          </div>
+        );
+      })()}
       <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
         Girar (sólo vista){rot?.angle ? `: ${Math.round(rot.angle * 10) / 10}°` : ''}
       </div>

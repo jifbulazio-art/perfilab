@@ -1,7 +1,7 @@
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
-import type { FaceDir, LedStrip, Member, ProfileModel } from '../domain/types';
-import { FACE_WORDS, effLed, faceAxis, kelvinToHex, ledColorName, ledHex, memberFaces, slotsOnFace } from '../engine/leds';
+import type { FaceDir, LedStrip, Member, ProfileModel, Vec3 } from '../domain/types';
+import { FACE_WORDS, connectedMembers, effLed, faceAxis, kelvinToHex, ledColorName, ledHex, memberFaces, slotsOnFace } from '../engine/leds';
 import { addLed, copyLedsToMembers, copyToAllSlots, removeLeds, updateLeds } from './ledActions';
 import { Field, NumInput, Section, Switch, toast } from './widgets';
 
@@ -95,7 +95,7 @@ function SlotPicker({ m, p, leds, active }: { m: Member; p: ProfileModel; leds: 
   );
 }
 
-export default function LedPanel({ m, p, members, profOf }: { m: Member; p: ProfileModel; members: Member[]; profOf: (id: string) => ProfileModel | undefined }) {
+export default function LedPanel({ m, p, members, panels = [], profOf }: { m: Member; p: ProfileModel; members: Member[]; panels?: { key: string; min: Vec3; size: Vec3 }[]; profOf: (id: string) => ProfileModel | undefined }) {
   const project = useProject();
   const active = useStore((s) => s.ledEdit);
   const flags = useStore((s) => s.flags);
@@ -241,6 +241,24 @@ export default function LedPanel({ m, p, members, profOf }: { m: Member; p: Prof
           <Switch on={leds.some((x) => x.on !== false)} onChange={(on) => upAll({ on })} />
         </div>
       )}
+      {(() => {
+        // todo el conjunto (la lámpara): las piezas que se tocan con esta, aunque sean de otros perfiles
+        const keys = connectedMembers(members, panels, profOf, m.key, project.groups ?? []);
+        const lamp = (project.leds ?? []).filter((x) => keys.includes(x.member));
+        const pieces = new Set(lamp.map((x) => x.member)).size;
+        if (!lamp.some((x) => x.member !== m.key)) return null;
+        return (
+          <div className="row" style={{ gap: 8, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
+            <span className="small" title="Todas las piezas que se tocan con esta (directamente o a través de otras), como una lámpara entera">
+              Toda la lámpara encendida <span className="muted">({lamp.length} tiras en {pieces} piezas)</span>
+            </span>
+            <Switch on={lamp.some((x) => x.on !== false)} onChange={(on) => updateLeds(lamp.map((x) => x.id), () => ({ on }))} />
+            <a href="#" className="small" title="Elige todas las piezas de esta lámpara (para ver cuáles son, moverlas o copiarlas)" onClick={(e) => (e.preventDefault(), useStore.setState({ multi: keys, selection: { kind: 'member', key: m.key }, ledEdit: null }))}>
+              ver cuáles
+            </a>
+          </div>
+        );
+      })()}
       <div className="small muted" style={{ marginTop: 4 }}>
         {flags.ledsOn ? 'Todas las tiras del diseño se prenden y apagan juntas con 💡 LED arriba; la oscuridad del entorno, en Luz.' : (
           <>

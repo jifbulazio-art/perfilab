@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { useStore } from '../../state/store';
 import { addLed, updateLeds } from '../../ui/ledActions';
 import { buildModel } from '../model';
-import { effLed, ledGeometry, rotateFace } from '../leds';
+import { connectedMembers, effLed, ledGeometry, rotateFace } from '../leds';
 import type { ExtraMember, LedStrip } from '../../domain/types';
 
 // Las tiras LED tienen que acompañar a la pieza en todo lo que se le hace.
@@ -49,4 +49,17 @@ it('girar la pieza gira sus tiras con ella (siguen dibujándose)', () => {
   const m = { ...member('extra-a'), axis: 'z' as const, widthAxis: 'y' as const };
   const p = st().catalog.profiles.find((x) => x.id === m.profileId)!;
   expect(ledGeometry({ ...L('x', m.key, '+z', 0, 200), face: rotateFace('+z', 'x', 'z') }, m, p)).not.toBeNull();
+});
+
+it('dos lámparas una al lado de la otra: cada una es su propio conjunto (aunque sus perfiles no se toquen directo)', () => {
+  // lámpara 1: base en cruz + poste; lámpara 2: igual, 600 mm más allá
+  const z = (id: string, x: number): ExtraMember => ({ ...f(id, [x, 500, 40], 'z', 'x'), length: 1200 });
+  const base = (id: string, x: number): ExtraMember => ({ ...f(id, [x - 150, 500, 20]), length: 300 });
+  st().updateProject({ extraMembers: [base('b1', 500), z('p1', 500), base('b2', 1100), z('p2', 1100)], leds: [] });
+  const md = buildModel(st().current(), st().catalog);
+  const profOf = (id: string) => st().catalog.profiles.find((x) => x.id === id);
+  const one = connectedMembers(md.assembly.members, md.assembly.panels, profOf, 'extra-p1');
+  expect(one.sort()).toEqual(['extra-b1', 'extra-p1']);
+  const two = connectedMembers(md.assembly.members, md.assembly.panels, profOf, 'extra-b2');
+  expect(two.sort()).toEqual(['extra-b2', 'extra-p2']);
 });
