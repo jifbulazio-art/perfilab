@@ -1174,7 +1174,7 @@ export default function Viewer({ model }: { model: Model }) {
   const alertKeys = useMemo(() => new Set(spot.members), [spot]);
   const capColor = String(project.params.capColor ?? '#1c1d20');
   const cornerCapColor = String(project.params.cornerCapColor ?? capColor);
-  const accPrimsRaw = useMemo(() => buildAccessories(model.assembly, catalog, capColor, cornerCapColor), [model.assembly, catalog, capColor, cornerCapColor]);
+  const accPrimsRaw = useMemo(() => buildAccessories(model.assembly, catalog, capColor, cornerCapColor, project.params.cornerCaps !== false), [model.assembly, catalog, capColor, cornerCapColor, project.params.cornerCaps]);
   // los topes de una tabla oculta (y los rieles de un cajón oculto) se ocultan con ella
   const visibleAcc = useMemo(() => {
     const hidM = new Set(flags.hidden.filter((k) => model.assembly.members.some((m) => m.key === k)));

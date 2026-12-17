@@ -45,6 +45,12 @@ function CornerChoice({ c, model }: { c: CornerNode; model: Model }) {
         {HELP[mode]}
       </div>
       {mode === 'bloque' && (
+        <label className="row small" style={{ marginTop: 6, alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+          <input type="checkbox" checked={project.params.cornerCaps !== false} onChange={(e) => useStore.getState().setParam('cornerCaps', e.target.checked)} />
+          <span>Tapitas en los agujeros del cubo {project.params.cornerCaps === false ? '(sin tapitas: se ven el hueco y los tornillos)' : ''}</span>
+        </label>
+      )}
+      {mode === 'bloque' && project.params.cornerCaps !== false && (
         <div className="row small" style={{ marginTop: 6, alignItems: 'center', gap: 6 }}>
           <span>Color de las tapitas del cubo</span>
           <ColorField value={String(project.params.cornerCapColor ?? project.params.capColor ?? '#1c1d20')} onChange={(col) => useStore.getState().setParam('cornerCapColor', col)} />

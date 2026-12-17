@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBox } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { AccPrim } from '../engine/accessories';
+import { cornerBlockGeometry } from './csg';
 import type { Vec3 } from '../domain/types';
 import { TRIPLE_ARM, TRIPLE_TAB, triplePlate } from '../engine/corners';
 
@@ -168,7 +169,7 @@ function roundedRect(w: number, h: number, r: number) {
 function Cap({ p, c }: { p: Extract<AccPrim, { kind: 'cap' }>; c: Common }) {
   const m = useMemo(() => basis(p.origin, p.U, p.V, p.n), [p]);
   const geos = useMemo(() => {
-    const b = Math.min(1, p.th * 0.3);
+    const b = Math.min(0.5, p.th * 0.14);
     const shape = roundedRect(p.su, p.sv, p.r);
     const body = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.1, p.th - b), bevelEnabled: false, curveSegments: 6 });
     const inner = roundedRect(p.su - 2 * b, p.sv - 2 * b, Math.max(0.2, p.r - b));
@@ -251,37 +252,84 @@ function Ring({ p }: { p: Extract<AccPrim, { kind: 'ring' }> }) {
 /** Unión de esquina: cubo externo (con tapitas en las caras libres) o escuadra triple del lado de adentro. */
 function CornerPiece({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Common }) {
   // se dibuja alrededor del nudo (origen) y se ubica/gira con el grupo
-  const h = p.module / 2;
-  const [dx, dy, dz] = p.dirs;
   const wrap = (children: ReactNode) => (
     <group position={p.center} rotation={[0, 0, p.rotZ ?? 0]} onClick={c.onClick}>
       {children}
     </group>
   );
-  const body = p.mode === 'bloque' && (
-    <RoundedBox args={[p.module, p.module, p.module]} radius={Math.min(2, p.module * 0.06)} smoothness={3} castShadow receiveShadow>
-      {mat({ color: '#c4c8ce', metalness: 0.55, roughness: 0.35 }, c)}
-    </RoundedBox>
-  );
-  if (p.mode === 'bloque') {
-    const caps: { pos: Vec3; rot: [number, number, number] }[] = [
-      { pos: [-dx * (h + 0.4), 0, 0], rot: [0, 0, Math.PI / 2] },
-      { pos: [0, -dy * (h + 0.4), 0], rot: [0, 0, 0] },
-      { pos: [0, 0, -dz * (h + 0.4)], rot: [Math.PI / 2, 0, 0] },
-    ];
-    return wrap(
-      <>
-        {body}
-        {caps.map((k, i) => (
-          <mesh key={i} position={k.pos} rotation={k.rot}>
-            <cylinderGeometry args={[p.module * 0.28, p.module * 0.28, 0.8, 28]} />
-            {mat({ color: p.capColor, metalness: 0.1, roughness: 0.6 }, c)}
-          </mesh>
-        ))}
-      </>,
-    );
-  }
+  if (p.mode === 'bloque') return wrap(<BlockCorner p={p} c={c} />);
   return wrap(<TripleCorner p={p} c={c} />);
+}
+
+/** Placa de planta rectangular con esquinas R: canto vivo del lado de apoyo (z = 0) y un redondeo chico
+ *  sólo en el borde de afuera (z = th). */
+function platePieces(su: number, sv: number, r: number, th: number, b: number): THREE.BufferGeometry[] {
+  const body = new THREE.ExtrudeGeometry(roundedRect(su, sv, r), { depth: Math.max(0.1, th - b), bevelEnabled: false, curveSegments: 8 });
+  const tip = new THREE.ExtrudeGeometry(roundedRect(su - 2 * b, sv - 2 * b, Math.max(0.2, r - b)), { depth: 0.001, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 3, curveSegments: 8 });
+  tip.translate(0, 0, th - b);
+  return [body, tip];
+}
+
+/**
+ * Cubo de unión (bloque externo): cubo con aristas del radio del perfil, avellanados que se cruzan
+ * adentro, tornillos de cabeza fresada al fondo de cada uno y tapitas opcionales.
+ * Se arma en posición canónica (caras libres hacia −x, −y, −z) y se espeja según el nudo.
+ */
+function BlockCorner({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Common }) {
+  const m = p.module;
+  const h = m / 2;
+  const boreR = m * 0.29;
+  const holeR = m >= 30 ? 4.5 : 3.3;
+  const wall = Math.max(4, m * 0.18);
+  const geo = useMemo(() => cornerBlockGeometry(m, p.r, boreR, holeR, wall), [m, p.r, boreR, holeR, wall]);
+  const capGeos = useMemo(() => {
+    const capR = boreR + Math.max(1, m * 0.035);
+    const g = new THREE.CylinderGeometry(capR, capR, 0.9, 40);
+    const plug = new THREE.CylinderGeometry(boreR - 0.2, boreR - 0.5, Math.max(3, m * 0.12), 32, 1, true);
+    return [g, plug];
+  }, [m, boreR]);
+  // tornillo de cabeza fresada (avellanada) asentado en el fondo del avellanado; la caña sigue hacia el perfil
+  const headR = Math.min(boreR - 0.8, holeR * 1.9);
+  const headH = headR * 0.55;
+  const bottom = -h + (m - wall); // fondo del avellanado (coordenada a lo largo de su eje)
+  const alu = { color: '#c4c8ce', metalness: 0.55, roughness: 0.35 };
+  const steel = { color: '#9aa1aa', metalness: 0.8, roughness: 0.3 };
+  // ejes: [rotación del cilindro (eje Y → eje), vector]
+  const axes: [number, number, number][] = [
+    [0, 0, -Math.PI / 2],
+    [0, 0, 0],
+    [Math.PI / 2, 0, 0],
+  ];
+  return (
+    <group scale={p.dirs}>
+      <mesh geometry={geo} castShadow receiveShadow>
+        {mat(alu, c)}
+      </mesh>
+      {axes.map((rot, i) => (
+        <group key={i} rotation={rot}>
+          {/* en el sistema del cilindro: +Y = hacia el perfil */}
+          <mesh position={[0, bottom - headH / 2, 0]}>
+            <cylinderGeometry args={[holeR * 0.95, headR, headH, 28]} />
+            {mat(steel, c)}
+          </mesh>
+          <mesh position={[0, bottom - headH - 0.05, 0]}>
+            <cylinderGeometry args={[headR * 0.42, headR * 0.42, 0.2, 6]} />
+            {mat({ color: '#15171a', metalness: 0.2, roughness: 0.8 }, c)}
+          </mesh>
+          {p.caps && (
+            <>
+              <mesh geometry={capGeos[0]} position={[0, -h - 0.45, 0]}>
+                {mat({ color: p.capColor, metalness: 0.05, roughness: 0.6 }, c)}
+              </mesh>
+              <mesh geometry={capGeos[1]} position={[0, -h + Math.max(3, m * 0.12) / 2, 0]}>
+                {mat({ color: p.capColor, metalness: 0.05, roughness: 0.6 }, c)}
+              </mesh>
+            </>
+          )}
+        </group>
+      ))}
+    </group>
+  );
 }
 
 /** Corredera en T que entra por la ranura: cuello del ancho de la boca + cabeza más ancha con chaflanes. */
@@ -305,7 +353,7 @@ function tSlideGeometry(slot: { opening: number; neck: number; innerWidth: numbe
   sh.lineTo(-hw, n);
   sh.lineTo(-nw, n);
   sh.closePath();
-  const g = new THREE.ExtrudeGeometry(sh, { depth: length, bevelEnabled: true, bevelThickness: 0.4, bevelSize: 0.3, bevelSegments: 1 });
+  const g = new THREE.ExtrudeGeometry(sh, { depth: length, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.15, bevelSegments: 1 });
   g.computeVertexNormals();
   return g;
 }
@@ -331,6 +379,7 @@ function TripleCorner({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Co
   const tabL = p.module * TRIPLE_TAB - t;
   const { arm, tab } = useMemo(() => ({ arm: tSlideGeometry(p.slot, armL + 1), tab: tSlideGeometry(p.slot, tabL) }), [p.slot, armL, tabL]);
   useEffect(() => () => { arm.dispose(); tab.dispose(); }, [arm, tab]);
+  const plate = useMemo(() => platePieces(p.module, p.module, p.r, t, Math.min(0.6, t * 0.18)), [p.module, p.r, t]);
   // las correderas: [geometría, origen (en la cara), hacia adentro del perfil, a lo largo]
   const slides: [THREE.BufferGeometry, Vec3, Vec3, Vec3][] = [
     [arm, [dx * (h - 1), 0, -dz * h], [0, 0, dz], [dx, 0, 0]], // acostado en X, ranura de la cara de afuera
@@ -349,10 +398,15 @@ function TripleCorner({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Co
   ];
   return (
     <>
-      {/* tapa: del tamaño del perfil, al ras de la cara de afuera de los acostados */}
-      <RoundedBox args={[p.module, p.module, t]} radius={Math.min(t * 0.45, 1.6)} smoothness={3} position={[0, 0, -dz * (h - t / 2)]} castShadow receiveShadow>
-        {mat(alu, c)}
-      </RoundedBox>
+      {/* tapa: del tamaño del perfil, esquinas con el radio del perfil, canto vivo contra el parado
+          y redondeo chico sólo arriba; al ras de la cara de afuera de los acostados */}
+      <group scale={[1, 1, dz]} position={[0, 0, -dz * (h - t)]} rotation={[Math.PI, 0, 0]}>
+        {plate.map((g, i) => (
+          <mesh key={i} geometry={g} castShadow receiveShadow>
+            {mat(alu, c)}
+          </mesh>
+        ))}
+      </group>
       {slides.map(([g], i) => (
         <mesh key={i} geometry={g} matrixAutoUpdate={false} matrix={mats[i]} castShadow>
           {mat({ ...alu, color: '#bcc1c8' }, c)}

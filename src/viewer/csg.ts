@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three-stdlib';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import type { Member, ProfileModel, Vec3 } from '../domain/types';
 import { add, axisIndex, otherAxis, scale, sectionExtents, unit } from '../domain/geometry';
@@ -493,4 +494,45 @@ export function holedBoardGeometry(outline: [number, number][], thickness: numbe
   if (cache.size > 300) cache.clear();
   cache.set(key, out);
   return out;
+}
+
+/**
+ * Cubo de unión triple (bloque externo), en posición canónica: centrado en el origen, con las caras
+ * libres (con tapita) hacia −x, −y, −z y las caras que tocan los perfiles hacia +x, +y, +z.
+ * Cada cara libre tiene un avellanado grande que llega más allá del centro: los tres se cruzan y
+ * dejan el hueco interior típico. Desde el fondo de cada uno sale el paso del tornillo hacia la cara
+ * opuesta (donde está el perfil). Aristas con el mismo radio que el perfil.
+ */
+export function cornerBlockGeometry(module: number, r: number, boreR: number, holeR: number, wall: number): THREE.BufferGeometry {
+  const key = `cubo|${module}|${r}|${boreR}|${holeR}|${wall}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const h = module / 2;
+  const box = new RoundedBoxGeometry(module, module, module, 3, Math.max(0.1, Math.min(r, h - 0.1)));
+  const ev = new Evaluator();
+  ev.attributes = ['position', 'normal'];
+  ev.useGroups = false;
+  let res = new Brush(box);
+  res.updateMatrixWorld();
+  const depth = module - wall; // desde la cara libre hasta el fondo del avellanado
+  const axes: [Vec3, THREE.Euler][] = [
+    [[1, 0, 0], new THREE.Euler(0, 0, Math.PI / 2)],
+    [[0, 1, 0], new THREE.Euler(0, 0, 0)],
+    [[0, 0, 1], new THREE.Euler(Math.PI / 2, 0, 0)],
+  ];
+  for (const [a, rot] of axes) {
+    const bore = new Brush(new THREE.CylinderGeometry(boreR, boreR, depth + 1, 40));
+    bore.rotation.copy(rot);
+    bore.position.set(...(a.map((v) => v * (-h - 0.5 + (depth + 1) / 2)) as Vec3));
+    bore.updateMatrixWorld();
+    res = ev.evaluate(res, bore, SUBTRACTION) as Brush;
+    const hole = new Brush(new THREE.CylinderGeometry(holeR, holeR, wall + 2, 24));
+    hole.rotation.copy(rot);
+    hole.position.set(...(a.map((v) => v * (h - wall / 2)) as Vec3));
+    hole.updateMatrixWorld();
+    res = ev.evaluate(res, hole, SUBTRACTION) as Brush;
+  }
+  const g = res.geometry;
+  cache.set(key, g);
+  return g;
 }

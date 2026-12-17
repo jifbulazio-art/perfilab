@@ -511,7 +511,7 @@ function AccessoryInspector({ id, model }: { id: string; model: Model }) {
   const project = useProject();
   const setParam = useStore((s) => s.setParam);
   const select = useStore((s) => s.select);
-  const prims = useMemo(() => buildAccessories(model.assembly, catalog, String(project.params.capColor ?? '#1c1d20'), String(project.params.cornerCapColor ?? project.params.capColor ?? '#1c1d20')), [model.assembly, catalog, project.params.capColor, project.params.cornerCapColor]);
+  const prims = useMemo(() => buildAccessories(model.assembly, catalog, String(project.params.capColor ?? '#1c1d20'), String(project.params.cornerCapColor ?? project.params.capColor ?? '#1c1d20'), project.params.cornerCaps !== false), [model.assembly, catalog, project.params.capColor, project.params.cornerCapColor, project.params.cornerCaps]);
   const p = prims.find((x) => x.id === id);
   if (!p || !p.info) return <div className="empty">El herraje ya no existe (cambió el diseño).</div>;
   const ref = p.info.ref;
