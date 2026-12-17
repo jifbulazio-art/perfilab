@@ -14,6 +14,91 @@ const TEMPS: [number, string][] = [
 ];
 const RGB_PRESETS = ['#ff2a2a', '#ff8a00', '#ffe600', '#2bff5a', '#00e5ff', '#2a6bff', '#a33bff', '#ff3bd1'];
 
+/** Aspecto de la luz (color, brillo, difusor): para una tira o para muchas a la vez. */
+export function LedLook({ l, up, mixed }: { l: LedStrip; up: (patch: Partial<LedStrip>) => void; mixed?: boolean }) {
+  return (
+    <>
+      {mixed && <div className="small muted" style={{ marginBottom: 4 }}>Ahora tienen luces distintas: lo que elijas se aplica a todas (cada una conserva su largo y su canaleta).</div>}
+          <Field label="Luz" wide>
+            <div className="row" style={{ gap: 3, flexWrap: 'wrap' }}>
+              {TEMPS.map(([k, n]) => (
+                <button key={k} className={`btn sm ${l.color.kind === 'temp' && l.color.kelvin === k ? 'on' : ''}`} onClick={() => up({ color: { kind: 'temp', kelvin: k } })} title={`${k} K`}>
+                  <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, background: kelvinToHex(k), marginRight: 4 }} />
+                  {n}
+                </button>
+              ))}
+            </div>
+          </Field>
+          {l.color.kind === 'temp' && (
+            <Field label="Temperatura" help="Más bajo = más cálida (amarillenta); más alto = más fría (azulada).">
+              <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                <input type="range" min={2200} max={7500} step={100} value={l.color.kelvin} onChange={(e) => up({ color: { kind: 'temp', kelvin: Number(e.target.value) } })} style={{ flex: 1 }} />
+                <span className="mono small">{l.color.kelvin} K</span>
+              </div>
+            </Field>
+          )}
+          <Field label="RGB" wide help="Tira de color (RGB): elegí cualquiera.">
+            <div className="row" style={{ gap: 3, flexWrap: 'wrap', alignItems: 'center' }}>
+              {RGB_PRESETS.map((c) => (
+                <button key={c} title={c} onClick={() => up({ color: { kind: 'rgb', hex: c } })} style={{ width: 18, height: 18, borderRadius: 9, border: l.color.kind === 'rgb' && l.color.hex === c ? '2px solid #fff' : '1px solid #555', background: c, cursor: 'pointer', padding: 0 }} />
+              ))}
+              <input type="color" value={l.color.kind === 'rgb' ? l.color.hex : ledHex(l.color)} onChange={(e) => up({ color: { kind: 'rgb', hex: e.target.value } })} style={{ width: 30, height: 20, padding: 0, border: 'none', background: 'none' }} title="Cualquier color" />
+            </div>
+          </Field>
+          <Field label="Brillo">
+            <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+              <input type="range" min={0.05} max={1} step={0.05} value={l.brightness} onChange={(e) => up({ brightness: Number(e.target.value) })} style={{ flex: 1 }} />
+              <span className="mono small">{Math.round(l.brightness * 100)}%</span>
+            </div>
+          </Field>
+          <Field label="Difusor" help="Tapa translúcida por dentro de la canaleta, cerca de la boca: la luz sale pareja, sin ver los puntitos de la tira.">
+            <Switch on={l.diffuser} onChange={(on) => up({ diffuser: on })} />
+          </Field>
+          {l.diffuser && (
+              <Field label="Tipo de difusor">
+                <select className="inp" value={l.diffuserType ?? 'opal'} onChange={(e) => up({ diffuserType: e.target.value as LedStrip['diffuserType'] })}>
+                  <option value="opal">Opal (lechoso, luz muy pareja)</option>
+                  <option value="satinado">Satinado</option>
+                  <option value="transparente">Transparente</option>
+                </select>
+              </Field>
+          )}
+    </>
+  );
+}
+
+/** Cambiar de una vez la luz de muchas tiras (una lámpara, las elegidas o todas las del diseño). */
+export function LedBulk({ ids, title, help, defaultOpen }: { ids: string[]; title: string; help?: string; defaultOpen?: boolean }) {
+  const project = useProject();
+  const all = (project.leds ?? []).filter((x) => ids.includes(x.id));
+  if (!all.length) return null;
+  const l = all[0];
+  const key = (x: LedStrip) => JSON.stringify([x.color, x.brightness, x.diffuser, x.diffuserType ?? 'opal'])
+  const mixed = all.some((x) => key(x) !== key(l));
+  const colors = [...new Set(all.map((x) => ledHex(x.color)))].slice(0, 6);
+  const anyOn = all.some((x) => x.on !== false);
+  return (
+    <Section
+      title={
+        <>
+          {title}{' '}
+          {colors.map((c) => (
+            <span key={c} style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, background: c, marginLeft: 2, verticalAlign: 'middle' }} />
+          ))}
+        </>
+      }
+      defaultOpen={defaultOpen}
+    >
+      {help && <div className="small muted" style={{ marginBottom: 6 }}>{help}</div>}
+      <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 6 }}>
+        <span className="small">Encendidas</span>
+        <Switch on={anyOn} onChange={(on) => updateLeds(all.map((x) => x.id), () => ({ on }))} />
+      </div>
+      <LedLook l={l} mixed={mixed} up={(patch) => updateLeds(all.map((x) => x.id), () => patch)} />
+    </Section>
+  );
+}
+
 /** Esquema de la sección del perfil: las canaletas alrededor; clic agrega o elige la tira de esa canaleta. */
 function SlotPicker({ m, p, leds, active }: { m: Member; p: ProfileModel; leds: LedStrip[]; active: string | null }) {
   const faces = memberFaces(m);
@@ -106,7 +191,10 @@ export default function LedPanel({ m, p, members, panels = [], profOf }: { m: Me
   const ends = m.axis === 'z' ? ['abajo', 'arriba'] : m.axis === 'x' ? ['izquierda', 'derecha'] : ['adelante', 'atrás'];
   const up = (patch: Partial<LedStrip>) => l && updateLeds([l.id], () => patch);
   const upAll = (patch: Partial<LedStrip>) => updateLeds(leds.map((x) => x.id), () => patch);
+  const lampKeys = connectedMembers(members, panels, profOf, m.key, project.groups ?? []);
+  const lampIds = (project.leds ?? []).filter((x) => lampKeys.includes(x.member)).map((x) => x.id);
   return (
+    <>
     <Section title={`Tiras LED${leds.length ? ` (${leds.length})` : ''}`} defaultOpen={leds.length > 0}>
       <div className="small muted" style={{ marginBottom: 4 }}>
         Clic en una canaleta del dibujo para ponerle una tira (pegada al fondo). Se extruye tirando de las bolitas naranjas en el 3D o escribiendo desde/hasta.
@@ -145,50 +233,9 @@ export default function LedPanel({ m, p, members, panels = [], profOf }: { m: Me
           <Field label="Ancho de la tira" help={`Entra en la cámara de la canaleta (${p.slot.innerWidth} mm de ancho interior).`}>
             <NumInput value={l.width} unit="mm" step={1} min={3} max={Math.max(3, p.slot.innerWidth - 1)} onChange={(v) => v != null && up({ width: v })} />
           </Field>
-          <Field label="Luz" wide>
-            <div className="row" style={{ gap: 3, flexWrap: 'wrap' }}>
-              {TEMPS.map(([k, n]) => (
-                <button key={k} className={`btn sm ${l.color.kind === 'temp' && l.color.kelvin === k ? 'on' : ''}`} onClick={() => up({ color: { kind: 'temp', kelvin: k } })} title={`${k} K`}>
-                  <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, background: kelvinToHex(k), marginRight: 4 }} />
-                  {n}
-                </button>
-              ))}
-            </div>
-          </Field>
-          {l.color.kind === 'temp' && (
-            <Field label="Temperatura" help="Más bajo = más cálida (amarillenta); más alto = más fría (azulada).">
-              <div className="row" style={{ gap: 6, alignItems: 'center' }}>
-                <input type="range" min={2200} max={7500} step={100} value={l.color.kelvin} onChange={(e) => up({ color: { kind: 'temp', kelvin: Number(e.target.value) } })} style={{ flex: 1 }} />
-                <span className="mono small">{l.color.kelvin} K</span>
-              </div>
-            </Field>
-          )}
-          <Field label="RGB" wide help="Tira de color (RGB): elegí cualquiera.">
-            <div className="row" style={{ gap: 3, flexWrap: 'wrap', alignItems: 'center' }}>
-              {RGB_PRESETS.map((c) => (
-                <button key={c} title={c} onClick={() => up({ color: { kind: 'rgb', hex: c } })} style={{ width: 18, height: 18, borderRadius: 9, border: l.color.kind === 'rgb' && l.color.hex === c ? '2px solid #fff' : '1px solid #555', background: c, cursor: 'pointer', padding: 0 }} />
-              ))}
-              <input type="color" value={l.color.kind === 'rgb' ? l.color.hex : ledHex(l.color)} onChange={(e) => up({ color: { kind: 'rgb', hex: e.target.value } })} style={{ width: 30, height: 20, padding: 0, border: 'none', background: 'none' }} title="Cualquier color" />
-            </div>
-          </Field>
-          <Field label="Brillo">
-            <div className="row" style={{ gap: 6, alignItems: 'center' }}>
-              <input type="range" min={0.05} max={1} step={0.05} value={l.brightness} onChange={(e) => up({ brightness: Number(e.target.value) })} style={{ flex: 1 }} />
-              <span className="mono small">{Math.round(l.brightness * 100)}%</span>
-            </div>
-          </Field>
-          <Field label="Difusor" help="Tapa translúcida por dentro de la canaleta, cerca de la boca: la luz sale pareja, sin ver los puntitos de la tira.">
-            <Switch on={l.diffuser} onChange={(on) => up({ diffuser: on })} />
-          </Field>
+          <LedLook l={l} up={up} />
           {l.diffuser && (
             <>
-              <Field label="Tipo de difusor">
-                <select className="inp" value={l.diffuserType ?? 'opal'} onChange={(e) => up({ diffuserType: e.target.value as LedStrip['diffuserType'] })}>
-                  <option value="opal">Opal (lechoso, luz muy pareja)</option>
-                  <option value="satinado">Satinado</option>
-                  <option value="transparente">Transparente</option>
-                </select>
-              </Field>
               <Field label="Difusor desde / hasta" help="Por defecto, igual que la tira. Podés hacerlo más largo (p. ej. toda la canaleta) o más corto.">
                 <div className="row" style={{ gap: 4 }}>
                   <NumInput value={Math.round((l.diffFrom ?? l.from) * 10) / 10} unit="mm" step={10} min={0} max={m.length} width={70} onChange={(v) => v != null && up({ diffFrom: Math.max(0, v) })} />
@@ -268,6 +315,11 @@ export default function LedPanel({ m, p, members, panels = [], profOf }: { m: Me
         )}
       </div>
     </Section>
+    {leds.length > 1 && <LedBulk ids={leds.map((x) => x.id)} title={`Luz de las ${leds.length} tiras de este perfil`} help="Color, brillo y difusor para todas las tiras de esta pieza a la vez (cada una conserva su largo)." defaultOpen={false} />}
+    {lampIds.length > leds.length && (
+      <LedBulk ids={lampIds} title={`Luz de toda la lámpara (${lampIds.length} tiras)`} help="Todas las tiras de las piezas que se tocan con esta: probá cálida, fría o RGB de una vez." defaultOpen={!active} />
+    )}
+    </>
   );
 }
 

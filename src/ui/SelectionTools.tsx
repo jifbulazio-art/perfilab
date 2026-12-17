@@ -1,4 +1,5 @@
 import { EndCapsMulti } from './EndCapsPanel';
+import { LedBulk } from './LedPanel';
 import { groupOf, rotationOf, useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { piecesCenter } from '../viewer/rotation';
@@ -44,7 +45,10 @@ export default function SelectionTools({ model, compact }: { model: Model; compa
   const rotated = keys.some((k) => rotationOf(project, k)?.angle);
   const st = useStore.getState();
   const turn = (deg: number) => st.rotateKeys(keys, deg, piecesCenter(keys, model.assembly, catalog));
+  const selLeds = keys.length > 1 ? (project.leds ?? []).filter((l) => keys.includes(l.member)).map((l) => l.id) : [];
   return (
+    <>
+    {selLeds.length > 0 && <LedBulk ids={selLeds} title={`Luz de las tiras elegidas (${selLeds.length})`} help="Todas las tiras de las piezas seleccionadas a la vez." defaultOpen />}
     <Section title={keys.length > 1 ? `Selección (${keys.length} piezas)` : 'Agrupar y girar'} defaultOpen={!compact || rotated || groups.size > 0}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
         {keys.length > 1 && !oneGroup && (
@@ -103,5 +107,6 @@ export default function SelectionTools({ model, compact }: { model: Model; compa
         </>
       )}
     </Section>
+    </>
   );
 }

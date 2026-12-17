@@ -14,7 +14,7 @@ import type { DrawerDef, EdgeKey, JointSpec, Member, Panel, ProfileModel, Vec3 }
 import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
-import LedPanel from './LedPanel';
+import LedPanel, { LedBulk } from './LedPanel';
 import CornerPanel, { CornerChoiceByKey } from './CornerPanel';
 import EndCapsPanel, { setEndCaps } from './EndCapsPanel';
 import { effLed, rotateFace } from '../engine/leds';
@@ -1004,6 +1004,7 @@ function Overview({ model }: { model: Model }) {
   return (
     <>
       <div className="empty">Hacé clic en una pieza del modelo 3D o en la lista para ver sus propiedades, mecanizados y uniones. El interruptor muestra u oculta la pieza (sin borrarla).</div>
+      {(project.leds ?? []).length > 0 && <LedBulk ids={(project.leds ?? []).map((l) => l.id)} title={`Tiras LED del diseño (${(project.leds ?? []).length})`} help="Cambia la luz de todas las tiras juntas para probar cálida, fría o RGB. Para una sola lámpara o una pieza, elegí una pieza." defaultOpen />}
       {gone.length > 0 && (
         <div className="row small" style={{ justifyContent: 'space-between', padding: '6px 10px', background: '#2a2416', borderTop: '1px solid #5a4a20', borderBottom: '1px solid #5a4a20' }}>
           <span style={{ color: '#ffb02e' }}>{gone.length} pieza(s) base eliminada(s)</span>
