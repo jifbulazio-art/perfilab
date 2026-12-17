@@ -551,6 +551,7 @@ export const useStore = create<State>()(
         const news: ExtraMember[] = [];
         const colors = { ...(cur.memberColors ?? {}) };
         const newLeds: LedStrip[] = [];
+        const caps = { ...(cur.endCaps ?? {}) };
         const newKey = new Map<string, string>();
         for (const m of ms) {
           const id = Math.random().toString(36).slice(2, 8);
@@ -582,6 +583,12 @@ export const useStore = create<State>()(
             }
             newLeds.push(nl);
           }
+          // tapas de los extremos (si es espejo en el eje de la pieza, A y B se cambian)
+          for (const i of [0, 1] as const) {
+            if (m.ends[i].kind !== 'libre') continue;
+            const j = mirror && m.axis === mirror ? 1 - i : i;
+            caps[`extra-${id}:${j}`] = m.ends[i].cap;
+          }
           newKey.set(m.key, `extra-${id}`);
           news.push(fx);
         }
@@ -592,7 +599,7 @@ export const useStore = create<State>()(
           const ks = k.slice(5).split('|').map((x) => newKey.get(x));
           if (ks.every((x) => !!x)) cm[`esq3:${ks.join('|')}`] = v;
         }
-        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, memberColors: colors, cornerModes: cm, extraMembers: [...(p.extraMembers ?? []), ...news], leds: newLeds.length ? [...(p.leds ?? []), ...newLeds] : p.leds }) : p)) }));
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, memberColors: colors, cornerModes: cm, endCaps: caps, extraMembers: [...(p.extraMembers ?? []), ...news], leds: newLeds.length ? [...(p.leds ?? []), ...newLeds] : p.leds }) : p)) }));
         return news.map((n) => `extra-${n.id}`);
       },
       updateExtraMembers: (patches) =>

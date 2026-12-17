@@ -1,3 +1,4 @@
+import { EndCapsMulti } from './EndCapsPanel';
 import { groupOf, rotationOf, useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { piecesCenter } from '../viewer/rotation';
@@ -58,6 +59,7 @@ export default function SelectionTools({ model, compact }: { model: Model; compa
         )}
         {oneGroup && <span className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>Agrupadas · Ctrl+clic (u otro clic) en una pieza la elige sola</span>}
       </div>
+      {keys.length > 1 && <EndCapsMulti keys={keys} model={model} />}
       {(() => {
         const leds = project.leds ?? [];
         const mine = leds.filter((l) => keys.includes(l.member));

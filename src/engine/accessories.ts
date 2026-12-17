@@ -16,7 +16,7 @@ export interface AccPick {
 export interface AccInfo {
   title: string;
   lines: [string, string][];
-  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'free-screw'; id: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' } | { type: 'pad' } | { type: 'corner'; key: string };
+  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'free-screw'; id: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string; end?: 0 | 1 } | { type: 'hole' } | { type: 'pad' } | { type: 'corner'; key: string };
 }
 
 interface Base {
@@ -250,7 +250,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
           th,
           r: p.cornerRadius ?? (p.series === '40' ? 3 : 1.5),
           color: capColor,
-          info: { title: isFoot ? `Tapón-pie ${p.nominal}` : `Tapa terminal ${p.nominal}`, lines: [['Pieza', `${m.id} · extremo ${i === 0 ? 'A' : 'B'}`], ['Espesor', `${th.toFixed(1)} mm`]], ref: isFoot ? { type: 'foot', memberId: m.id } : { type: 'cap', memberId: m.id } },
+          info: { title: isFoot ? `Tapón-pie ${p.nominal}` : `Tapa terminal ${p.nominal}`, lines: [['Pieza', `${m.id} · extremo ${i === 0 ? 'A' : 'B'}`], ['Espesor', `${th.toFixed(1)} mm`]], ref: isFoot ? { type: 'foot', memberId: m.id } : { type: 'cap', memberId: m.id, end: i as 0 | 1 } },
         });
       }
     });

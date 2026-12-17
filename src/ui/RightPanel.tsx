@@ -16,6 +16,7 @@ import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel from './LedPanel';
 import CornerPanel, { CornerChoiceByKey } from './CornerPanel';
+import EndCapsPanel, { setEndCaps } from './EndCapsPanel';
 import { effLed, rotateFace } from '../engine/leds';
 import { copyLedsToMembers, removeLeds } from './ledActions';
 import { ParamInput } from './LeftPanel';
@@ -388,7 +389,6 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
             Copiar diseño de…
           </button>
         </div>
-        <EndCapControls m={m} />
         <DupButtons keys={[m.key]} />
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn sm" onClick={() => setFlags({ hidden: [...flags.hidden, m.key] })}>
@@ -413,6 +413,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
         )}
       </Section>
       {m.key.startsWith('extra-') && <ExtraEditor m={m} model={model} />}
+      <EndCapsPanel m={m} />
       <CornerPanel memberKey={m.key} model={model} />
       <LedPanel m={m} p={p} members={model.assembly.members} panels={model.assembly.panels} profOf={(id) => catalog.profiles.find((x) => x.id === id)} />
       <Section title={`Mecanizados (${m.machining.length})`}>
@@ -568,6 +569,14 @@ function AccessoryInspector({ id, model }: { id: string; model: Model }) {
           <div className="small muted">Se aplica a todas las patas.</div>
         </div>
       )}
+      {ref.type === 'cap' && ref.end != null && (() => {
+        const mm = model.assembly.members.find((x) => x.id === ref.memberId);
+        return mm ? (
+          <button className="btn sm" style={{ marginBottom: 6 }} onClick={() => (setEndCaps([{ key: mm.key, i: ref.end! }], false), useStore.getState().select(null))}>
+            Sacar esta tapa (dejar el extremo a la vista)
+          </button>
+        ) : null;
+      })()}
       {ref.type === 'cap' && (
         <Field label="Color de tapas">
           <ColorField value={String(project.params.capColor ?? '#1c1d20')} onChange={(c) => setParam('capColor', c)} />
@@ -1975,24 +1984,6 @@ function boundsAround(o: [number, number][], z: number | undefined, model: Model
     if (edges.some((ed) => Math.abs(m.start[o2] - ed) <= (o2 === 0 ? e.x : e.y))) out.push(m.key);
   }
   return out;
-}
-
-/** Tapas terminales a gusto en los extremos visibles. */
-function EndCapControls({ m }: { m: Member }) {
-  const project = useProject();
-  const set = (i: 0 | 1, on: boolean) => useStore.getState().updateProject({ endCaps: { ...(project.endCaps ?? {}), [`${m.key}:${i}`]: on } });
-  const ends = ([0, 1] as const).filter((i) => m.ends[i].kind === 'libre');
-  if (!ends.length) return null;
-  return (
-    <div style={{ marginTop: 8 }}>
-      {ends.map((i) => (
-        <div key={i} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
-          <span>Tapa en extremo {i === 0 ? 'A' : 'B'} (visible)</span>
-          <Switch on={m.ends[i].cap} onChange={(on) => set(i, on)} />
-        </div>
-      ))}
-    </div>
-  );
 }
 
 const CORNER_NAMES = ['Frente izq.', 'Frente der.', 'Fondo der.', 'Fondo izq.'];
