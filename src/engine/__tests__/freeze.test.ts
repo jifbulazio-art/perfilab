@@ -46,7 +46,7 @@ it('después de Comenzar, cambiar la altura no mueve nada y las patas siguen el 
   expect(c.joints.length).toBe(a.joints.length - 1);
 });
 
-it('dos perfiles a los dos lados de una pata con tornillo: error; con uno sólo escuadras: se arma', () => {
+it('dos perfiles a los dos lados de una pata: uno queda con tornillo y el otro solo con escuadras (se arma)', () => {
   const p = newProjectFromTypology('escritorio');
   const prof = cat.profiles.find((x) => x.nominal === '4040')!.id;
   const mk = (id: string, x: number) => ({ id, kind: 'fijo' as const, a: '', b: '', dir: 'x' as const, pos: 0, offset: 0, profileId: prof, orientation: 'canto' as const, start: [x, 20, 300] as [number, number, number], length: 300, widthAxis: 'y' as const });
@@ -54,7 +54,11 @@ it('dos perfiles a los dos lados de una pata con tornillo: error; con uno sólo 
   let m = buildModel(p, cat);
   const js = m.assembly.joints.filter((j) => j.b === 'extra-L' || j.b === 'extra-R');
   expect(js.length).toBe(2);
-  expect(m.warnings.some((w) => w.code === 'tornillos-enfrentados')).toBe(true);
+  expect(js.filter((j) => j.spec.method === 'solo-escuadras').length).toBe(1);
+  expect(m.warnings.some((w) => w.code === 'tornillos-enfrentados')).toBe(false);
+  // si se fuerzan los dos con tornillo, avisa
+  p.jointOverrides = Object.fromEntries(js.map((j) => [j.key, { method: 'tornillo-axial' as const }]));
+  expect(buildModel(p, cat).warnings.some((w) => w.code === 'tornillos-enfrentados')).toBe(true);
   // el corto sólo con escuadras → sin error, con orden de armado
   p.jointOverrides = { [js.find((j) => j.b === 'extra-R')!.key]: { method: 'solo-escuadras' } };
   m = buildModel(p, cat);

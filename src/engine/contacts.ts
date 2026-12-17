@@ -68,3 +68,65 @@ export function contactJoints(members: RawMember[], joints: RawJoint[], cat: Cat
       has.add(`${m.key}:${end}`);
     }
 }
+
+/**
+ * Pieza suelta cuyo extremo quedó metido dentro de otra (p. ej. un brazo acostado que se imantó al eje
+ * de un poste): se corta en la cara de esa pieza, para que quede a tope y se una ahí. Sólo si el centro
+ * del extremo cae dentro de la sección de la otra y no pasa de su eje.
+ */
+export function trimIntoContacts(members: RawMember[], cat: Catalog, which: (m: RawMember) => boolean) {
+  for (const m of members) {
+    if (!which(m)) continue;
+    const i = axisIndex(m.axis);
+    for (const end of [0, 1] as const) {
+      if (m.ends[end].kind === 'nivelador' || m.ends[end].kind === 'tapon') continue;
+      const P = [...m.start] as [number, number, number];
+      if (end === 1) P[i] += m.length;
+      const s = end === 1 ? 1 : -1;
+      for (const o of members) {
+        if (o.key === m.key || o.axis === m.axis) continue;
+        const p = cat.profiles.find((x) => x.id === o.profileId);
+        if (!p) continue;
+        const b = memberBox(o as Member, p);
+        const face = s > 0 ? b.min[i] : b.max[i];
+        const mid = (b.min[i] + b.max[i]) / 2;
+        // metido: pasó la cara de entrada pero no el eje de la otra pieza
+        const depth = (P[i] - face) * s;
+        if (depth <= TOL || (P[i] - mid) * s > TOL) continue;
+        let inside = true;
+        for (let k = 0; k < 3; k++) if (k !== i && (P[k] < b.min[k] + 1 || P[k] > b.max[k] - 1)) inside = false;
+        if (!inside || m.length - depth < 10) continue;
+        m.length -= depth;
+        if (end === 0) m.start[i] += depth;
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * Varias piezas que llegan con tornillo axial al mismo poste a la misma altura (una cruz, una T doble):
+ * los tornillos se cruzan o se enfrentan dentro del poste. La primera queda con tornillo y las otras
+ * pasan a sólo escuadras (como en las patas de los muebles base).
+ */
+export function untangleAxial(joints: RawJoint[], members: RawMember[], cat: Catalog, from: number, overrides: Record<string, Partial<JointSpec> | undefined> = {}) {
+  const byKey = new Map(members.map((m) => [m.key, m]));
+  // lo que el usuario (o Comenzar) ya decidió manda: no se toca y cuenta como está
+  const method = (j: RawJoint) => overrides[j.key]?.method ?? j.spec.method;
+  const fresh = joints.slice(from).filter((j) => method(j) === 'tornillo-axial');
+  // primero las decididas, después las más largas (se arman primero y se quedan con el tornillo)
+  fresh.sort((x, y) => Number(!!overrides[x.key]?.method) * -1 + Number(!!overrides[y.key]?.method) || (byKey.get(y.b)?.length ?? 0) - (byKey.get(x.b)?.length ?? 0));
+  const kept: RawJoint[] = [];
+  for (const j of fresh) {
+    const a = byKey.get(j.a);
+    if (!a) continue;
+    const pa = cat.profiles.find((x) => x.id === a.profileId);
+    const ai = axisIndex(a.axis);
+    const near = kept.some((k) => k.a === j.a && Math.abs(k.point[ai] - j.point[ai]) < (pa?.width ?? 40) * 0.6);
+    if (!near || overrides[j.key]?.method) {
+      kept.push(j);
+      continue;
+    }
+    j.spec = { ...j.spec, method: 'solo-escuadras', bracketType: j.spec.bracketType === 'ninguna' ? 'interna' : j.spec.bracketType, bracketCount: Math.max(1, j.spec.bracketCount) };
+  }
+}

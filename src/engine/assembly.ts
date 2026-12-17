@@ -8,7 +8,7 @@ import { extraGlassPads, glassSupports } from './glass';
 import { buildDrawer, drawerWalls } from './drawers';
 import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
-import { contactAt, contactJoints } from './contacts';
+import { contactAt, contactJoints, trimIntoContacts, untangleAxial } from './contacts';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx, type FootType } from './extraMembers';
 import type { DrawerSlide, ExtraPanel, Panel, PanelLook } from '../domain/types';
 import { panelLook, type RectParams } from '../typologies/rectFrame';
@@ -99,7 +99,10 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
       if (a.role === 'pata' || b.role === 'pata') return { spec: js.lowerLeg ?? extraSpec, group: 'refuerzo-pata' };
       return { spec: extraSpec, group: 'agregado' };
     };
+    trimIntoContacts(raw, catalog, (m) => fixed.has(m.key));
+    const before = genJoints.length;
     contactJoints(raw, genJoints, catalog, classify, (m, o) => fixed.has(m.key) || fixed.has(o.key));
+    untangleAxial(genJoints, raw, catalog, before, project.jointOverrides);
   }
   const extraHw: { itemId: string; qty: number; jointId: null; reason: string }[] = [];
   const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels, edgeR, lookOf);
