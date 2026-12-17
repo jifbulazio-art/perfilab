@@ -6,6 +6,7 @@ Están en `src/catalog/defaults.ts` pero no tienen ningún precio cargado.
 - `3030-generico`: perfil 3030 ranura 8
 
 ## Tornillería
+Medidas confirmadas en las cotas de CNC Shop: centro 2020/2040 = M6; centro 4040/4080 = M8; esquinas 4040/4080 = M6.
 - `iso7380-m8x16`: Allen cabeza botón M8×16
 - `iso7380-m5x10`: Allen cabeza botón M5×10
 - Allen cabeza cilíndrica (ISO 4762), las medidas que genera la app

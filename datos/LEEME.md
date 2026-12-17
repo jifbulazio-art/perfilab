@@ -60,10 +60,24 @@ Todavía no están modelados: el usuario los va a diseñar más adelante. No hay
 - Tapa terminal 4040 (CNC Shop tiene tapas 2020, 2040 y 4080, no 4040). Para el usuario la tapa
   también hace de pata: evita que el perfil apoye directo en el piso.
 - Patas niveladoras M8 / M5: existen en la app (`nivelador-m8`, `nivelador-m5`) pero sin precio ni proveedor.
-- Tornillos para el orificio central de los perfiles (fijación de patas y del bloque de unión
-  triple): CNC Shop no los vende. Falta definir la medida: la web no informa el Ø del orificio
-  central ni si viene roscado (sólo aparece en las fotos de cotas). Referencia habitual de
-  perfiles tipo Bosch: 2020 → Ø4,2 para roscar M5; 4040 → Ø6,8 para roscar M8. A confirmar.
+- Tornillos para los orificios axiales de los perfiles (fijación de patas y del bloque de unión
+  triple): CNC Shop no los vende; hay que comprarlos en otro lado.
+
+### Orificios axiales de los perfiles CNC Shop (leído de las fotos de cotas, 2026-12-17)
+Los orificios vienen preparados "P/Rosca" (Ø para roscar); no consta que vengan roscados de fábrica,
+así que hay que pasarles el macho (o comprarlos roscados si el proveedor lo ofrece).
+| perfil | orificio central | orificios de las esquinas |
+|---|---|---|
+| 2020 | **M6** (ojo: no M5) | — |
+| 2040 | M6 (los dos centros) | — |
+| 4040 | **M8** | M6 (4 esquinas; perfil de "5 fijaciones") |
+| 4080 | M8 (los dos centros) | M6 |
+Ranura (cota de la foto): 2020 → 6,2 mm; 4040 → 8,2 mm (10,2 la boca exterior).
+
+### Bloque de unión triple externa (cubo)
+Se fija con un tornillo que atraviesa cada cara del cubo y entra en el orificio central del perfil
+(M8 en 4040, M6 en 2020). Trae tapitas para tapar los agujeros. La web no dice si trae los tornillos.
+Es sólo para esquinas de 3 perfiles: CNC Shop no vende cubos de 4, 5 o 6 vías.
 
 ### Corte a medida en CNC Shop (corrige lo que dice la app)
 - 4040 y 4080: corte sin cargo (mín. 160 mm, ±0,5 mm).
