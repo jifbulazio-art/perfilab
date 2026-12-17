@@ -25,6 +25,7 @@ import MoveGizmo from './MoveGizmo';
 import PanelHandles from './PanelHandles';
 import MeasureTool, { MeasureLine, fmt as fmtMm } from './MeasureTool';
 import { lieOnCandidate } from '../engine/lieOn';
+import { LedHandles, LedStripMesh } from './Leds';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
@@ -71,8 +72,11 @@ function brushedMap(strength: number): THREE.Texture | null {
 }
 const MARK_COLORS = ['#4f9dff', '#ff9f43', '#2ecc71', '#e056fd', '#f9ca24', '#00cec9', '#ff6b6b', '#a29bfe', '#badc58', '#fd79a8'];
 
-function EnvLight() {
+function EnvLight({ amb = 1 }: { amb?: number }) {
   const { gl, scene, get } = useThree();
+  useEffect(() => {
+    scene.environmentIntensity = amb;
+  }, [scene, amb]);
   useEffect(() => {
     const pm = new THREE.PMREMGenerator(gl);
     const tex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -1114,6 +1118,19 @@ export default function Viewer({ model }: { model: Model }) {
     setCand({ ...c, fromKey: pn.key } as typeof cand);
   };
   const asm = model.assembly;
+  // tiras LED por pieza; las primeras 16 encendidas iluminan de verdad (luz de área), el resto sólo brilla
+  const ledEdit = useStore((s) => s.ledEdit);
+  const ledsAll = project.leds ?? [];
+  const ledsBy = new Map<string, typeof ledsAll>();
+  for (const l of ledsAll) ledsBy.set(l.member, [...(ledsBy.get(l.member) ?? []), l]);
+  const lightIds = new Set(ledsAll.filter((l) => !flags.hidden.includes(l.member)).slice(0, 16).map((l) => l.id));
+  const amb = Math.max(0, Math.min(1, flags.ambient ?? 1));
+  // fondo: el mismo degradé, oscureciéndose con la luz del entorno
+  const shade = (hex: string) => {
+    const c = new THREE.Color(hex).multiplyScalar(0.12 + 0.88 * amb);
+    return `#${c.getHexString()}`;
+  };
+  const ambBg = amb < 0.999 ? `radial-gradient(ellipse at 50% 30%, ${shade('#202124')} 0%, ${shade('#101112')} 78%)` : undefined;
   // cajones abiertos (sólo vista): las piezas salen ~3/4 del largo del riel hacia el frente
   const drawersOpen = useStore((s) => s.drawersOpen);
   const drawerDefs = useStore((s) => s.current().drawers);
@@ -1242,7 +1259,7 @@ export default function Viewer({ model }: { model: Model }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={(ev) => clickAllowed() && !(tool === 'seleccionar' && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) && (tool === 'agregar' ? setCand(null) : tool === 'tabla' ? setTcand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : undefined }}>
+    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={(ev) => clickAllowed() && !(tool === 'seleccionar' && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) && (tool === 'agregar' ? setCand(null) : tool === 'tabla' ? setTcand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : ambBg }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
       <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} enablePan={false} />
       <CadControls />
@@ -1250,10 +1267,10 @@ export default function Viewer({ model }: { model: Model }) {
       {tool === 'seleccionar' && <BoxSelect model={model} />}
       <CameraRig center={center} size={size} radius={radius} />
       <ClipSetup on={flags.clip} />
-      {!flags.technical && <EnvLight />}
-      <ambientLight intensity={flags.technical ? 1 : 0.35} />
-      <directionalLight position={[1500, 3000, 2000]} intensity={1.4} castShadow shadow-bias={-0.0004} shadow-normalBias={1.5} shadow-mapSize={[2048, 2048]} shadow-camera-left={-2500} shadow-camera-right={2500} shadow-camera-top={2500} shadow-camera-bottom={-2500} shadow-camera-far={10000} />
-      <directionalLight position={[-2000, 1200, -1500]} intensity={0.4} />
+      {!flags.technical && <EnvLight amb={amb} />}
+      <ambientLight intensity={flags.technical ? 1 : 0.35 * amb} />
+      <directionalLight position={[1500, 3000, 2000]} intensity={1.4 * amb} castShadow shadow-bias={-0.0004} shadow-normalBias={1.5} shadow-mapSize={[2048, 2048]} shadow-camera-left={-2500} shadow-camera-right={2500} shadow-camera-top={2500} shadow-camera-bottom={-2500} shadow-camera-far={10000} />
+      <directionalLight position={[-2000, 1200, -1500]} intensity={0.4 * amb} />
       {!flags.technical && (
         <Grid position={[center[0], -0.5, -center[1]]} args={[40000, 40000, 40, 40]} cellSize={100} sectionSize={500} cellColor="#2a2f38" sectionColor="#3a4250" fadeDistance={9000} followCamera />
       )}
@@ -1261,6 +1278,13 @@ export default function Viewer({ model }: { model: Model }) {
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[center[0], -0.6, -center[1]]} receiveShadow>
           <planeGeometry args={[12000, 12000]} />
           <shadowMaterial opacity={0.25} />
+        </mesh>
+      )}
+      {!flags.technical && amb < 0.8 && (
+        // Con poca luz de ambiente: piso mate que recibe la luz de las tiras LED (el de sombras no la muestra).
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[center[0], -0.7, -center[1]]} receiveShadow userData={{ noPick: true }} raycast={() => null}>
+          <planeGeometry args={[12000, 12000]} />
+          <meshStandardMaterial color="#8a8d92" roughness={0.85} metalness={0} />
         </mesh>
       )}
 
@@ -1369,6 +1393,28 @@ export default function Viewer({ model }: { model: Model }) {
                 if (!on && tool === 'tabla') setEcand((c) => (c && c.fromKey === m.key ? null : c));
               }}
             />
+            {ledsBy.get(m.key)?.map((l) => (
+              <LedStripMesh
+                key={l.id}
+                l={l}
+                m={m}
+                p={profOf(m.profileId)}
+                off={explodeOffset(memberCenter(m), center, flags.explode)}
+                on={flags.ledsOn}
+                light={flags.ledsOn && !flags.technical && lightIds.has(l.id)}
+                selected={ledEdit === l.id}
+                onSelect={(e) => {
+                  if (tool !== 'seleccionar') return;
+                  e.stopPropagation();
+                  if (!clickAllowed()) return;
+                  select({ kind: 'member', key: m.key });
+                  useStore.getState().setLedEdit(l.id);
+                }}
+              />
+            ))}
+            {tool === 'seleccionar' && ledEdit && ledsBy.get(m.key)?.some((l) => l.id === ledEdit) && (
+              <LedHandles l={ledsBy.get(m.key)!.find((l) => l.id === ledEdit)!} m={m} p={profOf(m.profileId)} off={explodeOffset(memberCenter(m), center, flags.explode)} others={ledsBy.get(m.key)!} />
+            )}
             </RotWrap>
           ))}
         {tool === 'tornillo' && scand && !('error' in scand) && (

@@ -271,6 +271,19 @@ function ViewportTools() {
         <T k="ortho" label="Orto" title="Proyección ortográfica" />
       </div>
       <div className="grp">
+        <span className="grp-l">Luz</span>
+        <select className="inp" style={{ width: 'auto', height: 24, padding: '0 20px 0 6px' }} title="Cuánta luz hay en el entorno (para ver cómo iluminan las tiras LED)" value={AMB_PRESETS.find(([v]) => Math.abs(v - f.ambient) < 0.01)?.[0] ?? 'x'} onChange={(e) => e.target.value !== 'x' && set({ ambient: Number(e.target.value) })}>
+          {!AMB_PRESETS.some(([v]) => Math.abs(v - f.ambient) < 0.01) && <option value="x">A mano ({Math.round(f.ambient * 100)}%)</option>}
+          {AMB_PRESETS.map(([v, n]) => (
+            <option key={v} value={v}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <input type="range" min={0} max={1} step={0.02} value={f.ambient} onChange={(e) => set({ ambient: Number(e.target.value) })} title={`Luz del entorno: ${Math.round(f.ambient * 100)}%`} style={{ width: 70 }} />
+        <T k="ledsOn" label="💡 LED" title="Prender o apagar las tiras LED" />
+      </div>
+      <div className="grp">
         <span className="grp-l">Mostrar</span>
         <T k="textures" label="Texturas" title="Materiales con textura (aluminio, vetas, cantos) / colores lisos" />
         <T k="showTop" label="Tabla" />
@@ -391,6 +404,14 @@ function ViewportTools() {
     </>
   );
 }
+
+const AMB_PRESETS: [number, string][] = [
+  [1, 'Día'],
+  [0.6, 'Interior'],
+  [0.3, 'Atardecer'],
+  [0.12, 'Noche'],
+  [0, 'Oscuridad total'],
+];
 
 /** Guardar: en un diseño propio confirma los cambios; en una tipología base pide un nombre y crea el diseño. */
 async function saveOrName() {

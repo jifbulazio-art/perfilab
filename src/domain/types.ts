@@ -479,6 +479,8 @@ export interface Project {
   labels?: Record<string, string>;
   /** presupuestos separados dentro del mismo archivo (varios muebles en el mismo modelo) */
   budgets?: BudgetPart[];
+  /** tiras LED dentro de las canaletas de los perfiles */
+  leds?: LedStrip[];
   /** tapas terminales a gusto: "claveDePieza:0|1" → con/sin tapa (sólo extremos visibles) */
   endCaps?: Record<string, boolean>;
   /** dirección de la veta elegida por tabla (clave de la tabla → eje) */
@@ -540,6 +542,7 @@ export interface Template {
   rotations?: ViewRotation[];
   labels?: Record<string, string>;
   budgets?: BudgetPart[];
+  leds?: LedStrip[];
   createdAt: string;
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];
@@ -630,6 +633,7 @@ export interface BudgetPart {
 
 export interface ProjectSnapshot {
   budgets?: BudgetPart[];
+  leds?: LedStrip[];
   groups?: PieceGroup[];
   rotations?: ViewRotation[];
   labels?: Record<string, string>;
@@ -781,4 +785,35 @@ export interface FreeScrew {
   y?: number;
   /** lugar respecto del inicio del perfil (x, y): el tornillo sigue al perfil si se mueve o se copia */
   rel?: [number, number];
+}
+
+/** Cara de un perfil (normal hacia afuera) */
+export type FaceDir = '+x' | '-x' | '+y' | '-y' | '+z' | '-z';
+
+/** Color de la luz: temperatura de blanco (K) o un color RGB */
+export type LedColor = { kind: 'temp'; kelvin: number } | { kind: 'rgb'; hex: string };
+
+/** Tira LED pegada al fondo de una canaleta del perfil, con difusor opcional en la boca. */
+export interface LedStrip {
+  id: string;
+  /** pieza (clave) */
+  member: string;
+  /** cara hacia la que abre la canaleta */
+  face: FaceDir;
+  /** canaleta de esa cara (perfiles de 2 o más celdas: 0 = la de menor coordenada) */
+  slot?: number;
+  /** desde / hasta: mm desde el extremo A de la pieza */
+  from: number;
+  to: number;
+  /** ancho de la tira (mm) */
+  width: number;
+  color: LedColor;
+  /** brillo 0..1 */
+  brightness: number;
+  /** difusor en la boca de la canaleta (por dentro) */
+  diffuser: boolean;
+  diffuserType?: 'opal' | 'satinado' | 'transparente';
+  /** el difusor puede ir más corto o más largo que la tira; sin definir = igual a la tira */
+  diffFrom?: number;
+  diffTo?: number;
 }

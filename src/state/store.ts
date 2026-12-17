@@ -29,6 +29,10 @@ export interface ViewFlags {
   showHoles: boolean;
   xray: boolean;
   showHardware: boolean;
+  /** luz del entorno: 1 = día (normal) … 0 = oscuridad total */
+  ambient: number;
+  /** tiras LED encendidas */
+  ledsOn: boolean;
 }
 
 type CatalogCollection = 'profiles' | 'components' | 'surfaces' | 'suppliers' | 'prices';
@@ -62,6 +66,9 @@ interface State {
   addMulti: (keys: string[]) => void;
   flags: ViewFlags;
   cameraPreset: { name: string; n: number } | null;
+  /** tira LED que se está editando (con manijas en el 3D) */
+  ledEdit: string | null;
+  setLedEdit: (id: string | null) => void;
   /** enfocar la cámara en un punto (coordenadas del mueble) */
   focus: { center: [number, number, number]; radius: number; n: number } | null;
   focusOn: (center: [number, number, number], radius: number) => void;
@@ -346,8 +353,10 @@ export const useStore = create<State>()(
           const last = multi.includes(key) ? key : multi[multi.length - 1];
           return { multi: multi.length > 1 ? multi : [], selection: last ? { kind: kindOfKey(last), key: last } : null, moveMode: false };
         }),
-      flags: { showTop: true, showJoints: false, showScrews: true, showDims: false, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true, xray: false },
+      flags: { showTop: true, showJoints: false, showScrews: true, showDims: false, technical: false, ortho: false, explode: 0, clip: false, clipPos: 0.5, hidden: [], colorByMark: false, textures: true, showHoles: false, showHardware: true, xray: false, ambient: 1, ledsOn: true },
       cameraPreset: null,
+      ledEdit: null,
+      setLedEdit: (ledEdit) => set({ ledEdit }),
       focus: null,
       focusOn: (center, radius) => set((s) => ({ focus: { center, radius, n: (s.focus?.n ?? 0) + 1 } })),
 
@@ -722,7 +731,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []), labels: { ...(p.labels ?? {}) }, budgets: structuredClone(p.budgets ?? []), order: prev?.order };
+          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []), labels: { ...(p.labels ?? {}) }, budgets: structuredClone(p.budgets ?? []), leds: structuredClone(p.leds ?? []), order: prev?.order };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -887,6 +896,7 @@ export function projectFromTemplate(t: Template): Project {
   p.rotations = structuredClone(t.rotations ?? []);
   p.labels = { ...(t.labels ?? {}) };
   p.budgets = structuredClone(t.budgets ?? []);
+  p.leds = structuredClone(t.leds ?? []);
   if (t.group) p.variantGroup = t.group;
   p.saved = snapshotOf(p);
   return p;
@@ -912,11 +922,12 @@ export function snapshotOf(p: Project): ProjectSnapshot {
     ...(p.rotations?.length ? { rotations: p.rotations } : {}),
     ...(p.labels && Object.keys(p.labels).length ? { labels: p.labels } : {}),
     ...(p.budgets?.length ? { budgets: p.budgets } : {}),
+    ...(p.leds?.length ? { leds: p.leds } : {}),
   });
 }
 
 export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
-  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, groups: undefined, rotations: undefined, labels: undefined, budgets: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
+  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, groups: undefined, rotations: undefined, labels: undefined, budgets: undefined, leds: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
 }
 
 /** ¿Hay cambios sin guardar? */

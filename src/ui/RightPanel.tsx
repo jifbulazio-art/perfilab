@@ -14,6 +14,8 @@ import type { DrawerDef, EdgeKey, JointSpec, Member, Panel, ProfileModel, Vec3 }
 import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
+import LedPanel from './LedPanel';
+import { copyLedsToMembers, removeLeds } from './ledActions';
 import { ParamInput } from './LeftPanel';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
@@ -27,6 +29,7 @@ import { betweenPanelDef, extraGlassGap, isRectOutline } from '../engine/extraMe
 import { panelFace, panelThickness, planeAxes, sectionExtents } from '../domain/geometry';
 import { ownGeometryPatch } from '../engine/panelEdit';
 import { reorient } from '../engine/reorient';
+import { collinearMate } from '../engine/contacts';
 import { memberToFixed } from '../engine/freeze';
 import { shapeAllowed } from '../engine/panelShape';
 
@@ -175,6 +178,7 @@ function DupButtons({ keys }: { keys: string[] }) {
 function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
   const ms = keys.map((k) => model.assembly.members.find((m) => m.key === k)).filter((m): m is Member => !!m);
   const st = useStore.getState();
+  const catalog = useStore((s) => s.catalog);
   const project = useProject();
   return (
     <Section title={`${ms.length} piezas seleccionadas`}>
@@ -197,6 +201,24 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
       </Field>
       <GroupLength ms={ms} />
       {ms.some((m) => m.axis === 'z' && m.key.startsWith('extra-')) && <LegTools ms={ms} />}
+      {(() => {
+        const withLeds = ms.filter((m) => (project.leds ?? []).some((l) => l.member === m.key));
+        if (!withLeds.length) return null;
+        return (
+          <Field label="Tiras LED" wide help="Copia las tiras de una pieza a todas las demás seleccionadas (misma canaleta, largo, color y difusor).">
+            <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+              {withLeds.slice(0, 4).map((src) => (
+                <button key={src.key} className="btn sm" onClick={() => toast(`${copyLedsToMembers(src, ms.filter((x) => x.key !== src.key), (id) => catalog.profiles.find((x) => x.id === id))} tiras copiadas`)}>
+                  Copiar las de {src.id} a las demás
+                </button>
+              ))}
+              <button className="btn sm danger" onClick={() => removeLeds((project.leds ?? []).filter((l) => ms.some((m) => m.key === l.member)).map((l) => l.id))}>
+                Quitar todas
+              </button>
+            </div>
+          </Field>
+        );
+      })()}
       <div className="small muted" style={{ margin: '4px 0 8px' }}>
         Mover todas juntas: <b>M</b> (o el botón) y arrastrá las flechas. Estirar: tirá de la punta de cualquiera y las paralelas se estiran lo mismo.
       </div>
@@ -389,6 +411,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
         )}
       </Section>
       {m.key.startsWith('extra-') && <ExtraEditor m={m} model={model} />}
+      <LedPanel m={m} p={p} members={model.assembly.members} profOf={(id) => catalog.profiles.find((x) => x.id === id)} />
       <Section title={`Mecanizados (${m.machining.length})`}>
         {m.machining.length === 0 && <div className="small muted">Sin mecanizados.</div>}
         {m.machining.map((h, i) => (
@@ -739,6 +762,36 @@ function LegTools({ ms }: { ms: Member[] }) {
   );
 }
 
+/** Pieza suelta en línea con otra, punta con punta: se funden en una sola pieza pasante. */
+function MergeMate({ m, def, model }: { m: Member; def: import('../domain/types').ExtraMember; model: Model }) {
+  const project = useProject();
+  const c = collinearMate(m, model.assembly.members.filter((x) => x.key.startsWith('extra-')));
+  const od = c ? (project.extraMembers ?? []).find((e) => `extra-${e.id}` === c.o.key) : undefined;
+  if (!c || !od) return null;
+  const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
+  const go = () => {
+    const st = useStore.getState();
+    const start = [...(c.end === 0 ? c.o.start : m.start)] as [number, number, number];
+    const length = m.length + c.o.length;
+    // la otra pieza desaparece; sus tiras LED pasan a esta, corridas lo que corresponda
+    const shift = c.end === 0 ? 0 : m.length;
+    const leds = (project.leds ?? []).map((l) => (l.member === c.o.key ? { ...l, member: m.key, from: l.from + shift, to: l.to + shift } : c.end === 0 && l.member === m.key ? { ...l, from: l.from + c.o.length, to: l.to + c.o.length } : l));
+    st.updateProject({
+      extraMembers: (project.extraMembers ?? []).filter((e) => e.id !== od.id).map((e) => (e.id === def.id ? { ...e, ...memberToFixed({ ...m, start, length }, def.id), label: def.label, to: undefined } : e)),
+      leds,
+    });
+    void i;
+    toast(`Ahora es una sola pieza de ${Math.round(length)} mm`);
+  };
+  return (
+    <div className="row" style={{ gap: 6, margin: '4px 0 8px' }}>
+      <button className="btn sm primary" title="Las dos piezas están en línea, tocándose punta con punta: así no se pueden unir. Juntas quedan como un solo perfil pasante." onClick={go}>
+        Unir con {c.o.id} en una sola pieza ({Math.round(m.length + c.o.length)} mm)
+      </button>
+    </div>
+  );
+}
+
 function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/types').ExtraMember; model: Model }) {
   const update = useStore((s) => s.updateExtraMember);
   const [side, setSide] = useState<'1' | '0' | 'ambos'>('1');
@@ -759,6 +812,7 @@ function FixedEditor({ m, def, model }: { m: Member; def: import('../domain/type
       <Field label="Nombre" wide>
         <input className="inp" value={def.label ?? m.label} onChange={(e) => update(def.id, { label: e.target.value })} />
       </Field>
+      <MergeMate m={m} def={def} model={model} />
       <OrientRow m={m} def={def} />
       <Field label="Tipo" help="Define qué uniones lleva por defecto y cómo se calcula (las patas llevan el pie elegido en el panel izquierdo).">
         <ActSelect className="inp" value={def.role ?? 'refuerzo'} onChange={(e) => update(def.id, { role: e.target.value as Member['role'] })}>

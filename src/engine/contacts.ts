@@ -94,7 +94,8 @@ export function trimIntoContacts(members: RawMember[], cat: Catalog, which: (m: 
         const depth = (P[i] - face) * s;
         if (depth <= TOL || (P[i] - mid) * s > TOL) continue;
         let inside = true;
-        for (let k = 0; k < 3; k++) if (k !== i && (P[k] < b.min[k] + 1 || P[k] > b.max[k] - 1)) inside = false;
+        // dentro de la sección de la otra (también justo en su borde: brazos que nacen todos en el mismo centro)
+        for (let k = 0; k < 3; k++) if (k !== i && (P[k] < b.min[k] - TOL || P[k] > b.max[k] + TOL)) inside = false;
         if (!inside || m.length - depth < 10) continue;
         m.length -= depth;
         if (end === 0) m.start[i] += depth;
@@ -129,4 +130,16 @@ export function untangleAxial(joints: RawJoint[], members: RawMember[], cat: Cat
     }
     j.spec = { ...j.spec, method: 'solo-escuadras', bracketType: j.spec.bracketType === 'ninguna' ? 'interna' : j.spec.bracketType, bracketCount: Math.max(1, j.spec.bracketCount) };
   }
+}
+
+/** Otra pieza en la misma línea, del mismo perfil y orientación, tocándola punta con punta (no se pueden unir así). */
+export function collinearMate<T extends Pick<Member, 'key' | 'axis' | 'start' | 'length' | 'profileId' | 'widthAxis'>>(m: T, members: T[]): { o: T; end: 0 | 1 } | null {
+  const i = axisIndex(m.axis);
+  for (const o of members) {
+    if (o.key === m.key || o.axis !== m.axis || o.profileId !== m.profileId || o.widthAxis !== m.widthAxis) continue;
+    if (![0, 1, 2].every((k) => k === i || Math.abs(o.start[k] - m.start[k]) < 0.5)) continue;
+    if (Math.abs(o.start[i] + o.length - m.start[i]) < TOL) return { o, end: 0 };
+    if (Math.abs(m.start[i] + m.length - o.start[i]) < TOL) return { o, end: 1 };
+  }
+  return null;
 }

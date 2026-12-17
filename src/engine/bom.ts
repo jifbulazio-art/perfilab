@@ -9,8 +9,8 @@ import { optimizeCuts, type OptPiece, type OptPlan } from './optimizer';
 // ítems sin precio en el catálogo se muestran como "sin precio" y se cuentan.
 // ============================================================================
 
-export type BomCategory = 'Perfiles' | 'Uniones' | 'Tornillería' | 'Accesorios' | 'Superficie' | 'Cortes y mecanizados';
-export const BOM_CATEGORIES: BomCategory[] = ['Perfiles', 'Uniones', 'Tornillería', 'Accesorios', 'Superficie', 'Cortes y mecanizados'];
+export type BomCategory = 'Perfiles' | 'Uniones' | 'Tornillería' | 'Accesorios' | 'Iluminación' | 'Superficie' | 'Cortes y mecanizados';
+export const BOM_CATEGORIES: BomCategory[] = ['Perfiles', 'Uniones', 'Tornillería', 'Accesorios', 'Iluminación', 'Superficie', 'Cortes y mecanizados'];
 
 export interface BomLine {
   ref: string;
@@ -239,6 +239,40 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
   }
   hwLines.sort((a, b) => BOM_CATEGORIES.indexOf(a.category) - BOM_CATEGORIES.indexOf(b.category) || a.description.localeCompare(b.description));
   lines.push(...hwLines);
+
+  // ------------------------------------------------------------ iluminación
+  // tiras LED y difusores, en metros (con su precio si está en el catálogo como 'tira-led' / 'difusor-led')
+  const leds = (project.leds ?? []).filter((l) => asm.members.some((m) => m.key === l.member));
+  if (leds.length) {
+    const groups = new Map<string, { m: number; n: number; desc: string }>();
+    const diffs = new Map<string, { m: number; n: number }>();
+    for (const l of leds) {
+      const mem = asm.members.find((m) => m.key === l.member)!;
+      const len = Math.max(0, Math.min(mem.length, Math.max(l.from, l.to)) - Math.max(0, Math.min(l.from, l.to)));
+      const kind = l.color.kind === 'rgb' ? 'RGB' : `${l.color.kelvin} K`;
+      const key = `${kind} · ${l.width} mm`;
+      const g = groups.get(key) ?? { m: 0, n: 0, desc: `Tira LED ${kind}, ${l.width} mm de ancho` };
+      g.m += len / 1000;
+      g.n++;
+      groups.set(key, g);
+      if (l.diffuser) {
+        const dl = Math.max(0, Math.min(mem.length, l.diffTo ?? l.to) - Math.max(0, l.diffFrom ?? l.from));
+        const dk = l.diffuserType ?? 'opal';
+        const d = diffs.get(dk) ?? { m: 0, n: 0 };
+        d.m += dl / 1000;
+        d.n++;
+        diffs.set(dk, d);
+      }
+    }
+    let k = 1;
+    const push = (itemId: string, description: string, qtyM: number, n: number, note: string) => {
+      const qty = Math.round(qtyM * 100) / 100;
+      const pr = resolvePrice(cat, { ...q, itemId, qty });
+      lines.push({ ref: `L${k++}`, itemId, category: 'Iluminación', description, measures: `${n} tramo${n > 1 ? 's' : ''}`, qty, unit: 'm', material: '', supplier: pr ? sup(pr.entry.supplierId)?.name ?? null : null, unitPrice: pr?.unitPrice ?? null, subtotal: pr ? pr.total : null, status: pr ? pr.entry.status : 'sin-precio', url: pr?.entry.url ?? '', priceDate: pr?.entry.date ?? null, note });
+    };
+    for (const g of groups.values()) push('tira-led', g.desc, g.m, g.n, 'Pegada al fondo de la canaleta. Sumar fuente y cableado.');
+    for (const [t, d] of diffs) push('difusor-led', `Difusor ${t} para canaleta`, d.m, d.n, 'Por dentro de la canaleta, cerca de la boca.');
+  }
 
   // --------------------------------------------------------------- superficie
   for (const pn of asm.panels) {

@@ -8,7 +8,7 @@ import { extraGlassPads, glassSupports } from './glass';
 import { buildDrawer, drawerWalls } from './drawers';
 import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
-import { contactAt, contactJoints, trimIntoContacts, untangleAxial } from './contacts';
+import { collinearMate, contactAt, contactJoints, trimIntoContacts, untangleAxial } from './contacts';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx, type FootType } from './extraMembers';
 import type { DrawerSlide, ExtraPanel, Panel, PanelLook } from '../domain/types';
 import { panelLook, type RectParams } from '../typologies/rectFrame';
@@ -354,6 +354,15 @@ export function unfixedContacts(members: Member[], joints: Joint[], res: { screw
       const o = contactAt(m, end, members, catalog) as Member | null;
       if (o) out.push({ severity: 'error', code: 'contacto-sin-union', message: `${m.id}: su extremo ${end === 0 ? 'A' : 'B'} toca a ${o.id} pero no hay unión: no está sujeto a nada.`, refs: [m.id, o.id] });
     }
+  // dos piezas sueltas en línea, punta con punta: no hay unión posible (van en una sola pieza)
+  const seen = new Set<string>();
+  for (const m of members) {
+    if (!m.key.startsWith('extra-')) continue;
+    const c = collinearMate(m, members.filter((x) => x.key.startsWith('extra-')));
+    if (!c || seen.has(c.o.key)) continue;
+    seen.add(m.key);
+    out.push({ severity: 'advertencia', code: 'punta-con-punta', message: `${m.id} y ${c.o.id} están en línea tocándose punta con punta: así no se pueden unir. Seleccioná una y usá «Unir con ${c.o.id} en una sola pieza» (queda un perfil pasante de ${Math.round(m.length + c.o.length)} mm).`, refs: [m.id, c.o.id] });
+  }
   return out;
 }
 
