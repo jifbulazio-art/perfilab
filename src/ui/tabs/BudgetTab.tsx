@@ -8,6 +8,7 @@ import type { PurchaseSettings } from '../../domain/types';
 import { Field, NumInput, Status } from '../widgets';
 import BudgetParts, { usePartModels } from './BudgetParts';
 import MissingPrices from './MissingPrices';
+import SeriesCompare from './SeriesCompare';
 
 export default function BudgetTab({ model: whole }: { model: Model }) {
   const project = useProject();
@@ -192,6 +193,7 @@ export default function BudgetTab({ model: whole }: { model: Model }) {
           </table>
         </div>
       </div>
+      <SeriesCompare model={model} />
     </>
   );
 }
