@@ -1,13 +1,14 @@
 import { create } from 'zustand';
 import { persist, type PersistStorage } from 'zustand/middleware';
 import { baseDesignName } from './designGroups';
-import type { Catalog, DrawerDef, ExtraMember, ExtraPanel, FreeScrew, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
+import type { Catalog, DrawerDef, ExtraMember, ExtraPanel, FaceDir, FreeScrew, LedStrip, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
 import { buildAssembly } from '../engine/assembly';
 import { freezeProject, memberToFixed } from '../engine/freeze';
 import { getPath, setPath } from '../typologies/types';
+import { faceAxis, faceTangent, slotsOnFace } from '../engine/leds';
 
 export type MainView = 'diseno' | 'planos' | 'catalogo' | 'proyectos';
 export type BottomTab = 'piezas' | 'bom' | 'presupuesto' | 'barras' | 'estructura' | 'comparar' | 'advertencias';
@@ -408,9 +409,10 @@ export const useStore = create<State>()(
                 (p.extraPanels ?? []).forEach((t) => { if (!tabs.includes(t)) gone.add(`tabla-extra-${t.id}`); });
                 changed = extras.length + tabs.length !== before;
               }
-              return stamp({ ...p, extraMembers: extras, extraPanels: tabs });
+              return stamp({ ...p, extraMembers: extras, extraPanels: tabs, leds: (p.leds ?? []).filter((l) => !gone.has(l.member)) });
             }
             const removed = [...new Set([...p.removed, key])];
+            p = { ...p, leds: (p.leds ?? []).filter((l) => l.member !== key) };
             // si se borraron todas las piezas de un refuerzo, se apaga su interruptor
             const toggles = getTypology(p.typologyId).toggleMembers ?? {};
             for (const [path, prefixes] of Object.entries(toggles)) {
@@ -545,6 +547,7 @@ export const useStore = create<State>()(
         const c = mirror ? (asm.bbox.min[ai] + asm.bbox.max[ai]) / 2 : 0;
         const news: ExtraMember[] = [];
         const colors = { ...(cur.memberColors ?? {}) };
+        const newLeds: LedStrip[] = [];
         for (const m of ms) {
           const id = Math.random().toString(36).slice(2, 8);
           const def = (cur.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
@@ -557,10 +560,28 @@ export const useStore = create<State>()(
             if (asm.members.some((o) => o.axis === m.axis && Math.abs(o.length - m.length) < 0.5 && o.start.every((v, i) => Math.abs(v - s[i]) < 0.5))) continue;
           }
           if (colors[m.key]) colors[`extra-${id}`] = colors[m.key];
+          // las tiras LED de la pieza viajan con la copia (espejadas si la copia es espejo)
+          const prof = get().catalog.profiles.find((x) => x.id === m.profileId);
+          for (const l of (cur.leds ?? []).filter((x) => x.member === m.key)) {
+            const nl: LedStrip = { ...structuredClone(l), id: `led-${Math.random().toString(36).slice(2, 9)}`, member: `extra-${id}` };
+            if (mirror) {
+              if (faceAxis(l.face) === mirror) nl.face = ((l.face[0] === '+' ? '-' : '+') + mirror) as FaceDir;
+              if (m.axis === mirror) {
+                nl.from = m.length - l.to;
+                nl.to = m.length - l.from;
+                if (l.diffFrom != null && l.diffTo != null) {
+                  nl.diffFrom = m.length - l.diffTo;
+                  nl.diffTo = m.length - l.diffFrom;
+                }
+              }
+              if (prof && faceTangent(m, l.face) === mirror) nl.slot = slotsOnFace(m, prof, l.face) - 1 - (l.slot ?? 0);
+            }
+            newLeds.push(nl);
+          }
           news.push(fx);
         }
         if (!news.length) return [];
-        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, memberColors: colors, extraMembers: [...(p.extraMembers ?? []), ...news] }) : p)) }));
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, memberColors: colors, extraMembers: [...(p.extraMembers ?? []), ...news], leds: newLeds.length ? [...(p.leds ?? []), ...newLeds] : p.leds }) : p)) }));
         return news.map((n) => `extra-${n.id}`);
       },
       updateExtraMembers: (patches) =>

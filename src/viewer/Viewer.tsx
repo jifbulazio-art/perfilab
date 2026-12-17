@@ -26,6 +26,7 @@ import PanelHandles from './PanelHandles';
 import MeasureTool, { MeasureLine, fmt as fmtMm } from './MeasureTool';
 import { lieOnCandidate } from '../engine/lieOn';
 import { LedHandles, LedStripMesh } from './Leds';
+import { effLed } from '../engine/leds';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
@@ -1132,7 +1133,9 @@ export default function Viewer({ model }: { model: Model }) {
   const ledEdit = useStore((s) => s.ledEdit);
   // perfil dueño de la tira que se está editando: no se pinta ni muestra sus manijas
   const ledOwner = ledEdit ? (project.leds ?? []).find((l) => l.id === ledEdit)?.member ?? null : null;
-  const ledsAll = project.leds ?? [];
+  const lenOf = new Map(asm.members.map((x) => [x.key, x.length]));
+  // sólo las tiras de piezas que existen, con su largo real (las de punta a punta siguen a la pieza)
+  const ledsAll = (project.leds ?? []).filter((l) => lenOf.has(l.member)).map((l) => effLed(l, lenOf.get(l.member)!));
   const ledsBy = new Map<string, typeof ledsAll>();
   for (const l of ledsAll) ledsBy.set(l.member, [...(ledsBy.get(l.member) ?? []), l]);
   const lightIds = new Set(ledsAll.filter((l) => l.on !== false && !flags.hidden.includes(l.member)).slice(0, 16).map((l) => l.id));

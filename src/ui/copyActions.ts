@@ -2,6 +2,7 @@ import { useStore } from '../state/store';
 import type { Model } from '../engine/model';
 import { toast, toast as toastFn } from './widgets';
 import { reachLength } from '../engine/extraMembers';
+import { copyLedsToMembers } from './ledActions';
 
 /** Copia de la pieza `srcKey` a la(s) pieza(s) objetivo pendiente(s) (largo, o largo + perfil + color). */
 export function applyCopy(model: Model, srcKey: string) {
@@ -103,6 +104,12 @@ function copyOne(model: Model, srcKey: string, dstKey: string, what: 'largo' | '
       if (capB !== undefined) next[`${dst.key}:1`] = capB;
       st.updateProject({ endCaps: next });
       done.push('tapas');
+    }
+    if ((project.leds ?? []).some((l) => l.member === src.key)) {
+      // largo ya copiado arriba: las tiras se ubican sobre la pieza con su largo nuevo
+      const fresh = { ...dst, length: done.some((d) => d.startsWith('largo')) ? src.length : dst.length, profileId: src.profileId };
+      const n = copyLedsToMembers(src, [fresh], (id) => st.catalog.profiles.find((x) => x.id === id));
+      if (n) done.push(`${n} tira${n > 1 ? 's' : ''} LED`);
     }
   }
   if (!quiet) st.select({ kind: 'member', key: dst.key });

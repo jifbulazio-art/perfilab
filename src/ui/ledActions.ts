@@ -9,7 +9,14 @@ const save = (leds: LedStrip[]) => useStore.getState().updateProject({ leds });
 /** Cambia varias tiras de una vez (un solo paso de deshacer). */
 export function updateLeds(ids: string[], patch: (l: LedStrip) => Partial<LedStrip>) {
   const set = new Set(ids);
-  save((cur().leds ?? []).map((l) => (set.has(l.id) ? { ...l, ...patch(l) } : l)));
+  save(
+    (cur().leds ?? []).map((l) => {
+      if (!set.has(l.id)) return l;
+      const p = patch(l);
+      // tocar desde/hasta a mano deja de seguir al largo de la pieza (salvo que se pida de punta a punta)
+      return { ...l, ...p, ...(('from' in p || 'to' in p) && !('full' in p) ? { full: false } : {}) };
+    }),
+  );
 }
 
 export function removeLeds(ids: string[]) {
@@ -28,7 +35,7 @@ export function addLed(m: Member, face: FaceDir, slot: number, like?: LedStrip):
   void _m;
   void _f;
   void _s;
-  const l: LedStrip = { ...LED_DEFAULTS, ...(base ? look : {}), id: newId(), member: m.key, face, slot, from: like ? Math.min(like.from, m.length) : 0, to: like ? Math.min(like.to, m.length) : m.length };
+  const l: LedStrip = { ...LED_DEFAULTS, ...(base ? look : {}), id: newId(), member: m.key, face, slot, from: like && !like.full ? Math.min(like.from, m.length) : 0, to: like && !like.full ? Math.min(like.to, m.length) : m.length, full: !like || !!like.full };
   save([...all, l]);
   useStore.getState().setLedEdit(l.id);
   return l.id;
@@ -69,8 +76,8 @@ export function copyLedsToMembers(from: Member, targets: Member[], profOf: (id: 
       }
       const slot = Math.min(slotsOnFace(t, pt, face) - 1, l.slot ?? 0);
       const scale = t.length / Math.max(1, from.length);
-      const full = l.from <= 0.5 && Math.abs(l.to - from.length) < 0.5;
-      out.push({ ...l, id: newId(), member: t.key, face, slot, from: full ? 0 : Math.min(t.length, l.from * (Math.abs(scale - 1) < 0.01 ? 1 : scale)), to: full ? t.length : Math.min(t.length, l.to * (Math.abs(scale - 1) < 0.01 ? 1 : scale)) });
+      const full = !!l.full || (l.from <= 0.5 && Math.abs(l.to - from.length) < 0.5);
+      out.push({ ...l, id: newId(), member: t.key, face, slot, from: full ? 0 : Math.min(t.length, l.from * (Math.abs(scale - 1) < 0.01 ? 1 : scale)), to: full ? t.length : Math.min(t.length, l.to * (Math.abs(scale - 1) < 0.01 ? 1 : scale)), full });
       n++;
     }
   }

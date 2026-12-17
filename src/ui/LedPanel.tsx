@@ -1,7 +1,7 @@
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import type { FaceDir, LedStrip, Member, ProfileModel } from '../domain/types';
-import { FACE_WORDS, faceAxis, kelvinToHex, ledColorName, ledHex, memberFaces, slotsOnFace } from '../engine/leds';
+import { FACE_WORDS, effLed, faceAxis, kelvinToHex, ledColorName, ledHex, memberFaces, slotsOnFace } from '../engine/leds';
 import { addLed, copyLedsToMembers, copyToAllSlots, removeLeds, updateLeds } from './ledActions';
 import { Field, NumInput, Section, Switch, toast } from './widgets';
 
@@ -38,7 +38,7 @@ function SlotPicker({ m, p, leds, active }: { m: Member; p: ProfileModel; leds: 
         const n = slotsOnFace(m, p, f);
         const ps = pos(f);
         return Array.from({ length: n }, (_, s) => {
-          const here = leds.find((l) => l.face === f && (l.slot ?? 0) === s);
+          const here = leds.find((l) => l.face === f && Math.min(n - 1, l.slot ?? 0) === s);
           const frac = n === 1 ? 0 : (s / (n - 1) - 0.5) * 0.5;
           const left = ps.vertical ? ps.left : `calc(50% + ${frac * 100}%)`;
           const top = ps.vertical ? `calc(50% - ${frac * 100}%)` : ps.top;
@@ -100,7 +100,7 @@ export default function LedPanel({ m, p, members, profOf }: { m: Member; p: Prof
   const active = useStore((s) => s.ledEdit);
   const flags = useStore((s) => s.flags);
   const setFlags = useStore((s) => s.setFlags);
-  const leds = (project.leds ?? []).filter((l) => l.member === m.key);
+  const leds = (project.leds ?? []).filter((l) => l.member === m.key).map((l) => effLed(l, m.length));
   const l = leds.find((x) => x.id === active) ?? null;
   const multi = useStore((s) => s.multi);
   const ends = m.axis === 'z' ? ['abajo', 'arriba'] : m.axis === 'x' ? ['izquierda', 'derecha'] : ['adelante', 'atrás'];
@@ -138,7 +138,7 @@ export default function LedPanel({ m, p, members, profOf }: { m: Member; p: Prof
             <NumInput value={Math.round(Math.max(l.from, l.to) * 10) / 10} unit="mm" step={10} min={0} max={m.length} onChange={(v) => v != null && up({ to: Math.min(m.length, Math.max(v, l.from + 5)) })} />
           </Field>
           <div className="row" style={{ gap: 4, flexWrap: 'wrap', margin: '0 0 8px' }}>
-            <button className="btn sm" onClick={() => up({ from: 0, to: m.length })}>Todo el largo</button>
+            <button className="btn sm" onClick={() => up({ from: 0, to: m.length, full: true })}>Todo el largo</button>
             <button className="btn sm" onClick={() => up({ from: 0, to: m.length / 2 })}>Mitad {ends[0]}</button>
             <button className="btn sm" onClick={() => up({ from: m.length / 2, to: m.length })}>Mitad {ends[1]}</button>
           </div>

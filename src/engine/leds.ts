@@ -61,6 +61,19 @@ const clampRange = (a: number, b: number, L: number): [number, number] => {
 };
 
 /** Geometría en coordenadas del mueble (todo alineado a los ejes). */
+/** La tira con su desde/hasta reales sobre la pieza (las de punta a punta siguen al largo). */
+export function effLed(l: LedStrip, length: number): LedStrip {
+  return l.full ? { ...l, from: 0, to: length } : l;
+}
+
+/** Cara que ocupa `f` después de girar la pieza de `from` a `to` (se intercambian esos dos ejes). */
+export function rotateFace(f: FaceDir, from: Axis, to: Axis): FaceDir {
+  const a = faceAxis(f);
+  if (a === to) return `${f[0]}${from}` as FaceDir;
+  if (a === from) return `${f[0]}${to}` as FaceDir;
+  return f;
+}
+
 export function ledGeometry(l: LedStrip, m: Pick<Member, 'axis' | 'widthAxis' | 'start' | 'length'>, p: ProfileModel): LedGeometry | null {
   const fa = faceAxis(l.face);
   if (fa === m.axis) return null;

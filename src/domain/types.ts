@@ -812,6 +812,8 @@ export interface LedStrip {
   brightness: number;
   /** false = esta tira apagada (las demás siguen prendidas) */
   on?: boolean;
+  /** de punta a punta: sigue al largo de la pieza si se estira o se acorta */
+  full?: boolean;
   /** difusor en la boca de la canaleta (por dentro) */
   diffuser: boolean;
   diffuserType?: 'opal' | 'satinado' | 'transparente';

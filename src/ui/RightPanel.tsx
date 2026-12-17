@@ -15,6 +15,7 @@ import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel from './LedPanel';
+import { effLed, rotateFace } from '../engine/leds';
 import { copyLedsToMembers, removeLeds, updateLeds } from './ledActions';
 import { ParamInput } from './LeftPanel';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
@@ -696,6 +697,9 @@ function OrientRow({ m, def }: { m: Member; def: import('../domain/types').Extra
     const r = reorient(m, p, axis);
     const leg = m.role === 'pata' && axis !== 'z';
     const fixed = memberToFixed({ ...m, axis, start: r.start, widthAxis: r.widthAxis, role: leg ? 'refuerzo' : m.role, label: def.label ?? (leg ? 'Perfil' : m.label) }, def.id);
+    const st = useStore.getState();
+    const leds = st.current().leds ?? [];
+    if (leds.some((l) => l.member === m.key)) st.updateProject({ leds: leds.map((l) => (l.member === m.key ? { ...l, face: rotateFace(l.face, m.axis, axis) } : l)) });
     update(def.id, { ...fixed, to: undefined, end: undefined, sign: undefined, base: undefined });
     toast(axis === 'z' ? 'Pieza parada' : `Pieza acostada (${AX_NAMES[axis]})`);
   };
@@ -784,7 +788,7 @@ function MergeMate({ m, def, model }: { m: Member; def: import('../domain/types'
     const length = m.length + c.o.length;
     // la otra pieza desaparece; sus tiras LED pasan a esta, corridas lo que corresponda
     const shift = c.end === 0 ? 0 : m.length;
-    const leds = (project.leds ?? []).map((l) => (l.member === c.o.key ? { ...l, member: m.key, from: l.from + shift, to: l.to + shift } : c.end === 0 && l.member === m.key ? { ...l, from: l.from + c.o.length, to: l.to + c.o.length } : l));
+    const leds = (project.leds ?? []).map((l) => (l.member === c.o.key || l.member === m.key ? { ...effLed(l, l.member === c.o.key ? c.o.length : m.length), full: false } : l)).map((l) => (l.member === c.o.key ? { ...l, member: m.key, from: l.from + shift, to: l.to + shift } : c.end === 0 && l.member === m.key ? { ...l, from: l.from + c.o.length, to: l.to + c.o.length } : l));
     st.updateProject({
       extraMembers: (project.extraMembers ?? []).filter((e) => e.id !== od.id).map((e) => (e.id === def.id ? { ...e, ...memberToFixed({ ...m, start, length }, def.id), label: def.label, to: undefined } : e)),
       leds,

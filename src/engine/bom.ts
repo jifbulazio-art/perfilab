@@ -1,3 +1,4 @@
+import { effLed } from './leds';
 import { panelFace, panelThickness } from '../domain/geometry';
 import type { Assembly, Catalog, ComponentItem, DataStatus, Project, RemnantPiece } from '../domain/types';
 import { fmtMoney, resolveBarPrice, resolvePrice } from '../catalog/pricing';
@@ -242,7 +243,7 @@ export function buildBudget(project: Project, asm: Assembly, cl: CutList, cat: C
 
   // ------------------------------------------------------------ iluminación
   // tiras LED y difusores, en metros (con su precio si está en el catálogo como 'tira-led' / 'difusor-led')
-  const leds = (project.leds ?? []).filter((l) => asm.members.some((m) => m.key === l.member));
+  const leds = (project.leds ?? []).filter((l) => asm.members.some((m) => m.key === l.member)).map((l) => effLed(l, asm.members.find((m) => m.key === l.member)!.length));
   if (leds.length) {
     const groups = new Map<string, { m: number; n: number; desc: string }>();
     const diffs = new Map<string, { m: number; n: number }>();
