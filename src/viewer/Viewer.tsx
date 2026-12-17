@@ -665,6 +665,7 @@ export function primCenter(p: AccPrim): Vec3 {
       return p.floor;
     case 'box':
     case 'ring':
+    case 'corner':
       return p.center;
     default:
       return p.a;
@@ -1187,7 +1188,7 @@ export default function Viewer({ model }: { model: Model }) {
     };
     return accPrims.filter((p) => !p.owner || !gone(p.owner));
   }, [accPrimsRaw, flags.hidden, flags.showTop, model.assembly, project.rotations, catalog]);
-  const accGroups = new Set<string>([...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
+  const accGroups = new Set<string>(['estructura', ...(flags.showScrews ? ['tornillos'] : []), ...(flags.showHoles ? ['agujeros'] : []), ...(flags.showHardware || tool === 'escuadras' ? ['herrajes'] : []), ...(tool === 'escuadras' ? ['escuadras-libres'] : [])]);
   const onAccClick = (p: AccPrim) => {
     if (tool === 'escuadras' && p.kind === 'bracket') return toggleBracketSide(model, p.pick.jointKey, p.pick.side, p.pick.used);
     if (p.info) select({ kind: 'accessory', key: p.id });

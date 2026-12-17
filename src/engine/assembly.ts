@@ -9,6 +9,8 @@ import { buildDrawer, drawerWalls } from './drawers';
 import { sectionExtents } from '../domain/geometry';
 import { cutPanelsByMembers, overlappingPanels } from './panelCuts';
 import { collinearMate, contactAt, contactJoints, trimIntoContacts, untangleAxial } from './contacts';
+import { applyCorners, cornerHardware, findCorners, tripleArmFaces } from './corners';
+import { effLed } from './leds';
 import { applyExtraMembers, resolveExtraPanels, type ExtraCtx, type FootType } from './extraMembers';
 import type { DrawerSlide, ExtraPanel, Panel, PanelLook } from '../domain/types';
 import { panelLook, type RectParams } from '../typologies/rectFrame';
@@ -104,6 +106,9 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     contactJoints(raw, genJoints, catalog, classify, (m, o) => fixed.has(m.key) || fixed.has(o.key));
     untangleAxial(genJoints, raw, catalog, before, project.jointOverrides);
   }
+  // esquinas de 3 perfiles: bloque externo o escuadra triple (acorta perfiles / reemplaza uniones)
+  const corners = findCorners(raw, catalog);
+  const cornerEnds = applyCorners(raw, genJoints, corners, project.cornerModes, gen.warnings);
   const extraHw: { itemId: string; qty: number; jointId: null; reason: string }[] = [];
   const extraPanels: Panel[] = resolveExtraPanels(extraPanelDefs, raw, catalog, look, defMat, gen.warnings, gen.panels.length, extraHw, gen.panels, edgeR, lookOf);
   // cualquier perfil que entre en una tabla la recorta (o la divide si la atraviesa)
@@ -179,7 +184,29 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   res.hardware.push(...free.hardware);
   res.warnings.push(...free.warnings);
   checkInterference(members, res.warnings);
-  res.warnings.push(...unfixedContacts(members, joints, res, catalog));
+  cornerHardware(members, corners, res.hardware, res.notes);
+  // la escuadra triple ocupa la ranura de adentro de cada perfil cerca de la esquina: avisar si ahí va una tira LED
+  for (const c of corners) {
+    if (c.mode !== 'triple') continue;
+    for (const arm of tripleArmFaces(c)) {
+      const m = byKey.get(arm.member);
+      if (!m) continue;
+      const i = axisIndex(m.axis);
+      const atStart = c.dirs[i] > 0;
+      const lo = atStart ? 0 : m.length - c.module;
+      const hi = atStart ? c.module : m.length;
+      const hit = (project.leds ?? []).some((l) => {
+        if (l.member !== m.key || l.face !== arm.face) return false;
+        const e = effLed(l, m.length);
+        return Math.min(e.from, e.to) < hi && Math.max(e.from, e.to) > lo;
+      });
+      if (hit) res.warnings.push({ severity: 'advertencia', code: 'triple-tira-led', message: `${m.id}: la escuadra triple ocupa ≈ ${Math.round(c.module)} mm de la ranura donde va una tira LED (cara ${arm.face}). Corré la tira o usá el bloque externo, que deja las ranuras libres.`, refs: [m.id] });
+    }
+  }
+  // en una esquina con bloque o escuadra triple no van escuadras sueltas entre esos perfiles
+  const trios = corners.filter((c) => c.mode !== 'normal').map((c) => new Set(c.members));
+  res.brackets = res.brackets.filter((b) => !trios.some((t) => t.has(b.a) && t.has(b.b)));
+  res.warnings.push(...unfixedContacts(members, joints, res, catalog, cornerEnds));
   sideContacts(members, catalog, res.hardware, res.notes);
   const pads = gen.finishing.glass && !project.frozen ? glassSupports(gen.finishing.glass, panels, members, res.screws, catalog, res.hardware, res.warnings, res.notes) : [];
   pads.push(...extraGlassPads(extraPanelDefs, panels, members, res.screws, catalog, res.hardware, res.notes, pads.length));
@@ -242,6 +269,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
     notes: [...gen.notes, ...res.notes],
     pads,
     slides,
+    corners,
   };
 }
 
@@ -338,7 +366,7 @@ export function blockedAccess(members: Member[], joints: Joint[], catalog: Catal
 }
 
 /** Uniones sin tornillo ni escuadra, y piezas que se tocan sin ninguna unión → error. */
-export function unfixedContacts(members: Member[], joints: Joint[], res: { screws: { jointKey?: string }[]; brackets: { jointKey: string; used: boolean }[]; warnings: Warning[] }, catalog: Catalog): Warning[] {
+export function unfixedContacts(members: Member[], joints: Joint[], res: { screws: { jointKey?: string }[]; brackets: { jointKey: string; used: boolean }[]; warnings: Warning[] }, catalog: Catalog, cornerEnds: Set<string> = new Set()): Warning[] {
   const out: Warning[] = [];
   const already = new Set(res.warnings.filter((w) => w.code === 'union-sin-fijacion').flatMap((w) => w.refs));
   for (const j of joints) {
@@ -350,7 +378,7 @@ export function unfixedContacts(members: Member[], joints: Joint[], res: { screw
   const has = new Set(joints.map((j) => `${j.b}:${j.bEnd}`));
   for (const m of members)
     for (const end of [0, 1] as const) {
-      if (has.has(`${m.key}:${end}`) || m.ends[end].kind === 'nivelador' || m.ends[end].kind === 'tapon') continue;
+      if (has.has(`${m.key}:${end}`) || cornerEnds.has(`${m.key}:${end}`) || m.ends[end].kind === 'nivelador' || m.ends[end].kind === 'tapon') continue;
       const o = contactAt(m, end, members, catalog) as Member | null;
       if (o) out.push({ severity: 'error', code: 'contacto-sin-union', message: `${m.id}: su extremo ${end === 0 ? 'A' : 'B'} toca a ${o.id} pero no hay unión: no está sujeto a nada.`, refs: [m.id, o.id] });
     }

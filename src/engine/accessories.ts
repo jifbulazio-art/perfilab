@@ -7,7 +7,7 @@ import { add, axisIndex, otherAxis, scale, sectionExtents, sub, unit } from '../
 // mueble (Z arriba), mm. La forma detallada se arma en el visor.
 // ============================================================================
 
-export type AccGroup = 'tornillos' | 'agujeros' | 'acceso' | 'herrajes' | 'escuadras-libres';
+export type AccGroup = 'tornillos' | 'agujeros' | 'acceso' | 'herrajes' | 'escuadras-libres' | 'estructura';
 export interface AccPick {
   jointKey: string;
   side: number;
@@ -16,7 +16,7 @@ export interface AccPick {
 export interface AccInfo {
   title: string;
   lines: [string, string][];
-  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'free-screw'; id: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' } | { type: 'pad' };
+  ref: { type: 'bracket'; jointKey: string; side: number } | { type: 'screw'; jointId: string; jointKey?: string; uv?: [number, number] } | { type: 'free-screw'; id: string } | { type: 'foot'; memberId: string } | { type: 'cap'; memberId: string } | { type: 'hole' } | { type: 'pad' } | { type: 'corner'; key: string };
 }
 
 interface Base {
@@ -48,7 +48,9 @@ export type AccPrim =
     })
   /** tapón / tapa: placa redondeada pegada al extremo del perfil (n = hacia afuera) */
   | (Base & { kind: 'cap'; origin: Vec3; n: Vec3; U: Vec3; V: Vec3; su: number; sv: number; th: number; r: number; color: string })
-  | (Base & { kind: 'leveler'; floor: Vec3; top: Vec3; baseR: number; rodR: number });
+  | (Base & { kind: 'leveler'; floor: Vec3; top: Vec3; baseR: number; rodR: number })
+  /** unión de esquina de 3 perfiles: cubo externo o escuadra triple interna */
+  | (Base & { kind: 'corner'; mode: 'bloque' | 'triple'; center: Vec3; dirs: Vec3; module: number; slot: { opening: number; neck: number }; rotZ?: number });
 
 const HOLE = '#0b0c0e';
 const len = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
@@ -127,6 +129,33 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
         out.push({ id: `perf-${m.id}-${h.position}-${f}`, kind: 'ring', group: 'agujeros', center: add(ctrFace, scale(n, 0.3)), axis: n, r: h.diameter / 2, color: '#ff5c5c' });
       }
     }
+  }
+
+  // ------------------------------------------------------- uniones de esquina
+  for (const c of asm.corners ?? []) {
+    if (c.mode === 'normal') continue;
+    const ms = c.members.map((k) => byKey.get(k)).filter((m): m is NonNullable<typeof m> => !!m);
+    if (!ms.length) continue;
+    const p = prof(ms[0].profileId);
+    const item = comp(c.mode === 'bloque' ? c.blockItem : c.tripleItem);
+    out.push({
+      id: `esquina-${c.key}`,
+      kind: 'corner',
+      group: 'estructura',
+      mode: c.mode,
+      center: c.center,
+      dirs: c.dirs,
+      module: c.module,
+      slot: { opening: p.slot.opening, neck: p.slot.neckDepth },
+      info: {
+        title: item?.name ?? (c.mode === 'bloque' ? 'Bloque de unión triple' : 'Escuadra triple interna'),
+        lines: [
+          ['Esquina', ms.map((m) => m.id).join(' · ')],
+          ['Unión', c.mode === 'bloque' ? `cubo ${c.nominal}: cada perfil termina contra una cara y se atornilla al orificio central (ranuras libres)` : 'del lado de adentro, un brazo en una ranura de cada perfil, con prisioneros'],
+        ],
+        ref: { type: 'corner', key: c.key },
+      },
+    });
   }
 
   // ------------------------------------------------------------- escuadras

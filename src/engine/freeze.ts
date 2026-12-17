@@ -134,6 +134,8 @@ export function freezeProject(project: Project, catalog: Catalog): FreezeResult 
   const rotations = (project.rotations ?? []).map((r) => ({ ...r, keys: r.keys.map(pk) }));
   const labels = remapRec(project.labels, pk);
   const leds = (project.leds ?? []).map((l) => ({ ...l, member: pk(l.member) }));
+  // esquinas: la clave lleva las tres piezas
+  const cornerModes = Object.fromEntries(Object.entries(project.cornerModes ?? {}).map(([k, v]) => [`esq3:${k.slice(5).split('|').map(pk).join('|')}`, v]));
   const budgets = (project.budgets ?? []).map((b) => ({ ...b, keys: [...new Set(b.keys.map((k) => (k.startsWith('cajon-') ? k : pk(k))))] }));
   // uniones elegidas a mano: la unión nueva es la del mismo extremo de la misma pieza
   const jointOverrides: Project['jointOverrides'] = {};
@@ -148,7 +150,7 @@ export function freezeProject(project: Project, catalog: Catalog): FreezeResult 
     }
   }
   return {
-    patch: { frozen: true, extraMembers: members, extraPanels: panels, removed: [], memberTrim: {}, memberColors, endCaps, panelGrain, freeScrews, jointOverrides, groups, rotations, labels, budgets, leds },
+    patch: { frozen: true, extraMembers: members, extraPanels: panels, removed: [], memberTrim: {}, memberColors, endCaps, panelGrain, freeScrews, jointOverrides, groups, rotations, labels, budgets, leds, cornerModes },
     keyMap,
   };
 }

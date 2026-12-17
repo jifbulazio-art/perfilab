@@ -164,6 +164,23 @@ export function assemblyView(model: Model, cat: Catalog, v: ViewDir, opts: DrawO
     });
   }
 
+  // cubos de unión en las esquinas (bloque externo): una caja del tamaño del perfil
+  for (const cn of asm.corners ?? []) {
+    if (cn.mode !== 'bloque') continue;
+    const o = offOf(cn.center);
+    const h = cn.module / 2;
+    const min: Vec3 = [cn.center[0] - h + o[0], cn.center[1] - h + o[1], cn.center[2] - h + o[2]];
+    const max: Vec3 = [cn.center[0] + h + o[0], cn.center[1] + h + o[1], cn.center[2] + h + o[2]];
+    const c: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+    items.push({
+      depth: dot(c, v.N),
+      draw: () => {
+        const faces = isAxisView ? boxFaces(v, min, max).slice(0, 1) : boxFaces(v, min, max);
+        for (const f of faces) prims.push({ t: 'poly', pts: f, closed: true, s: 'fill' });
+      },
+    });
+  }
+
   if (opts.panels !== false) {
     for (const pn of asm.panels) {
       const o = panelOffset(pn);

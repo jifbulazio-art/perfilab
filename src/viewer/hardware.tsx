@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { RoundedBox } from '@react-three/drei';
@@ -246,6 +247,65 @@ function Ring({ p }: { p: Extract<AccPrim, { kind: 'ring' }> }) {
   );
 }
 
+/** Unión de esquina: cubo externo (con tapitas en las caras libres) o escuadra triple del lado de adentro. */
+function CornerPiece({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Common }) {
+  // se dibuja alrededor del nudo (origen) y se ubica/gira con el grupo
+  const h = p.module / 2;
+  const [dx, dy, dz] = p.dirs;
+  const wrap = (children: ReactNode) => (
+    <group position={p.center} rotation={[0, 0, p.rotZ ?? 0]} onClick={c.onClick}>
+      {children}
+    </group>
+  );
+  if (p.mode === 'bloque') {
+    const caps: { pos: Vec3; rot: [number, number, number] }[] = [
+      { pos: [-dx * (h + 0.4), 0, 0], rot: [0, 0, Math.PI / 2] },
+      { pos: [0, -dy * (h + 0.4), 0], rot: [0, 0, 0] },
+      { pos: [0, 0, -dz * (h + 0.4)], rot: [Math.PI / 2, 0, 0] },
+    ];
+    return wrap(
+      <>
+        <RoundedBox args={[p.module, p.module, p.module]} radius={Math.min(2, p.module * 0.06)} smoothness={3} castShadow receiveShadow>
+          {mat({ color: '#c4c8ce', metalness: 0.55, roughness: 0.35 }, c)}
+        </RoundedBox>
+        {caps.map((k, i) => (
+          <mesh key={i} position={k.pos} rotation={k.rot}>
+            <cylinderGeometry args={[p.module * 0.28, p.module * 0.28, 0.8, 28]} />
+            {mat({ color: '#1c1d20', metalness: 0.1, roughness: 0.7 }, c)}
+          </mesh>
+        ))}
+      </>,
+    );
+  }
+  // escuadra triple: brazos en la ranura de adentro de cada perfil, unidos por un cuerpo en L
+  // que va por debajo de los acostados y al costado del parado (fuera de los perfiles)
+  const armL = p.module;
+  const depth = Math.max(3, p.slot.neck + 2.5);
+  const w = Math.max(3, p.slot.opening - 0.6);
+  const t = Math.max(4, p.module * 0.25);
+  const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => ({
+    pos: [dx * ((x0 + x1) / 2), dy * ((y0 + y1) / 2), dz * ((z0 + z1) / 2)] as Vec3,
+    size: [Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)] as Vec3,
+  });
+  // coordenadas "hacia adentro" de la esquina (se multiplican por el sentido de cada perfil)
+  const parts = [
+    box(h - depth + 0.3, h + 0.3, -w / 2, w / 2, h, h + armL), // brazo en el parado (cara hacia X)
+    box(h, h + armL, -w / 2, w / 2, h - depth + 0.3, h + 0.3), // brazo en el acostado en X (cara hacia Z)
+    box(-w / 2, w / 2, h, h + armL, h - depth + 0.3, h + 0.3), // brazo en el acostado en Y
+    box(h, h + t, -w / 2, h + t, h, h + t), // cuerpo bajo el acostado en X
+    box(-w / 2, h + t, h, h + t, h, h + t), // cuerpo bajo el acostado en Y
+  ];
+  return wrap(
+    <>
+      {parts.map((a, i) => (
+        <RoundedBox key={i} args={a.size} radius={0.6} smoothness={2} position={a.pos} castShadow>
+          {mat(STEEL, c)}
+        </RoundedBox>
+      ))}
+    </>,
+  );
+}
+
 export function HardwareMesh({ p, selected, onClick }: { p: AccPrim; selected: boolean; onClick?: (e: ThreeEvent<MouseEvent>) => void }) {
   const c: Common = { selected, ghost: p.group === 'escuadras-libres', onClick };
   switch (p.kind) {
@@ -259,6 +319,8 @@ export function HardwareMesh({ p, selected, onClick }: { p: AccPrim; selected: b
       return <Leveler p={p} c={c} />;
     case 'ring':
       return <Ring p={p} />;
+    case 'corner':
+      return <CornerPiece p={p} c={c} />;
     default:
       return <Simple p={p} c={c} />;
   }

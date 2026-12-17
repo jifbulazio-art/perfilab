@@ -15,6 +15,7 @@ import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel from './LedPanel';
+import CornerPanel, { CornerChoiceByKey } from './CornerPanel';
 import { effLed, rotateFace } from '../engine/leds';
 import { copyLedsToMembers, removeLeds } from './ledActions';
 import { ParamInput } from './LeftPanel';
@@ -412,6 +413,7 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
         )}
       </Section>
       {m.key.startsWith('extra-') && <ExtraEditor m={m} model={model} />}
+      <CornerPanel memberKey={m.key} model={model} />
       <LedPanel m={m} p={p} members={model.assembly.members} panels={model.assembly.panels} profOf={(id) => catalog.profiles.find((x) => x.id === id)} />
       <Section title={`Mecanizados (${m.machining.length})`}>
         {m.machining.length === 0 && <div className="small muted">Sin mecanizados.</div>}
@@ -536,6 +538,7 @@ function AccessoryInspector({ id, model }: { id: string; model: Model }) {
           </button>
         </div>
       )}
+      {ref.type === 'corner' && <div style={{ marginTop: 8 }}><CornerChoiceByKey cornerKey={ref.key} model={model} /></div>}
       {ref.type === 'bracket' && <div className="small muted" style={{ marginTop: 6 }}>La escuadra va en el rincón de la unión; sólo puede estar en los lugares donde sus dos alas apoyan en los perfiles (herramienta Escuadras).</div>}
       {ref.type === 'screw' && ref.jointKey && ref.uv && <ScrewControls jointKey={ref.jointKey} uv={ref.uv} model={model} />}
       {ref.type === 'free-screw' && (

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, type PersistStorage } from 'zustand/middleware';
 import { baseDesignName } from './designGroups';
-import type { Catalog, DrawerDef, ExtraMember, ExtraPanel, FaceDir, FreeScrew, LedStrip, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
+import type { Catalog, CornerMode, DrawerDef, ExtraMember, ExtraPanel, FaceDir, FreeScrew, LedStrip, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
 import { createDefaultCatalog } from '../catalog/defaults';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
@@ -123,6 +123,8 @@ interface State {
   updateDrawer: (id: string, patch: Partial<DrawerDef>) => void;
   removeDrawer: (id: string) => void;
   setMemberColor: (key: string, color: string | null) => void;
+  /** unión de una o varias esquinas de 3 perfiles */
+  setCornerMode: (keys: string[], mode: CornerMode) => void;
   addFreeScrew: (def: Omit<FreeScrew, 'id'>) => string;
   updateFreeScrew: (id: string, def: Partial<FreeScrew>) => void;
   removeFreeScrew: (id: string) => void;
@@ -548,6 +550,7 @@ export const useStore = create<State>()(
         const news: ExtraMember[] = [];
         const colors = { ...(cur.memberColors ?? {}) };
         const newLeds: LedStrip[] = [];
+        const newKey = new Map<string, string>();
         for (const m of ms) {
           const id = Math.random().toString(36).slice(2, 8);
           const def = (cur.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
@@ -578,16 +581,35 @@ export const useStore = create<State>()(
             }
             newLeds.push(nl);
           }
+          newKey.set(m.key, `extra-${id}`);
           news.push(fx);
         }
         if (!news.length) return [];
-        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, memberColors: colors, extraMembers: [...(p.extraMembers ?? []), ...news], leds: newLeds.length ? [...(p.leds ?? []), ...newLeds] : p.leds }) : p)) }));
+        // esquinas copiadas enteras (las tres piezas): la copia lleva la misma unión
+        const cm = { ...(cur.cornerModes ?? {}) };
+        for (const [k, v] of Object.entries(cur.cornerModes ?? {})) {
+          const ks = k.slice(5).split('|').map((x) => newKey.get(x));
+          if (ks.every((x) => !!x)) cm[`esq3:${ks.join('|')}`] = v;
+        }
+        set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, memberColors: colors, cornerModes: cm, extraMembers: [...(p.extraMembers ?? []), ...news], leds: newLeds.length ? [...(p.leds ?? []), ...newLeds] : p.leds }) : p)) }));
         return news.map((n) => `extra-${n.id}`);
       },
       updateExtraMembers: (patches) =>
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (patches[e.id] ? { ...e, ...patches[e.id] } : e)) }) : p)) })),
       updateExtraMember: (id, patch) =>
         set((s) => ({ projects: s.projects.map((p) => (p.id === s.currentId ? stamp({ ...p, extraMembers: (p.extraMembers ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) }) : p)) })),
+      setCornerMode: (keys, mode) =>
+        set((s) => ({
+          projects: s.projects.map((p) => {
+            if (p.id !== s.currentId) return p;
+            const cm = { ...(p.cornerModes ?? {}) };
+            for (const k of keys) {
+              if (mode === 'normal') delete cm[k];
+              else cm[k] = mode;
+            }
+            return stamp({ ...p, cornerModes: cm });
+          }),
+        })),
       setMemberColor: (key, color) =>
         set((s) => ({
           projects: s.projects.map((p) => {
@@ -752,7 +774,7 @@ export const useStore = create<State>()(
         const norm = (x: string) => x.trim().toLowerCase();
         set((s) => {
           const prev = s.templates.find((t) => norm(t.name) === norm(name));
-          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []), labels: { ...(p.labels ?? {}) }, budgets: structuredClone(p.budgets ?? []), leds: structuredClone(p.leds ?? []), order: prev?.order };
+          const tpl: Template = { thumb: captureThumb() ?? prev?.thumb, updatedAt: new Date().toISOString(), id: prev?.id ?? `tpl-${Date.now()}`, name: name.trim(), group: p.variantGroup, typologyId: p.typologyId, params: structuredClone(p.params), createdAt: prev?.createdAt ?? new Date().toISOString(), extraMembers: structuredClone(p.extraMembers ?? []), extraPanels: structuredClone(p.extraPanels ?? []), drawers: structuredClone(p.drawers ?? []), removed: [...p.removed], jointOverrides: structuredClone(p.jointOverrides), memberColors: { ...(p.memberColors ?? {}) }, endCaps: { ...(p.endCaps ?? {}) }, panelGrain: { ...(p.panelGrain ?? {}) }, memberTrim: structuredClone(p.memberTrim ?? {}), frozen: p.frozen, groups: structuredClone(p.groups ?? []), rotations: structuredClone(p.rotations ?? []), labels: { ...(p.labels ?? {}) }, budgets: structuredClone(p.budgets ?? []), leds: structuredClone(p.leds ?? []), cornerModes: { ...(p.cornerModes ?? {}) }, order: prev?.order };
           // mismo nombre → se sobrescribe (y se limpian duplicados viejos)
           if (prev) return { templates: s.templates.filter((t) => t === prev || norm(t.name) !== norm(name)).map((t) => (t === prev ? tpl : t)) };
           return { templates: [...s.templates, tpl] };
@@ -820,7 +842,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 14,
+      version: 15,
       storage: lazyStorage(),
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
@@ -881,6 +903,16 @@ export const useStore = create<State>()(
           const hasC = new Set(st.catalog.components.map((x) => x.id));
           st.catalog = { ...st.catalog, components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
         }
+        if (version < 15 && st.catalog) {
+          // uniones de esquina modeladas: tornillos del bloque, prisioneros y descripciones nuevas
+          const fresh = createDefaultCatalog();
+          const hasC = new Set(st.catalog.components.map((x) => x.id));
+          const upd = new Set(['union-triple-externa-4040', 'union-triple-externa-2020', 'conector-triple-4040']);
+          st.catalog = {
+            ...st.catalog,
+            components: [...st.catalog.components.map((c) => (upd.has(c.id) ? { ...c, name: fresh.components.find((x) => x.id === c.id)?.name ?? c.name, notes: fresh.components.find((x) => x.id === c.id)?.notes ?? c.notes } : c)), ...fresh.components.filter((x) => !hasC.has(x.id))],
+          };
+        }
         if (version < 14 && st.catalog) {
           // escuadras 3030 (interna, exterior, triple)
           const fresh = createDefaultCatalog();
@@ -924,6 +956,7 @@ export function projectFromTemplate(t: Template): Project {
   p.labels = { ...(t.labels ?? {}) };
   p.budgets = structuredClone(t.budgets ?? []);
   p.leds = structuredClone(t.leds ?? []);
+  p.cornerModes = { ...(t.cornerModes ?? {}) };
   if (t.group) p.variantGroup = t.group;
   p.saved = snapshotOf(p);
   return p;
@@ -950,11 +983,12 @@ export function snapshotOf(p: Project): ProjectSnapshot {
     ...(p.labels && Object.keys(p.labels).length ? { labels: p.labels } : {}),
     ...(p.budgets?.length ? { budgets: p.budgets } : {}),
     ...(p.leds?.length ? { leds: p.leds } : {}),
+    ...(p.cornerModes && Object.keys(p.cornerModes).length ? { cornerModes: p.cornerModes } : {}),
   });
 }
 
 export function applySnapshot(p: Project, s: ProjectSnapshot): Project {
-  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, groups: undefined, rotations: undefined, labels: undefined, budgets: undefined, leds: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
+  return { ...p, panelGrain: undefined, memberTrim: undefined, frozen: undefined, groups: undefined, rotations: undefined, labels: undefined, budgets: undefined, leds: undefined, cornerModes: undefined, ...structuredClone(s), saved: s, updatedAt: new Date().toISOString() };
 }
 
 /** ¿Hay cambios sin guardar? */

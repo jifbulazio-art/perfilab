@@ -436,6 +436,28 @@ export interface Assembly {
   /** apoyos de goma de una tabla de vidrio/acrílico */
   pads?: GlassPad[];
   slides?: DrawerSlide[];
+  /** esquinas de 3 perfiles (uno por eje) y la unión que lleva cada una */
+  corners?: CornerNode[];
+}
+
+export type CornerMode = 'normal' | 'bloque' | 'triple';
+
+/** Esquina donde llegan 3 perfiles, uno por eje (uno parado y dos acostados). */
+export interface CornerNode {
+  key: string;
+  /** claves de los perfiles: [parado (z), acostado en x, acostado en y] */
+  members: [string, string, string];
+  /** cruce de los ejes de los tres perfiles */
+  center: Vec3;
+  /** hacia dónde sigue cada perfil desde el nudo, por eje [x, y, z] (+1 / −1) */
+  dirs: Vec3;
+  mode: CornerMode;
+  /** medida nominal de los perfiles (vacía si son distintos) */
+  nominal: string;
+  module: number;
+  /** pieza del catálogo para cada tipo (null = no hay para esta medida) */
+  blockItem: string | null;
+  tripleItem: string | null;
 }
 
 export interface GlassPad {
@@ -481,6 +503,8 @@ export interface Project {
   budgets?: BudgetPart[];
   /** tiras LED dentro de las canaletas de los perfiles */
   leds?: LedStrip[];
+  /** unión elegida en cada esquina de 3 perfiles (clave esq3:…); sin dato = normal */
+  cornerModes?: Record<string, CornerMode>;
   /** tapas terminales a gusto: "claveDePieza:0|1" → con/sin tapa (sólo extremos visibles) */
   endCaps?: Record<string, boolean>;
   /** dirección de la veta elegida por tabla (clave de la tabla → eje) */
@@ -543,6 +567,8 @@ export interface Template {
   labels?: Record<string, string>;
   budgets?: BudgetPart[];
   leds?: LedStrip[];
+  /** unión elegida en cada esquina de 3 perfiles (clave esq3:…); sin dato = normal */
+  cornerModes?: Record<string, CornerMode>;
   createdAt: string;
   extraMembers?: ExtraMember[];
   extraPanels?: ExtraPanel[];
@@ -634,6 +660,8 @@ export interface BudgetPart {
 export interface ProjectSnapshot {
   budgets?: BudgetPart[];
   leds?: LedStrip[];
+  /** unión elegida en cada esquina de 3 perfiles (clave esq3:…); sin dato = normal */
+  cornerModes?: Record<string, CornerMode>;
   groups?: PieceGroup[];
   rotations?: ViewRotation[];
   labels?: Record<string, string>;

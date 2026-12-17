@@ -53,6 +53,7 @@ function anchor(p: AccPrim): Vec3 {
       return [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2, (p.a[2] + p.b[2]) / 2];
     case 'box':
     case 'ring':
+    case 'corner':
       return p.center;
     case 'leveler':
       return p.top;
@@ -85,6 +86,8 @@ function rotatePrim(p: AccPrim, deg: number, pv: [number, number]): AccPrim {
       return { ...p, origin: P(p.origin), n: V(p.n), U: V(p.U), V: V(p.V) };
     case 'leveler':
       return { ...p, floor: P(p.floor), top: P(p.top) };
+    case 'corner':
+      return { ...p, center: P(p.center), rotZ: (p.rotZ ?? 0) + a };
   }
 }
 
@@ -140,6 +143,7 @@ export function hideMemberPrims(prims: AccPrim[], hidden: Set<string>, asm: Asse
   const byId = new Map(asm.joints.map((j) => [j.id, j]));
   return prims.filter((p) => {
     const r = p.info?.ref;
+    if (r?.type === 'corner') return !keyHidden(r.key);
     if (r?.type === 'bracket') return !keyHidden(r.jointKey);
     if (r?.type === 'screw') return r.jointKey ? !keyHidden(r.jointKey) : !jointHidden(byId.get(r.jointId));
     if (r?.type === 'foot' || r?.type === 'cap') return !hidIds.has(r.memberId);
