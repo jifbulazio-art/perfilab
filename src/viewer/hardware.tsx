@@ -12,6 +12,8 @@ import type { Vec3 } from '../domain/types';
 // ============================================================================
 
 const ZINC = { color: '#b4b8be', metalness: 0.85, roughness: 0.32 };
+// escuadra interna: acero zincado oscuro, para que se distinga del aluminio en la canaleta
+const STEEL = { color: '#6f757e', metalness: 0.7, roughness: 0.38 };
 const DARK = { color: '#151619', metalness: 0.2, roughness: 0.6 };
 const SEL = '#ff9a1f';
 
@@ -99,25 +101,25 @@ function Bracket({ p, c }: { p: Extract<AccPrim, { kind: 'bracket' }>; c: Common
       <group matrixAutoUpdate={false} matrix={m} onClick={c.onClick}>
         {/* ala dentro de la pieza continua (lado −Y), a lo largo de X */}
         <RoundedBox args={[armLen, tb, base]} radius={r} smoothness={3} position={[start + armLen / 2, -(d0 + tb / 2), 0]} castShadow>
-          {mat(ZINC, c)}
+          {mat(STEEL, c)}
         </RoundedBox>
-        <RoundedBox args={[armLen - 2, ribH, rib]} radius={r} smoothness={3} position={[start + 1 + (armLen - 2) / 2, -(0.3 + ribH / 2), 0]} castShadow>
-          {mat(ZINC, c)}
+        <RoundedBox args={[armLen - 2, ribH + 0.5, rib]} radius={r} smoothness={3} position={[start + 1 + (armLen - 2) / 2, 0.2 - (ribH + 0.5) / 2, 0]} castShadow>
+          {mat(STEEL, c)}
         </RoundedBox>
         {/* ala dentro de la pieza a tope (lado −X), a lo largo de Y */}
         <RoundedBox args={[tb, armLen, base]} radius={r} smoothness={3} position={[-(d0 + tb / 2), start + armLen / 2, 0]} castShadow>
-          {mat(ZINC, c)}
+          {mat(STEEL, c)}
         </RoundedBox>
-        <RoundedBox args={[ribH, armLen - 2, rib]} radius={r} smoothness={3} position={[-(0.3 + ribH / 2), start + 1 + (armLen - 2) / 2, 0]} castShadow>
-          {mat(ZINC, c)}
+        <RoundedBox args={[ribH + 0.5, armLen - 2, rib]} radius={r} smoothness={3} position={[0.2 - (ribH + 0.5) / 2, start + 1 + (armLen - 2) / 2, 0]} castShadow>
+          {mat(STEEL, c)}
         </RoundedBox>
         {/* agujeros roscados */}
         <mesh position={[holeAt, -(d0 + tb) / 2, 0]}>
-          <cylinderGeometry args={[2.6, 2.6, d0 + tb + 0.4, 18]} />
+          <cylinderGeometry args={[2.6, 2.6, d0 + tb + 1, 18]} />
           <meshStandardMaterial color="#202226" roughness={0.7} />
         </mesh>
         <mesh position={[-(d0 + tb) / 2, holeAt, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[2.6, 2.6, d0 + tb + 0.4, 18]} />
+          <cylinderGeometry args={[2.6, 2.6, d0 + tb + 1, 18]} />
           <meshStandardMaterial color="#202226" roughness={0.7} />
         </mesh>
       </group>
