@@ -25,3 +25,14 @@ it('cruz al pie de un poste: los brazos metidos se cortan a tope, se unen y llev
   expect(m.assembly.brackets.filter((b) => b.used).length).toBeGreaterThanOrEqual(4);
   expect(m.warnings.filter((w) => w.severity === 'error')).toEqual([]);
 });
+
+it('perfiles 3030: las uniones llevan escuadras (interna 3030 del catálogo)', () => {
+  const p = newProjectFromTypology('personalizada');
+  const g = (id: string, dir: 'x' | 'y' | 'z', start: [number, number, number], length: number, widthAxis: 'x' | 'y' | 'z'): ExtraMember => ({ ...f(id, dir, start, length, widthAxis), profileId: '3030-generico' });
+  p.extraMembers = [g('rx', 'x', [0, 15, 700], 600, 'y'), g('ry', 'y', [15, 30, 700], 500, 'x'), g('leg', 'z', [15, 15, 0], 685, 'x')];
+  const m = buildModel(p, cat);
+  const used = m.assembly.brackets.filter((b) => b.used);
+  expect(used.length).toBeGreaterThanOrEqual(2);
+  expect(used.every((b) => b.itemId === 'escuadra-interna-3030')).toBe(true);
+  expect(m.warnings.filter((w) => w.code === 'sin-escuadra')).toEqual([]);
+});

@@ -799,7 +799,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 13,
+      version: 14,
       storage: lazyStorage(),
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
@@ -856,6 +856,12 @@ export const useStore = create<State>()(
         }
         if (version < 12 && st.catalog) {
           // v12: tope de goma para vidrio apoyado sobre madera
+          const fresh = createDefaultCatalog();
+          const hasC = new Set(st.catalog.components.map((x) => x.id));
+          st.catalog = { ...st.catalog, components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
+        }
+        if (version < 14 && st.catalog) {
+          // escuadras 3030 (interna, exterior, triple)
           const fresh = createDefaultCatalog();
           const hasC = new Set(st.catalog.components.map((x) => x.id));
           st.catalog = { ...st.catalog, components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
