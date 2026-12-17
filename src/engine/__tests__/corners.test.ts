@@ -49,7 +49,7 @@ it('bloque: los perfiles terminan contra el cubo, sin uniones ni escuadras entre
   expect(after.warnings.filter((w) => w.severity === 'error')).toEqual([]);
 });
 
-it('escuadra triple: el cuerpo ocupa la esquina (perfiles hasta sus caras), sin tornillos entre ellos, 1 escuadra + 6 prisioneros por esquina, sin roscar puntas', () => {
+it('escuadra triple: el parado llega arriba y los acostados contra él, sin tornillos entre ellos, 1 escuadra + 6 prisioneros por esquina, sin roscar puntas', () => {
   const { after } = withAll('triple');
   const a = after.assembly;
   for (const c of a.corners!) {
@@ -59,7 +59,8 @@ it('escuadra triple: el cuerpo ocupa la esquina (perfiles hasta sus caras), sin 
       const m = a.members.find((x) => x.key === k)!;
       const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
       const near = c.dirs[i] > 0 ? m.start[i] : m.start[i] + m.length;
-      expect(Math.abs(near - c.center[i])).toBeCloseTo(20, 3);
+      // el parado sube hasta la cara de afuera (pasa el nudo); los acostados terminan contra el parado
+      expect((near - c.center[i]) * c.dirs[i]).toBeCloseTo(k === c.members[0] ? -20 : 20, 3);
       expect(m.machining.some((h) => h.kind === 'roscado-extremo' && h.note.includes('bloque'))).toBe(false);
     }
   }

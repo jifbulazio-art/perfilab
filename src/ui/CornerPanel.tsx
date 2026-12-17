@@ -12,7 +12,7 @@ const NAMES: Record<CornerMode, string> = {
 const HELP: Record<CornerMode, string> = {
   normal: 'Cada par de perfiles con su tornillo axial o sus escuadras, como hasta ahora.',
   bloque: 'Cubo del tamaño del perfil en la esquina: cada perfil termina contra una cara y se atornilla al orificio central (se rosca la punta). No usa las ranuras: quedan libres para tiras LED. Los perfiles se acortan medio cubo en esa punta.',
-  triple: 'Esquinero de 3 vías: el cuerpo ocupa la esquina (los perfiles se acortan medio módulo, como con el cubo) y sus brazos entran en las ranuras de las caras de AFUERA: un brazo largo en cada acostado y dos pestañas en el parado, ajustados con 6 prisioneros. No hace falta roscar las puntas.',
+  triple: 'Esquinero de 3 vías: el parado sube hasta arriba y los acostados llegan contra él. Una tapa cuadrada finita cubre la punta del parado y de ella salen brazos que entran en las ranuras de las caras de AFUERA: uno en cada acostado y dos pestañas en el parado, ajustados con prisioneros. No hace falta roscar las puntas.',
 };
 
 /** Elegir la unión de una esquina de 3 perfiles (y pasarla a todas las esquinas del diseño). */

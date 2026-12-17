@@ -152,7 +152,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
         title: item?.name ?? (c.mode === 'bloque' ? 'Bloque de unión triple' : 'Escuadra triple'),
         lines: [
           ['Esquina', ms.map((m) => m.id).join(' · ')],
-          ['Unión', c.mode === 'bloque' ? `cubo ${c.nominal}: cada perfil termina contra una cara y se atornilla al orificio central (ranuras libres)` : 'cuerpo en la esquina con brazos en las ranuras de afuera (2 en los acostados, 2 pestañas en el parado), 6 prisioneros'],
+          ['Unión', c.mode === 'bloque' ? `cubo ${c.nominal}: cada perfil termina contra una cara y se atornilla al orificio central (ranuras libres)` : 'tapa sobre la punta del parado con brazos en las ranuras de afuera (1 en cada acostado, 2 pestañas en el parado), 6 prisioneros'],
         ],
         ref: { type: 'corner', key: c.key },
       },

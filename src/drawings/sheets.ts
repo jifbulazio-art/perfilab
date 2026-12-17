@@ -4,6 +4,7 @@ import { buildSection } from '../catalog/section';
 import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
 import { aggregateHardware } from '../engine/bom';
+import { TRIPLE_PLATE } from '../engine/corners';
 import type { Cell, P2, Prim, Sheet, View } from './ir';
 import { PAPER } from './ir';
 import { boardSheets, drawerSheets } from './boardSheets';
@@ -164,13 +165,21 @@ export function assemblyView(model: Model, cat: Catalog, v: ViewDir, opts: DrawO
     });
   }
 
-  // cubos de unión / cuerpos de escuadra triple en las esquinas: una caja del tamaño del perfil
+  // cubos de unión (caja del tamaño del perfil) y tapas de escuadra triple en las esquinas
   for (const cn of asm.corners ?? []) {
     if (cn.mode !== 'bloque' && cn.mode !== 'triple') continue;
     const o = offOf(cn.center);
     const h = cn.module / 2;
-    const min: Vec3 = [cn.center[0] - h + o[0], cn.center[1] - h + o[1], cn.center[2] - h + o[2]];
-    const max: Vec3 = [cn.center[0] + h + o[0], cn.center[1] + h + o[1], cn.center[2] + h + o[2]];
+    let min: Vec3 = [cn.center[0] - h + o[0], cn.center[1] - h + o[1], cn.center[2] - h + o[2]];
+    let max: Vec3 = [cn.center[0] + h + o[0], cn.center[1] + h + o[1], cn.center[2] + h + o[2]];
+    if (cn.mode === 'triple') {
+      // sólo la tapa sobre la punta del parado (los brazos van dentro de las ranuras)
+      const t = Math.max(2, cn.module * TRIPLE_PLATE);
+      const z0 = cn.center[2] - cn.dirs[2] * h + o[2];
+      const z1 = z0 - cn.dirs[2] * t;
+      min = [min[0], min[1], Math.min(z0, z1)];
+      max = [max[0], max[1], Math.max(z0, z1)];
+    }
     const c: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
     items.push({
       depth: dot(c, v.N),
