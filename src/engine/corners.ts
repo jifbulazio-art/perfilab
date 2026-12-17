@@ -5,8 +5,8 @@
 //   cara del cubo y se atornilla al orificio central roscado. No usa las ranuras (quedan libres,
 //   p. ej. para tiras LED). Los perfiles terminan contra el cubo: se acortan medio cubo.
 // · triple: escuadra triple (esquinero de 3 vías). El parado sube hasta la cara de afuera de los
-//   acostados y los acostados llegan contra sus caras. Una tapa cuadrada finita (del tamaño del perfil)
-//   cubre la punta del parado y de ella salen brazos que entran en las ranuras de las caras de AFUERA:
+//   acostados MENOS el espesor de la tapa, y los acostados llegan contra sus caras. Una tapa cuadrada
+//   finita (del tamaño del perfil, al ras de la cara de afuera de los acostados) cubre la punta del parado y de ella salen brazos que entran en las ranuras de las caras de AFUERA:
 //   uno en cada acostado y dos pestañas en las dos caras exteriores del parado, con prisioneros.
 //   Reemplaza a los tornillos / escuadras de esos tres pares.
 import { axisIndex, sectionExtents } from '../domain/geometry';
@@ -103,7 +103,7 @@ export function applyCorners(raw: RawMember[], joints: { a: string; b: string }[
         // bloque: todos terminan contra el cubo (medio módulo antes del nudo).
         // triple: el parado sube hasta la cara de afuera de los acostados (lo tapa la tapa de la escuadra)
         //         y los acostados llegan contra las caras del parado.
-        const stop = want === 'triple' && k === 0 ? c.center[i] - d * half : c.center[i] + d * half;
+        const stop = want === 'triple' && k === 0 ? c.center[i] - d * (half - triplePlate(c.module)) : c.center[i] + d * half;
         const end = m.start[i] + m.length;
         if (d > 0) {
           const s = [...m.start] as Vec3;
@@ -156,8 +156,8 @@ export function cornerHardware(members: Member[], corners: CornerNode[], hardwar
 /** Largo de los brazos de la escuadra triple (en módulos): brazos de los acostados y pestañas del parado. */
 export const TRIPLE_ARM = 1.4;
 export const TRIPLE_TAB = 1.3;
-/** Espesor de la tapa de la escuadra triple (en módulos). */
-export const TRIPLE_PLATE = 0.1;
+/** Espesor de la tapa de la escuadra triple (mm): queda al ras de la cara de afuera de los acostados. */
+export const triplePlate = (module: number) => Math.max(2, Math.round(module * 0.1 * 2) / 2);
 
 /** Ranuras que ocupan los brazos de la escuadra triple: las de las caras de AFUERA de la esquina. */
 export function tripleArmFaces(c: CornerNode): { member: string; face: `${'+' | '-'}${Axis}`; length: number }[] {

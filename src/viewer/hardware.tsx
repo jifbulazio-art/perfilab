@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { RoundedBox } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { AccPrim } from '../engine/accessories';
 import type { Vec3 } from '../domain/types';
-import { TRIPLE_ARM, TRIPLE_PLATE, TRIPLE_TAB } from '../engine/corners';
+import { TRIPLE_ARM, TRIPLE_TAB, triplePlate } from '../engine/corners';
 
 // ============================================================================
 // Modelos 3D de herrajes: tornillos con rosca y cabeza Allen / botón,
@@ -281,50 +281,90 @@ function CornerPiece({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Com
       </>,
     );
   }
-  // escuadra triple (esquinero): tapa cuadrada sobre la punta del parado + brazos en las ranuras de AFUERA.
-  // Coordenadas "hacia adentro" (+ = hacia donde sigue cada perfil); la cara de afuera de la esquina está en −h.
+  return wrap(<TripleCorner p={p} c={c} />);
+}
+
+/** Corredera en T que entra por la ranura: cuello del ancho de la boca + cabeza más ancha con chaflanes. */
+function tSlideGeometry(slot: { opening: number; neck: number; innerWidth: number; innerDepth: number }, length: number) {
+  const nw = Math.max(2.5, slot.opening - 0.4) / 2; // medio ancho del cuello
+  const hw = Math.max(nw + 1, Math.min(slot.innerWidth - 1, slot.opening * 1.9)) / 2; // medio ancho de la cabeza
+  const top = 0.2; // apenas hundida respecto de la cara
+  const n = top + slot.neck; // fin del cuello
+  const headH = Math.max(2, (slot.innerDepth - slot.neck) * 0.45);
+  const ch = Math.min(headH * 0.6, hw - nw); // chaflán de la cabeza
+  const sh = new THREE.Shape();
+  // x = ancho, y = profundidad hacia adentro del perfil (0 = cara)
+  sh.moveTo(-nw, top);
+  sh.lineTo(nw, top);
+  sh.lineTo(nw, n);
+  sh.lineTo(hw, n);
+  sh.lineTo(hw, n + headH - ch);
+  sh.lineTo(hw - ch, n + headH);
+  sh.lineTo(-hw + ch, n + headH);
+  sh.lineTo(-hw, n + headH - ch);
+  sh.lineTo(-hw, n);
+  sh.lineTo(-nw, n);
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: length, bevelEnabled: true, bevelThickness: 0.4, bevelSize: 0.3, bevelSegments: 1 });
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Matriz que lleva el espacio de la corredera (x ancho, y hacia adentro, z a lo largo) al de la esquina. */
+function slideMatrix(origin: Vec3, inward: Vec3, along: Vec3) {
+  const D = new THREE.Vector3(...inward);
+  const L = new THREE.Vector3(...along);
+  const W = new THREE.Vector3().crossVectors(D, L); // x = y × z: base derecha
+  return new THREE.Matrix4().makeBasis(W, D, L).setPosition(...origin);
+}
+
+/**
+ * Escuadra triple (esquinero): tapa cuadrada al ras de la cara de afuera de los acostados, sobre la punta
+ * del parado, y correderas en T que entran en las ranuras de afuera: una en cada acostado y dos pestañas
+ * en el parado, con sus prisioneros.
+ */
+function TripleCorner({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Common }) {
+  const h = p.module / 2;
+  const [dx, dy, dz] = p.dirs;
+  const t = triplePlate(p.module);
   const armL = p.module * TRIPLE_ARM;
-  const tabL = p.module * TRIPLE_TAB;
-  const t = Math.max(2, p.module * TRIPLE_PLATE);
-  const depth = Math.max(2.5, p.slot.neck + 1.5);
-  const w = Math.max(3, p.slot.opening - 0.4);
-  const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => ({
-    pos: [dx * ((x0 + x1) / 2), dy * ((y0 + y1) / 2), dz * ((z0 + z1) / 2)] as Vec3,
-    size: [Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)] as Vec3,
-  });
-  const f = -h + 0.25; // apenas hundido respecto de la cara
-  const plate = box(-h, h, -h, h, -h - t, -h);
-  const parts = [
-    box(h - 2, h + armL, -w / 2, w / 2, f, f + depth), // brazo en el acostado X (ranura de la cara de afuera)
-    box(-w / 2, w / 2, h - 2, h + armL, f, f + depth), // brazo en el acostado Y
-    box(f, f + depth, -w / 2, w / 2, -h, -h + tabL), // pestaña en el parado (cara de afuera en X)
-    box(-w / 2, w / 2, f, f + depth, -h, -h + tabL), // pestaña en el parado (cara de afuera en Y)
+  const tabL = p.module * TRIPLE_TAB - t;
+  const { arm, tab } = useMemo(() => ({ arm: tSlideGeometry(p.slot, armL + 1), tab: tSlideGeometry(p.slot, tabL) }), [p.slot, armL, tabL]);
+  useEffect(() => () => { arm.dispose(); tab.dispose(); }, [arm, tab]);
+  // las correderas: [geometría, origen (en la cara), hacia adentro del perfil, a lo largo]
+  const slides: [THREE.BufferGeometry, Vec3, Vec3, Vec3][] = [
+    [arm, [dx * (h - 1), 0, -dz * h], [0, 0, dz], [dx, 0, 0]], // acostado en X, ranura de la cara de afuera
+    [arm, [0, dy * (h - 1), -dz * h], [0, 0, dz], [0, dy, 0]], // acostado en Y
+    [tab, [-dx * h, 0, -dz * (h - t)], [dx, 0, 0], [0, 0, dz]], // parado, cara de afuera en X
+    [tab, [0, -dy * h, -dz * (h - t)], [0, dy, 0], [0, 0, dz]], // parado, cara de afuera en Y
   ];
-  const sr = Math.max(1.5, p.module * 0.06);
-  const grubs: { pos: Vec3; rot: [number, number, number] }[] = [
-    ...[0.35, 0.78].map((k) => ({ pos: [dx * (h + armL * k), 0, dz * (f - 0.05)] as Vec3, rot: [Math.PI / 2, 0, 0] as [number, number, number] })),
-    ...[0.35, 0.78].map((k) => ({ pos: [0, dy * (h + armL * k), dz * (f - 0.05)] as Vec3, rot: [Math.PI / 2, 0, 0] as [number, number, number] })),
-    { pos: [dx * (f - 0.05), 0, dz * (-h + tabL * 0.6)], rot: [0, 0, Math.PI / 2] },
-    { pos: [0, dy * (f - 0.05), dz * (-h + tabL * 0.6)], rot: [0, 0, 0] },
-  ];
+  const mats = useMemo(() => slides.map(([, o, d, l]) => slideMatrix(o, d, l)), [dx, dy, dz, h, t]); // eslint-disable-line react-hooks/exhaustive-deps
   const alu = { color: '#c4c8ce', metalness: 0.55, roughness: 0.35 };
-  return wrap(
+  const r = Math.max(1.2, p.slot.opening * 0.28); // agujero roscado con prisionero
+  const holes: { pos: Vec3; rot: [number, number, number] }[] = [
+    ...[0.35, 0.75].map((k) => ({ pos: [dx * (h + armL * k), 0, -dz * (h + 0.05)] as Vec3, rot: [Math.PI / 2, 0, 0] as [number, number, number] })),
+    ...[0.35, 0.75].map((k) => ({ pos: [0, dy * (h + armL * k), -dz * (h + 0.05)] as Vec3, rot: [Math.PI / 2, 0, 0] as [number, number, number] })),
+    { pos: [-dx * (h + 0.05), 0, -dz * (h - t) + dz * tabL * 0.6], rot: [0, 0, Math.PI / 2] },
+    { pos: [0, -dy * (h + 0.05), -dz * (h - t) + dz * tabL * 0.6], rot: [0, 0, 0] },
+  ];
+  return (
     <>
-      <RoundedBox args={plate.size} radius={Math.min(t * 0.45, 1.6)} smoothness={3} position={plate.pos} castShadow receiveShadow>
+      {/* tapa: del tamaño del perfil, al ras de la cara de afuera de los acostados */}
+      <RoundedBox args={[p.module, p.module, t]} radius={Math.min(t * 0.45, 1.6)} smoothness={3} position={[0, 0, -dz * (h - t / 2)]} castShadow receiveShadow>
         {mat(alu, c)}
       </RoundedBox>
-      {parts.map((a, i) => (
-        <RoundedBox key={i} args={a.size} radius={0.5} smoothness={2} position={a.pos} castShadow>
-          {mat({ ...alu, color: '#b9bec5' }, c)}
-        </RoundedBox>
+      {slides.map(([g], i) => (
+        <mesh key={i} geometry={g} matrixAutoUpdate={false} matrix={mats[i]} castShadow>
+          {mat({ ...alu, color: '#bcc1c8' }, c)}
+        </mesh>
       ))}
-      {grubs.map((g, i) => (
-        <mesh key={'g' + i} position={g.pos} rotation={g.rot}>
-          <cylinderGeometry args={[sr, sr, 0.6, 6]} />
+      {holes.map((k, i) => (
+        <mesh key={'h' + i} position={k.pos} rotation={k.rot}>
+          <cylinderGeometry args={[r, r, 0.5, 20]} />
           {mat({ color: '#2a2c30', metalness: 0.4, roughness: 0.5 }, c)}
         </mesh>
       ))}
-    </>,
+    </>
   );
 }
 

@@ -4,7 +4,7 @@ import { buildSection } from '../catalog/section';
 import type { Model } from '../engine/model';
 import { memberCenter } from '../engine/assembly';
 import { aggregateHardware } from '../engine/bom';
-import { TRIPLE_PLATE } from '../engine/corners';
+import { triplePlate } from '../engine/corners';
 import type { Cell, P2, Prim, Sheet, View } from './ir';
 import { PAPER } from './ir';
 import { boardSheets, drawerSheets } from './boardSheets';
@@ -174,9 +174,9 @@ export function assemblyView(model: Model, cat: Catalog, v: ViewDir, opts: DrawO
     let max: Vec3 = [cn.center[0] + h + o[0], cn.center[1] + h + o[1], cn.center[2] + h + o[2]];
     if (cn.mode === 'triple') {
       // sólo la tapa sobre la punta del parado (los brazos van dentro de las ranuras)
-      const t = Math.max(2, cn.module * TRIPLE_PLATE);
+      const t = triplePlate(cn.module);
       const z0 = cn.center[2] - cn.dirs[2] * h + o[2];
-      const z1 = z0 - cn.dirs[2] * t;
+      const z1 = z0 + cn.dirs[2] * t;
       min = [min[0], min[1], Math.min(z0, z1)];
       max = [max[0], max[1], Math.max(z0, z1)];
     }

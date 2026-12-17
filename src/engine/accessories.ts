@@ -50,7 +50,7 @@ export type AccPrim =
   | (Base & { kind: 'cap'; origin: Vec3; n: Vec3; U: Vec3; V: Vec3; su: number; sv: number; th: number; r: number; color: string })
   | (Base & { kind: 'leveler'; floor: Vec3; top: Vec3; baseR: number; rodR: number })
   /** unión de esquina de 3 perfiles: cubo externo o escuadra triple (esquinero) */
-  | (Base & { kind: 'corner'; mode: 'bloque' | 'triple'; center: Vec3; dirs: Vec3; module: number; slot: { opening: number; neck: number }; capColor: string; rotZ?: number });
+  | (Base & { kind: 'corner'; mode: 'bloque' | 'triple'; center: Vec3; dirs: Vec3; module: number; slot: { opening: number; neck: number; innerWidth: number; innerDepth: number }; capColor: string; rotZ?: number });
 
 const HOLE = '#0b0c0e';
 const len = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
@@ -146,7 +146,7 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
       center: c.center,
       dirs: c.dirs,
       module: c.module,
-      slot: { opening: p.slot.opening, neck: p.slot.neckDepth },
+      slot: { opening: p.slot.opening, neck: p.slot.neckDepth, innerWidth: p.slot.innerWidth, innerDepth: p.slot.innerDepth },
       capColor: cornerCapColor,
       info: {
         title: item?.name ?? (c.mode === 'bloque' ? 'Bloque de unión triple' : 'Escuadra triple'),

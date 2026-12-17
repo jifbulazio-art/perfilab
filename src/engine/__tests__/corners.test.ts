@@ -59,8 +59,8 @@ it('escuadra triple: el parado llega arriba y los acostados contra él, sin torn
       const m = a.members.find((x) => x.key === k)!;
       const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
       const near = c.dirs[i] > 0 ? m.start[i] : m.start[i] + m.length;
-      // el parado sube hasta la cara de afuera (pasa el nudo); los acostados terminan contra el parado
-      expect((near - c.center[i]) * c.dirs[i]).toBeCloseTo(k === c.members[0] ? -20 : 20, 3);
+      // el parado sube hasta la cara de afuera menos la tapa (4 mm); los acostados terminan contra el parado
+      expect((near - c.center[i]) * c.dirs[i]).toBeCloseTo(k === c.members[0] ? -16 : 20, 3);
       expect(m.machining.some((h) => h.kind === 'roscado-extremo' && h.note.includes('bloque'))).toBe(false);
     }
   }
