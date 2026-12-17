@@ -164,9 +164,9 @@ export function assemblyView(model: Model, cat: Catalog, v: ViewDir, opts: DrawO
     });
   }
 
-  // cubos de unión en las esquinas (bloque externo): una caja del tamaño del perfil
+  // cubos de unión / cuerpos de escuadra triple en las esquinas: una caja del tamaño del perfil
   for (const cn of asm.corners ?? []) {
-    if (cn.mode !== 'bloque') continue;
+    if (cn.mode !== 'bloque' && cn.mode !== 'triple') continue;
     const o = offOf(cn.center);
     const h = cn.module / 2;
     const min: Vec3 = [cn.center[0] - h + o[0], cn.center[1] - h + o[1], cn.center[2] - h + o[2]];

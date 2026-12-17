@@ -5,6 +5,7 @@ import { RoundedBox } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { AccPrim } from '../engine/accessories';
 import type { Vec3 } from '../domain/types';
+import { TRIPLE_ARM, TRIPLE_TAB } from '../engine/corners';
 
 // ============================================================================
 // Modelos 3D de herrajes: tornillos con rosca y cabeza Allen / botón,
@@ -257,6 +258,11 @@ function CornerPiece({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Com
       {children}
     </group>
   );
+  const body = (
+    <RoundedBox args={[p.module, p.module, p.module]} radius={Math.min(2, p.module * 0.06)} smoothness={3} castShadow receiveShadow>
+      {mat({ color: '#c4c8ce', metalness: 0.55, roughness: 0.35 }, c)}
+    </RoundedBox>
+  );
   if (p.mode === 'bloque') {
     const caps: { pos: Vec3; rot: [number, number, number] }[] = [
       { pos: [-dx * (h + 0.4), 0, 0], rot: [0, 0, Math.PI / 2] },
@@ -265,42 +271,54 @@ function CornerPiece({ p, c }: { p: Extract<AccPrim, { kind: 'corner' }>; c: Com
     ];
     return wrap(
       <>
-        <RoundedBox args={[p.module, p.module, p.module]} radius={Math.min(2, p.module * 0.06)} smoothness={3} castShadow receiveShadow>
-          {mat({ color: '#c4c8ce', metalness: 0.55, roughness: 0.35 }, c)}
-        </RoundedBox>
+        {body}
         {caps.map((k, i) => (
           <mesh key={i} position={k.pos} rotation={k.rot}>
             <cylinderGeometry args={[p.module * 0.28, p.module * 0.28, 0.8, 28]} />
-            {mat({ color: '#1c1d20', metalness: 0.1, roughness: 0.7 }, c)}
+            {mat({ color: p.capColor, metalness: 0.1, roughness: 0.6 }, c)}
           </mesh>
         ))}
       </>,
     );
   }
-  // escuadra triple: brazos en la ranura de adentro de cada perfil, unidos por un cuerpo en L
-  // que va por debajo de los acostados y al costado del parado (fuera de los perfiles)
-  const armL = p.module;
-  const depth = Math.max(3, p.slot.neck + 2.5);
-  const w = Math.max(3, p.slot.opening - 0.6);
-  const t = Math.max(4, p.module * 0.25);
+  // escuadra triple (esquinero): cuerpo en el nudo + brazos metidos en las ranuras de las caras de AFUERA.
+  // Coordenadas "hacia adentro" (+ = hacia donde sigue cada perfil); la cara de afuera está en −h.
+  const armL = p.module * TRIPLE_ARM;
+  const tabL = p.module * TRIPLE_TAB;
+  const depth = Math.max(2.5, p.slot.neck + 1.5);
+  const w = Math.max(3, p.slot.opening - 0.4);
   const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => ({
     pos: [dx * ((x0 + x1) / 2), dy * ((y0 + y1) / 2), dz * ((z0 + z1) / 2)] as Vec3,
     size: [Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)] as Vec3,
   });
-  // coordenadas "hacia adentro" de la esquina (se multiplican por el sentido de cada perfil)
+  const f = -h + 0.25; // apenas hundido respecto de la cara
   const parts = [
-    box(h - depth + 0.3, h + 0.3, -w / 2, w / 2, h, h + armL), // brazo en el parado (cara hacia X)
-    box(h, h + armL, -w / 2, w / 2, h - depth + 0.3, h + 0.3), // brazo en el acostado en X (cara hacia Z)
-    box(-w / 2, w / 2, h, h + armL, h - depth + 0.3, h + 0.3), // brazo en el acostado en Y
-    box(h, h + t, -w / 2, h + t, h, h + t), // cuerpo bajo el acostado en X
-    box(-w / 2, h + t, h, h + t, h, h + t), // cuerpo bajo el acostado en Y
+    box(h - 1, h + armL, -w / 2, w / 2, f, f + depth), // brazo en el acostado X (cara de afuera, lado opuesto al parado)
+    box(-w / 2, w / 2, h - 1, h + armL, f, f + depth), // brazo en el acostado Y
+    box(f, f + depth, -w / 2, w / 2, h - 1, h + tabL), // pestaña en el parado (cara de afuera en X)
+    box(-w / 2, w / 2, f, f + depth, h - 1, h + tabL), // pestaña en el parado (cara de afuera en Y)
+  ];
+  // prisioneros (cabeza hexagonal hundida vista desde afuera)
+  const sr = Math.max(1.5, p.module * 0.06);
+  const grubs: { pos: Vec3; rot: [number, number, number] }[] = [
+    ...[0.45, 1.1].map((t) => ({ pos: [dx * (h + armL * t * 0.75), 0, dz * (f - 0.05)] as Vec3, rot: [Math.PI / 2, 0, 0] as [number, number, number] })),
+    ...[0.45, 1.1].map((t) => ({ pos: [0, dy * (h + armL * t * 0.75), dz * (f - 0.05)] as Vec3, rot: [Math.PI / 2, 0, 0] as [number, number, number] })),
+    { pos: [dx * (f - 0.05), 0, dz * (h + tabL * 0.55)], rot: [0, 0, Math.PI / 2] },
+    { pos: [0, dy * (f - 0.05), dz * (h + tabL * 0.55)], rot: [0, 0, 0] },
   ];
   return wrap(
     <>
+      {body}
       {parts.map((a, i) => (
-        <RoundedBox key={i} args={a.size} radius={0.6} smoothness={2} position={a.pos} castShadow>
-          {mat(STEEL, c)}
+        <RoundedBox key={i} args={a.size} radius={0.5} smoothness={2} position={a.pos} castShadow>
+          {mat({ color: '#b9bec5', metalness: 0.55, roughness: 0.35 }, c)}
         </RoundedBox>
+      ))}
+      {grubs.map((g, i) => (
+        <mesh key={'g' + i} position={g.pos} rotation={g.rot}>
+          <cylinderGeometry args={[sr, sr, 0.6, 6]} />
+          {mat({ color: '#2a2c30', metalness: 0.4, roughness: 0.5 }, c)}
+        </mesh>
       ))}
     </>,
   );

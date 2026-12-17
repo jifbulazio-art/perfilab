@@ -185,7 +185,7 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
   res.warnings.push(...free.warnings);
   checkInterference(members, res.warnings);
   cornerHardware(members, corners, res.hardware, res.notes);
-  // la escuadra triple ocupa la ranura de adentro de cada perfil cerca de la esquina: avisar si ahí va una tira LED
+  // la escuadra triple ocupa ranuras de afuera de cada perfil cerca de la esquina: avisar si ahí va una tira LED
   for (const c of corners) {
     if (c.mode !== 'triple') continue;
     for (const arm of tripleArmFaces(c)) {
@@ -193,14 +193,14 @@ export function buildAssembly(project: Project, catalog: Catalog): Assembly {
       if (!m) continue;
       const i = axisIndex(m.axis);
       const atStart = c.dirs[i] > 0;
-      const lo = atStart ? 0 : m.length - c.module;
-      const hi = atStart ? c.module : m.length;
+      const lo = atStart ? 0 : m.length - arm.length;
+      const hi = atStart ? arm.length : m.length;
       const hit = (project.leds ?? []).some((l) => {
         if (l.member !== m.key || l.face !== arm.face) return false;
         const e = effLed(l, m.length);
         return Math.min(e.from, e.to) < hi && Math.max(e.from, e.to) > lo;
       });
-      if (hit) res.warnings.push({ severity: 'advertencia', code: 'triple-tira-led', message: `${m.id}: la escuadra triple ocupa ≈ ${Math.round(c.module)} mm de la ranura donde va una tira LED (cara ${arm.face}). Corré la tira o usá el bloque externo, que deja las ranuras libres.`, refs: [m.id] });
+      if (hit) res.warnings.push({ severity: 'advertencia', code: 'triple-tira-led', message: `${m.id}: la escuadra triple ocupa ≈ ${Math.round(arm.length)} mm de la ranura donde va una tira LED (cara ${arm.face}). Corré la tira o usá el bloque externo, que deja las ranuras libres.`, refs: [m.id] });
     }
   }
   // en una esquina con bloque o escuadra triple no van escuadras sueltas entre esos perfiles

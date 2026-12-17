@@ -843,7 +843,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 17,
+      version: 18,
       storage: lazyStorage(),
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
@@ -903,6 +903,12 @@ export const useStore = create<State>()(
           const fresh = createDefaultCatalog();
           const hasC = new Set(st.catalog.components.map((x) => x.id));
           st.catalog = { ...st.catalog, components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
+        }
+        if (version < 18 && st.catalog) {
+          // escuadra triple = esquinero con brazos en las ranuras de afuera: nombres y notas nuevas
+          const fresh = createDefaultCatalog();
+          const ids = new Set(['conector-triple-4040', 'conector-triple-3030', 'conector-triple-2020', 'prisionero-escuadra-triple']);
+          st.catalog = { ...st.catalog, components: st.catalog.components.map((c) => (ids.has(c.id) ? { ...c, name: fresh.components.find((f) => f.id === c.id)?.name ?? c.name, notes: fresh.components.find((f) => f.id === c.id)?.notes ?? c.notes } : c)) };
         }
         if (version < 17 && st.catalog) {
           // precios ESTIMADOS para el perfil y las piezas 3030 (no hay proveedor todavía)

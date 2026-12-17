@@ -49,8 +49,8 @@ export type AccPrim =
   /** tapón / tapa: placa redondeada pegada al extremo del perfil (n = hacia afuera) */
   | (Base & { kind: 'cap'; origin: Vec3; n: Vec3; U: Vec3; V: Vec3; su: number; sv: number; th: number; r: number; color: string })
   | (Base & { kind: 'leveler'; floor: Vec3; top: Vec3; baseR: number; rodR: number })
-  /** unión de esquina de 3 perfiles: cubo externo o escuadra triple interna */
-  | (Base & { kind: 'corner'; mode: 'bloque' | 'triple'; center: Vec3; dirs: Vec3; module: number; slot: { opening: number; neck: number }; rotZ?: number });
+  /** unión de esquina de 3 perfiles: cubo externo o escuadra triple (esquinero) */
+  | (Base & { kind: 'corner'; mode: 'bloque' | 'triple'; center: Vec3; dirs: Vec3; module: number; slot: { opening: number; neck: number }; capColor: string; rotZ?: number });
 
 const HOLE = '#0b0c0e';
 const len = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
@@ -60,7 +60,7 @@ const norm = (v: Vec3): Vec3 => {
 };
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d20'): AccPrim[] {
+export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d20', cornerCapColor = capColor): AccPrim[] {
   const out: AccPrim[] = [];
   const prof = (id: string) => cat.profiles.find((p) => p.id === id)!;
   const comp = (id: string | null) => cat.components.find((c) => c.id === id);
@@ -147,11 +147,12 @@ export function buildAccessories(asm: Assembly, cat: Catalog, capColor = '#1c1d2
       dirs: c.dirs,
       module: c.module,
       slot: { opening: p.slot.opening, neck: p.slot.neckDepth },
+      capColor: cornerCapColor,
       info: {
-        title: item?.name ?? (c.mode === 'bloque' ? 'Bloque de unión triple' : 'Escuadra triple interna'),
+        title: item?.name ?? (c.mode === 'bloque' ? 'Bloque de unión triple' : 'Escuadra triple'),
         lines: [
           ['Esquina', ms.map((m) => m.id).join(' · ')],
-          ['Unión', c.mode === 'bloque' ? `cubo ${c.nominal}: cada perfil termina contra una cara y se atornilla al orificio central (ranuras libres)` : 'del lado de adentro, un brazo en una ranura de cada perfil, con prisioneros'],
+          ['Unión', c.mode === 'bloque' ? `cubo ${c.nominal}: cada perfil termina contra una cara y se atornilla al orificio central (ranuras libres)` : 'cuerpo en la esquina con brazos en las ranuras de afuera (2 en los acostados, 2 pestañas en el parado), 6 prisioneros'],
         ],
         ref: { type: 'corner', key: c.key },
       },

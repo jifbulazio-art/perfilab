@@ -2,17 +2,17 @@ import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import type { CornerMode, CornerNode } from '../domain/types';
 import type { Model } from '../engine/model';
-import { Section, toast } from './widgets';
+import { ColorField, Section, toast } from './widgets';
 
 const NAMES: Record<CornerMode, string> = {
   normal: 'Normal (tornillos / escuadras)',
   bloque: 'Bloque externo (cubo)',
-  triple: 'Escuadra triple interna',
+  triple: 'Escuadra triple (esquinero)',
 };
 const HELP: Record<CornerMode, string> = {
   normal: 'Cada par de perfiles con su tornillo axial o sus escuadras, como hasta ahora.',
   bloque: 'Cubo del tamaño del perfil en la esquina: cada perfil termina contra una cara y se atornilla al orificio central (se rosca la punta). No usa las ranuras: quedan libres para tiras LED. Los perfiles se acortan medio cubo en esa punta.',
-  triple: 'Escuadra de 3 brazos del lado de adentro: un brazo en una ranura de cada perfil, con prisioneros. Los perfiles no cambian de largo y la esquina queda limpia por fuera. Ocupa ≈ 40 mm de la ranura interior de cada perfil.',
+  triple: 'Esquinero de 3 vías: el cuerpo ocupa la esquina (los perfiles se acortan medio módulo, como con el cubo) y sus brazos entran en las ranuras de las caras de AFUERA: un brazo largo en cada acostado y dos pestañas en el parado, ajustados con 6 prisioneros. No hace falta roscar las puntas.',
 };
 
 /** Elegir la unión de una esquina de 3 perfiles (y pasarla a todas las esquinas del diseño). */
@@ -44,6 +44,12 @@ function CornerChoice({ c, model }: { c: CornerNode; model: Model }) {
       <div className="small muted" style={{ marginTop: 4 }}>
         {HELP[mode]}
       </div>
+      {mode === 'bloque' && (
+        <div className="row small" style={{ marginTop: 6, alignItems: 'center', gap: 6 }}>
+          <span>Color de las tapitas del cubo</span>
+          <ColorField value={String(project.params.cornerCapColor ?? project.params.capColor ?? '#1c1d20')} onChange={(col) => useStore.getState().setParam('cornerCapColor', col)} />
+        </div>
+      )}
       {all.length > 1 && mode !== 'normal' && all.some((x) => (project.cornerModes?.[x.key] ?? 'normal') !== mode) && (
         <button
           className="btn sm"

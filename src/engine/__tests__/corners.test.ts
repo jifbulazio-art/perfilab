@@ -49,17 +49,23 @@ it('bloque: los perfiles terminan contra el cubo, sin uniones ni escuadras entre
   expect(after.warnings.filter((w) => w.severity === 'error')).toEqual([]);
 });
 
-it('escuadra triple: los perfiles quedan como estaban, sin tornillos entre ellos, 1 escuadra + prisioneros por esquina', () => {
-  const { before, after } = withAll('triple');
+it('escuadra triple: el cuerpo ocupa la esquina (perfiles hasta sus caras), sin tornillos entre ellos, 1 escuadra + 6 prisioneros por esquina, sin roscar puntas', () => {
+  const { after } = withAll('triple');
   const a = after.assembly;
-  expect(a.members.map((m) => m.length)).toEqual(before.assembly.members.map((m) => m.length));
   for (const c of a.corners!) {
     const trio = new Set(c.members);
     expect(a.joints.some((j) => trio.has(j.a) && trio.has(j.b))).toBe(false);
+    for (const k of c.members) {
+      const m = a.members.find((x) => x.key === k)!;
+      const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
+      const near = c.dirs[i] > 0 ? m.start[i] : m.start[i] + m.length;
+      expect(Math.abs(near - c.center[i])).toBeCloseTo(20, 3);
+      expect(m.machining.some((h) => h.kind === 'roscado-extremo' && h.note.includes('bloque'))).toBe(false);
+    }
   }
   const hw = (id: string) => a.hardware.filter((h) => h.itemId === id).reduce((s, h) => s + h.qty, 0);
   expect(hw('conector-triple-4040')).toBe(4);
-  expect(hw('prisionero-escuadra-triple')).toBe(12);
+  expect(hw('prisionero-escuadra-triple')).toBe(24);
   out.write(`triple avisos: ${JSON.stringify(after.warnings.filter((w) => w.severity === 'error').map((w) => w.message))}\n`);
   expect(after.warnings.filter((w) => w.severity === 'error')).toEqual([]);
 });

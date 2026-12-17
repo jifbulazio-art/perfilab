@@ -4,8 +4,10 @@
 // · bloque: unión triple EXTERNA (cubo del tamaño del perfil). Cada perfil llega de punta a una
 //   cara del cubo y se atornilla al orificio central roscado. No usa las ranuras (quedan libres,
 //   p. ej. para tiras LED). Los perfiles terminan contra el cubo: se acortan medio cubo.
-// · triple: escuadra triple INTERNA. Los perfiles se tocan entre sí como siempre; la escuadra va
-//   del lado de adentro de la esquina, con un brazo en una ranura de cada perfil y prisioneros.
+// · triple: escuadra triple (esquinero de 3 vías). Un cuerpo del tamaño del perfil ocupa el nudo
+//   (los perfiles se acortan medio módulo, como con el cubo) y de él salen brazos que entran en las
+//   ranuras de las caras de AFUERA: dos brazos largos en la cara exterior de los acostados y dos
+//   pestañas en las dos caras exteriores del parado, ajustados con prisioneros (2 + 2 + 1 + 1).
 //   Reemplaza a los tornillos / escuadras de esos tres pares.
 import { axisIndex, sectionExtents } from '../domain/geometry';
 import type { Axis, Catalog, CornerMode, CornerNode, HardwareUse, Member, Vec3, Warning } from '../domain/types';
@@ -67,7 +69,7 @@ export function findCorners(raw: RawMember[], catalog: Catalog): CornerNode[] {
         nominal,
         module: ps[0]?.module ?? 40,
         blockItem: square && has(`union-triple-externa-${nominal}`) ? `union-triple-externa-${nominal}` : null,
-        tripleItem: nominal && has(`conector-triple-${nominal}`) ? `conector-triple-${nominal}` : null,
+        tripleItem: square && has(`conector-triple-${nominal}`) ? `conector-triple-${nominal}` : null,
       });
     }
   }
@@ -75,7 +77,8 @@ export function findCorners(raw: RawMember[], catalog: Catalog): CornerNode[] {
 }
 
 /**
- * Aplica el modo elegido de cada esquina: el bloque acorta los tres perfiles hasta las caras del cubo;
+ * Aplica el modo elegido de cada esquina: el bloque y la escuadra triple ocupan el nudo, así que los
+ * tres perfiles se acortan hasta las caras del cuerpo;
  * bloque y escuadra triple sacan las uniones entre esos tres perfiles (la esquina se fija sola).
  */
 export function applyCorners(raw: RawMember[], joints: { a: string; b: string }[], corners: CornerNode[], modes: Record<string, CornerMode> | undefined, warnings: Warning[]): Set<string> {
@@ -90,7 +93,7 @@ export function applyCorners(raw: RawMember[], joints: { a: string; b: string }[
     }
     c.mode = want;
     const trio = new Set(c.members);
-    if (want === 'bloque') {
+    if (want === 'bloque' || want === 'triple') {
       const half = c.module / 2;
       for (let k = 0; k < 3; k++) {
         const m = raw.find((x) => x.key === c.members[k]);
@@ -139,20 +142,24 @@ export function cornerHardware(members: Member[], corners: CornerNode[], hardwar
       }
       notes.push(`Esquina ${ids}: bloque de unión triple ${c.nominal}. Cada perfil termina contra una cara del cubo y se atornilla (${thread}) al orificio central roscado; las ranuras quedan libres. Tapar los agujeros libres del cubo con sus tapitas.`);
     } else {
-      hardware.push({ itemId: c.tripleItem!, qty: 1, jointId: null, reason: `Esquina ${ids}: escuadra triple interna` });
-      hardware.push({ itemId: 'prisionero-escuadra-triple', qty: 3, jointId: null, reason: `Esquina ${ids}: prisioneros de la escuadra triple (uno por brazo, a confirmar)` });
-      notes.push(`Esquina ${ids}: escuadra triple interna ${c.nominal} del lado de adentro, un brazo en una ranura de cada perfil (≈ ${Math.round(c.module)} mm), ajustada con prisioneros.`);
+      hardware.push({ itemId: c.tripleItem!, qty: 1, jointId: null, reason: `Esquina ${ids}: escuadra triple (esquinero)` });
+      hardware.push({ itemId: 'prisionero-escuadra-triple', qty: 6, jointId: null, reason: `Esquina ${ids}: prisioneros de la escuadra triple (2 por brazo largo, 1 por pestaña)` });
+      notes.push(`Esquina ${ids}: escuadra triple ${c.nominal}. El cuerpo ocupa la esquina (cada perfil termina contra él) y sus brazos entran en las ranuras de las caras de afuera: ≈ ${Math.round(c.module * TRIPLE_ARM)} mm en cada acostado y ≈ ${Math.round(c.module * TRIPLE_TAB)} mm en dos caras del parado. Se ajusta con 6 prisioneros.`);
     }
   }
 }
 
-/** Ranura que ocupa cada brazo de la escuadra triple: la que mira hacia adentro de la esquina. */
-export function tripleArmFaces(c: CornerNode): { member: string; face: `${'+' | '-'}${Axis}` }[] {
-  const s = (v: number) => (v > 0 ? '+' : '-');
-  // Z: su cara hacia el lado de X · X y Y: su cara hacia el lado de Z (abajo si la pata baja)
+/** Largo de los brazos de la escuadra triple (en módulos): brazos de los acostados y pestañas del parado. */
+export const TRIPLE_ARM = 1.5;
+export const TRIPLE_TAB = 1;
+
+/** Ranuras que ocupan los brazos de la escuadra triple: las de las caras de AFUERA de la esquina. */
+export function tripleArmFaces(c: CornerNode): { member: string; face: `${'+' | '-'}${Axis}`; length: number }[] {
+  const o = (v: number) => (v > 0 ? '-' : '+'); // afuera = contrario a donde siguen los perfiles
   return [
-    { member: c.members[0], face: `${s(c.dirs[0])}x` },
-    { member: c.members[1], face: `${s(c.dirs[2])}z` },
-    { member: c.members[2], face: `${s(c.dirs[2])}z` },
+    { member: c.members[0], face: `${o(c.dirs[0])}x`, length: c.module * TRIPLE_TAB },
+    { member: c.members[0], face: `${o(c.dirs[1])}y`, length: c.module * TRIPLE_TAB },
+    { member: c.members[1], face: `${o(c.dirs[2])}z`, length: c.module * TRIPLE_ARM },
+    { member: c.members[2], face: `${o(c.dirs[2])}z`, length: c.module * TRIPLE_ARM },
   ];
 }
