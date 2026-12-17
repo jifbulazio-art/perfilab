@@ -1135,7 +1135,7 @@ export default function Viewer({ model }: { model: Model }) {
   const ledsAll = project.leds ?? [];
   const ledsBy = new Map<string, typeof ledsAll>();
   for (const l of ledsAll) ledsBy.set(l.member, [...(ledsBy.get(l.member) ?? []), l]);
-  const lightIds = new Set(ledsAll.filter((l) => !flags.hidden.includes(l.member)).slice(0, 16).map((l) => l.id));
+  const lightIds = new Set(ledsAll.filter((l) => l.on !== false && !flags.hidden.includes(l.member)).slice(0, 16).map((l) => l.id));
   const amb = Math.max(0, Math.min(1, flags.ambient ?? 1));
   // fondo: el mismo degradé, oscureciéndose con la luz del entorno
   const shade = (hex: string) => {
@@ -1419,8 +1419,8 @@ export default function Viewer({ model }: { model: Model }) {
                 m={m}
                 p={profOf(m.profileId)}
                 off={explodeOffset(memberCenter(m), center, flags.explode)}
-                on={flags.ledsOn}
-                light={flags.ledsOn && !flags.technical && lightIds.has(l.id)}
+                on={flags.ledsOn && l.on !== false}
+                light={flags.ledsOn && l.on !== false && !flags.technical && lightIds.has(l.id)}
                 selected={ledEdit === l.id}
                 onSelect={(e) => {
                   if (tool !== 'seleccionar') return;

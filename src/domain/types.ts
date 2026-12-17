@@ -810,6 +810,8 @@ export interface LedStrip {
   color: LedColor;
   /** brillo 0..1 */
   brightness: number;
+  /** false = esta tira apagada (las demás siguen prendidas) */
+  on?: boolean;
   /** difusor en la boca de la canaleta (por dentro) */
   diffuser: boolean;
   diffuserType?: 'opal' | 'satinado' | 'transparente';

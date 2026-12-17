@@ -15,7 +15,7 @@ import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel from './LedPanel';
-import { copyLedsToMembers, removeLeds } from './ledActions';
+import { copyLedsToMembers, removeLeds, updateLeds } from './ledActions';
 import { ParamInput } from './LeftPanel';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
 import { useMemo } from 'react';
@@ -212,6 +212,15 @@ function MultiInspector({ keys, model }: { keys: string[]; model: Model }) {
                   Copiar las de {src.id} a las demás
                 </button>
               ))}
+              {(() => {
+                const ids = (project.leds ?? []).filter((l) => ms.some((m) => m.key === l.member)).map((l) => l.id);
+                const anyOn = (project.leds ?? []).some((l) => ids.includes(l.id) && l.on !== false);
+                return (
+                  <button className="btn sm" onClick={() => updateLeds(ids, () => ({ on: !anyOn }))}>
+                    {anyOn ? 'Apagar' : 'Prender'} las tiras de estas piezas
+                  </button>
+                );
+              })()}
               <button className="btn sm danger" onClick={() => removeLeds((project.leds ?? []).filter((l) => ms.some((m) => m.key === l.member)).map((l) => l.id))}>
                 Quitar todas
               </button>

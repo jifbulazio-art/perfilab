@@ -70,8 +70,8 @@ function SlotPicker({ m, p, leds, active }: { m: Member; p: ProfileModel; leds: 
                 borderRadius: 3,
                 cursor: 'pointer',
                 border: here && here.id === active ? '2px solid #ffb02e' : '1px solid #6b7280',
-                background: here ? ledHex(here.color) : '#1b1e24',
-                boxShadow: here ? `0 0 10px ${ledHex(here.color)}` : undefined,
+                background: here ? (here.on === false ? '#4a4d52' : ledHex(here.color)) : '#1b1e24',
+                boxShadow: here && here.on !== false ? `0 0 10px ${ledHex(here.color)}` : undefined,
                 padding: 0,
               }}
             />
@@ -116,9 +116,9 @@ export default function LedPanel({ m, p, members, profOf }: { m: Member; p: Prof
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
           {leds.map((x) => (
             <button key={x.id} className="btn sm" onClick={() => useStore.getState().setLedEdit(x.id)}>
-              <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, background: ledHex(x.color), marginRight: 5 }} />
+              <span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 5, background: x.on === false ? '#4a4d52' : ledHex(x.color), marginRight: 5 }} />
               {FACE_WORDS[x.face]}
-              {slotsOnFace(m, p, x.face) > 1 ? ` ${(x.slot ?? 0) + 1}` : ''} · {Math.round(x.to - x.from)} mm
+              {slotsOnFace(m, p, x.face) > 1 ? ` ${(x.slot ?? 0) + 1}` : ''} · {Math.round(x.to - x.from)} mm{x.on === false ? ' · apagada' : ''}
             </button>
           ))}
         </div>
@@ -229,10 +229,25 @@ export default function LedPanel({ m, p, members, profOf }: { m: Member; p: Prof
           </div>
         </>
       )}
-      <div className="row" style={{ gap: 8, alignItems: 'center', marginTop: 4 }}>
-        <span className="small muted">Encendidas</span>
-        <Switch on={flags.ledsOn} onChange={(on) => setFlags({ ledsOn: on })} />
-        <span className="small muted">· la oscuridad del entorno se elige arriba, en Vista (Luz)</span>
+      {l && (
+        <div className="row" style={{ gap: 8, alignItems: 'center', marginTop: 4 }}>
+          <span className="small">Esta tira encendida</span>
+          <Switch on={l.on !== false} onChange={(on) => up({ on })} />
+        </div>
+      )}
+      {leds.length > 1 && (
+        <div className="row" style={{ gap: 8, alignItems: 'center', marginTop: 4 }}>
+          <span className="small">Las {leds.length} tiras de este perfil encendidas</span>
+          <Switch on={leds.some((x) => x.on !== false)} onChange={(on) => upAll({ on })} />
+        </div>
+      )}
+      <div className="small muted" style={{ marginTop: 4 }}>
+        {flags.ledsOn ? 'Todas las tiras del diseño se prenden y apagan juntas con 💡 LED arriba; la oscuridad del entorno, en Luz.' : (
+          <>
+            Las tiras del diseño están apagadas con 💡 LED arriba.{' '}
+            <a href="#" onClick={(e) => (e.preventDefault(), setFlags({ ledsOn: true }))}>Prenderlas</a>
+          </>
+        )}
       </div>
     </Section>
   );
