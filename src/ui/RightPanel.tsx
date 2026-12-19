@@ -1,9 +1,9 @@
 import { isGlassMaterial } from '../typologies/rectFrame';
-import { Fragment, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { kindOfKey, useStore } from '../state/store';
 import { dryRunProject } from '../state/history';
 import { SLIDES, drawerDefaults, drawerInterior } from '../engine/drawers';
-import { useProject } from '../state/useModel';
+import { useProject, useStableModel } from '../state/useModel';
 import { getTypology } from '../typologies/registry';
 import type { Model } from '../engine/model';
 import { markOf } from '../engine/cutlist';
@@ -21,7 +21,6 @@ import { effLed, rotateFace } from '../engine/leds';
 import { copyLedsToMembers, removeLeds } from './ledActions';
 import { ParamInput } from './LeftPanel';
 import { ActSelect, ColorField, Field, NumInput, PreviewSelect, Section, Switch, toast } from './widgets';
-import { useMemo } from 'react';
 import { buildAccessories } from '../engine/accessories';
 import { setBracketType, toggleBracketSide } from './bracketActions';
 import { borePositions } from '../engine/joints';
@@ -1386,7 +1385,8 @@ function dirName(d: Vec3): string {
   return [pos ? 'hacia la derecha (+X)' : 'hacia la izquierda (−X)', pos ? 'hacia atrás (+Y)' : 'hacia adelante (−Y)', pos ? 'hacia arriba (+Z)' : 'hacia abajo (−Z)'][i];
 }
 
-export default function RightPanel({ model }: { model: Model }) {
+export default function RightPanel({ model: live }: { model: Model }) {
+  const model = useStableModel(live);
   const tool = useStore((s) => s.tool);
   const sel = useStore((s) => s.selection);
   const select = useStore((s) => s.select);

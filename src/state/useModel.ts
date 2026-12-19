@@ -34,3 +34,13 @@ export function useModel(): Model {
 export function useProject() {
   return useStore((s) => s.projects.find((p) => p.id === s.currentId) ?? s.projects[0]);
 }
+
+/** Para los paneles de opciones: mientras se prueba una opción con la vista previa (al pasar el mouse)
+ *  siguen mostrando el modelo real. Si se redibujaran con la vista previa cambiarían de alto, se
+ *  movería el scroll y se cerraría la lista que se está mirando. */
+export function useStableModel(live: Model): Model {
+  const previewing = useStore((s) => !!s.preview);
+  const last = useRef(live);
+  if (!previewing) last.current = live;
+  return previewing ? last.current : live;
+}

@@ -1,7 +1,7 @@
 import DesignPicker from './DesignPicker';
 import { Fragment } from 'react';
 import { useStore } from '../state/store';
-import { useProject } from '../state/useModel';
+import { useProject, useStableModel } from '../state/useModel';
 import { getTypology } from '../typologies/registry';
 import { getPath, setPath, type ParamField, type ParamGroup } from '../typologies/types';
 import { ColorField, Field, NumInput, PreviewSelect, Section, Switch, ask, toast } from './widgets';
@@ -200,7 +200,8 @@ function frozenSchema(schema: ParamGroup[]): ParamGroup[] {
   return out;
 }
 
-export default function LeftPanel({ model }: { model: Model }) {
+export default function LeftPanel({ model: live }: { model: Model }) {
+  const model = useStableModel(live);
   const project = useProject();
   const templates = useStore((s) => s.templates);
   const restore = useStore((s) => s.restoreMembers);
