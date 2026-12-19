@@ -96,6 +96,10 @@ interface State {
   setMemberTrim: (key: string, trim: [number, number]) => void;
   /** "Comenzar": el diseño base pasa a piezas sueltas */
   freeze: () => void;
+  /** aislar: sólo quedan a la vista estas piezas (lo oculto antes se guarda para volver) */
+  isolated: string[] | null;
+  isolate: (keys: string[]) => void;
+  unisolate: () => void;
   updateExtraMember: (id: string, patch: Partial<ExtraMember>) => void;
   /** varios cambios de una vez (un solo paso de deshacer) */
   updateExtraMembers: (patches: Record<string, Partial<ExtraMember>>) => void;
@@ -531,6 +535,19 @@ export const useStore = create<State>()(
         if (!m) return;
         get().updateExtraMember(id, memberToFixed(m, id, def.to === '@piso'));
       },
+      isolated: null,
+      isolate: (keys) => {
+        const st = get();
+        const asm = buildAssembly(st.current(), st.catalog);
+        const keep = new Set(keys.map((k) => k.split('~')[0]));
+        const others = [...asm.members.map((m) => m.key), ...asm.panels.map((p) => p.key)].filter((k) => !keep.has(k) && !keep.has(k.split('~')[0]));
+        set({ isolated: st.isolated ?? st.flags.hidden, flags: { ...st.flags, hidden: others } });
+      },
+      unisolate: () => {
+        const st = get();
+        if (!st.isolated) return;
+        set({ flags: { ...st.flags, hidden: st.isolated }, isolated: null });
+      },
       freeze: () => {
         const cur = get().current();
         const { patch, keyMap } = freezeProject(cur, get().catalog);
@@ -678,9 +695,9 @@ export const useStore = create<State>()(
       newProject: (typologyId) => {
         const p = newProjectFromTypology(typologyId);
         p.saved = snapshotOf(p);
-        set((s) => ({ projects: [...s.projects, p], currentId: p.id, selection: null, view: 'diseno', ...(getTypology(typologyId).blank ? { tool: 'agregar' as const, freeLength: null } : {}) }));
+        set((s) => ({ projects: [...s.projects, p], currentId: p.id, selection: null, view: 'diseno', ...(s.isolated ? { isolated: null, flags: { ...s.flags, hidden: s.isolated } } : {}), ...(getTypology(typologyId).blank ? { tool: 'agregar' as const, freeLength: null } : {}) }));
       },
-      openProject: (id) => set({ currentId: id, selection: null, view: 'diseno' }),
+      openProject: (id) => set((s) => ({ currentId: id, selection: null, view: 'diseno', ...(s.isolated ? { isolated: null, flags: { ...s.flags, hidden: s.isolated } } : {}) })),
       duplicateProject: (id, asVariant) => {
         const src = get().projects.find((p) => p.id === id);
         if (!src) return;

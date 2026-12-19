@@ -32,6 +32,7 @@ const GROUPS: [string, [string, string][]][] = [
       ['Ctrl + G / Ctrl + Shift + G', 'Agrupar / desagrupar'],
       ['Supr', 'Eliminar lo seleccionado'],
       ['O / Shift + O', 'Ocultar lo seleccionado / mostrar todo'],
+      ['I', 'Aislar lo seleccionado (sólo queda eso a la vista y con luz) / volver a ver todo'],
       ['Ctrl + S', 'Guardar'],
       ['Flechas de mover + número', 'Escribir los mm; Enter lo deja, Esc cancela'],
     ],

@@ -555,6 +555,12 @@ export default function App() {
         redo() || toast('Nada para rehacer');
         return;
       }
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'i' || e.key === 'I')) {
+        const st = useStore.getState();
+        if (st.isolated) return st.unisolate();
+        if (sel && (sel.kind === 'member' || sel.kind === 'panel')) return st.isolate(st.multi.includes(sel.key) && st.multi.length > 1 ? st.multi : [sel.key]);
+        return;
+      }
       if ((e.key === 'f' || e.key === 'F') && sel) {
         const asm = model.assembly;
         if (sel.kind === 'member') {
@@ -749,6 +755,7 @@ export default function App() {
                   <div className="empty">La tipología "{typ.name}" está pendiente de implementación.</div>
                 )}
                 <ViewportTools />
+                <IsolateBanner />
                 {compact && (
                   <div className="drawer-btns">
                     <button className={`btn ${drawer === 'left' ? 'on' : ''}`} onClick={() => setDrawer(drawer === 'left' ? null : 'left')}>
@@ -810,6 +817,21 @@ export default function App() {
       <AskDialog />
       <ChoiceDialog />
       <PromptDialog />
+    </div>
+  );
+}
+
+/** Aviso arriba del 3D mientras hay piezas aisladas, con el botón para volver a ver todo. */
+function IsolateBanner() {
+  const isolated = useStore((s) => s.isolated);
+  const hidden = useStore((s) => s.flags.hidden.length);
+  if (!isolated) return null;
+  return (
+    <div style={{ position: 'absolute', top: 92, left: '50%', transform: 'translateX(-50%)', zIndex: 5, display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(30,34,42,.92)', border: '1px solid #ffb02e', borderRadius: 8, padding: '5px 10px', fontSize: 13 }}>
+      <span>◎ Vista aislada · {hidden} piezas ocultas (sus luces apagadas)</span>
+      <button className="btn sm primary" onClick={() => useStore.getState().unisolate()} title="Volver a ver todo (I)">
+        Mostrar todo (I)
+      </button>
     </div>
   );
 }

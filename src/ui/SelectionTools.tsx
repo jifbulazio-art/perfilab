@@ -34,6 +34,7 @@ export function ungroupSelection() {
 /** Agrupar / desagrupar y girar (sólo vista) lo seleccionado */
 export default function SelectionTools({ model, compact }: { model: Model; compact?: boolean }) {
   const sel = useStore((s) => s.selection);
+  useStore((s) => s.isolated);
   const multi = useStore((s) => s.multi);
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
   const catalog = useStore((s) => s.catalog);
@@ -59,6 +60,15 @@ export default function SelectionTools({ model, compact }: { model: Model; compa
         {groups.size > 0 && (
           <button className="btn sm" title="Ctrl+Shift+G" onClick={ungroupSelection}>
             ⧈ Desagrupar
+          </button>
+        )}
+        {useStore.getState().isolated ? (
+          <button className="btn sm on" title="Volver a ver todo (I)" onClick={() => st.unisolate()}>
+            ◎ Mostrar todo
+          </button>
+        ) : (
+          <button className="btn sm" title="Deja a la vista sólo esto (las otras piezas se ocultan y sus luces se apagan). I para volver." onClick={() => st.isolate(keys)}>
+            ◎ Aislar (I)
           </button>
         )}
         {oneGroup && <span className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>Agrupadas · Ctrl+clic (u otro clic) en una pieza la elige sola</span>}

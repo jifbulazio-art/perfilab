@@ -15,6 +15,7 @@ import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel, { LedBulk } from './LedPanel';
+import LampsList from './LampsList';
 import CornerPanel, { CornerChoiceByKey } from './CornerPanel';
 import EndCapsPanel, { setEndCaps } from './EndCapsPanel';
 import { effLed, rotateFace } from '../engine/leds';
@@ -1003,6 +1004,7 @@ function Overview({ model }: { model: Model }) {
   return (
     <>
       <div className="empty">Hacé clic en una pieza del modelo 3D o en la lista para ver sus propiedades, mecanizados y uniones. El interruptor muestra u oculta la pieza (sin borrarla).</div>
+      <LampsList model={model} />
       {(project.leds ?? []).length > 0 && <LedBulk ids={(project.leds ?? []).map((l) => l.id)} title={`Tiras LED del diseño (${(project.leds ?? []).length})`} help="Cambia la luz de todas las tiras juntas para probar cálida, fría o RGB. Para una sola lámpara o una pieza, elegí una pieza." defaultOpen />}
       {gone.length > 0 && (
         <div className="row small" style={{ justifyContent: 'space-between', padding: '6px 10px', background: '#2a2416', borderTop: '1px solid #5a4a20', borderBottom: '1px solid #5a4a20' }}>
@@ -1468,6 +1470,7 @@ export default function RightPanel({ model: live }: { model: Model }) {
       {panel && panel.key.startsWith('cajon-') && <DrawerInspector id={panel.key.split('-')[1]} model={model} />}
       {multiSel.length <= 1 && <SelectionTools model={model} compact />}
       {!sel && <Overview model={model} />}
+      {sel && <LampsList model={model} defaultOpen={false} />}
     </aside>
   );
 }
