@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import type { FaceDir, LedStrip, Member, ProfileModel, Vec3 } from '../domain/types';
@@ -68,7 +69,7 @@ export function LedLook({ l, up, mixed }: { l: LedStrip; up: (patch: Partial<Led
 }
 
 /** Cambiar de una vez la luz de muchas tiras (una lámpara, las elegidas o todas las del diseño). */
-export function LedBulk({ ids, title, help, defaultOpen }: { ids: string[]; title: string; help?: string; defaultOpen?: boolean }) {
+export function LedBulk({ ids, title, help, defaultOpen, children }: { ids: string[]; title: string; help?: string; defaultOpen?: boolean; children?: ReactNode }) {
   const project = useProject();
   const all = (project.leds ?? []).filter((x) => ids.includes(x.id));
   if (!all.length) return null;
@@ -89,9 +90,10 @@ export function LedBulk({ ids, title, help, defaultOpen }: { ids: string[]; titl
       }
       defaultOpen={defaultOpen}
     >
+      {children}
       {help && <div className="small muted" style={{ marginBottom: 6 }}>{help}</div>}
       <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 6 }}>
-        <span className="small">Encendidas</span>
+        <span className="small">{children ? 'Todas encendidas' : 'Encendidas'}</span>
         <Switch on={anyOn} onChange={(on) => updateLeds(all.map((x) => x.id), () => ({ on }))} />
       </div>
       <LedLook l={l} mixed={mixed} up={(patch) => updateLeds(all.map((x) => x.id), () => patch)} />

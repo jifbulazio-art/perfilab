@@ -15,7 +15,7 @@ import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel, { LedBulk } from './LedPanel';
-import LampsList from './LampsList';
+import LampsList, { LampRows, useLamps } from './LampsList';
 import CornerPanel, { CornerChoiceByKey } from './CornerPanel';
 import EndCapsPanel, { setEndCaps } from './EndCapsPanel';
 import { effLed, rotateFace } from '../engine/leds';
@@ -1000,12 +1000,16 @@ function Overview({ model }: { model: Model }) {
   const groups = new Map<string, Member[]>();
   for (const m of [...model.assembly.members, ...gone]) groups.set(m.group, [...(groups.get(m.group) ?? []), m]);
   const goneKeys = new Set(gone.map((m) => m.key));
+  const lampCount = useLamps(model).length;
   const recover = (keys: string[]) => useStore.getState().updateProject({ removed: project.removed.filter((k) => !keys.includes(k)) });
   return (
     <>
       <div className="empty">Hacé clic en una pieza del modelo 3D o en la lista para ver sus propiedades, mecanizados y uniones. El interruptor muestra u oculta la pieza (sin borrarla).</div>
-      <LampsList model={model} />
-      {(project.leds ?? []).length > 0 && <LedBulk ids={(project.leds ?? []).map((l) => l.id)} title={`Tiras LED del diseño (${(project.leds ?? []).length})`} help="Cambia la luz de todas las tiras juntas para probar cálida, fría o RGB. Para una sola lámpara o una pieza, elegí una pieza." defaultOpen />}
+      {(project.leds ?? []).length > 0 && (
+        <LedBulk ids={(project.leds ?? []).map((l) => l.id)} title={`Tiras LED · ${lampCount} ${lampCount === 1 ? 'lámpara' : 'lámparas'}`} help="Abajo: la luz de todas las tiras juntas para probar cálida, fría o RGB." defaultOpen>
+          <LampRows model={model} />
+        </LedBulk>
+      )}
       {gone.length > 0 && (
         <div className="row small" style={{ justifyContent: 'space-between', padding: '6px 10px', background: '#2a2416', borderTop: '1px solid #5a4a20', borderBottom: '1px solid #5a4a20' }}>
           <span style={{ color: '#ffb02e' }}>{gone.length} pieza(s) base eliminada(s)</span>
