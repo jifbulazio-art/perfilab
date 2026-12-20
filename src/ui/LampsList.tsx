@@ -1,3 +1,4 @@
+import IsoBtn from './IsoBtn';
 import { useMemo, useState } from 'react';
 import type { Model } from '../engine/model';
 import { FACE_WORDS, lampGroups, ledHex } from '../engine/leds';
@@ -33,7 +34,6 @@ export function useLamps(model: Model): Lamp[] {
 export function LampRows({ model }: { model: Model }) {
   const project = useProject();
   const lamps = useLamps(model);
-  const isolated = useStore((s) => s.isolated);
   const ledsOn = useStore((s) => s.flags.ledsOn);
   const [open, setOpen] = useState<Set<string>>(new Set());
   if (!lamps.length) return null;
@@ -61,7 +61,7 @@ export function LampRows({ model }: { model: Model }) {
                 </a>
               </span>
               <span className="row" style={{ gap: 6, alignItems: 'center' }}>
-                <button className="btn sm" title="Ver sólo esta lámpara (las otras se ocultan y se apagan). I para volver." onClick={() => useStore.getState().isolate(l.keys)}>◎</button>
+                <IsoBtn keys={l.keys} title="Aislar esta lámpara: queda sólo ella a la vista y prendida. Otro clic vuelve." />
                 <Switch on={on} onChange={(v) => updateLeds(l.ledIds, () => ({ on: v }))} />
               </span>
             </div>
@@ -80,12 +80,7 @@ export function LampRows({ model }: { model: Model }) {
           </div>
         );
       })}
-      {isolated && (
-        <button className="btn sm" style={{ marginTop: 4 }} onClick={() => useStore.getState().unisolate()}>
-          Mostrar todo
-        </button>
-      )}
-      <div className="small muted" style={{ marginTop: 4 }}>Cada lámpara son los perfiles con luz que se tocan entre sí. ▸ despliega sus tiras; ◎ deja sólo esa a la vista; clic en el nombre la elige.</div>
+      <div className="small muted" style={{ marginTop: 4 }}>Cada lámpara son los perfiles con luz que se tocan entre sí. ▸ despliega sus tiras; ◎ la aísla (otro clic vuelve); clic en el nombre la elige.</div>
     </div>
   );
 }

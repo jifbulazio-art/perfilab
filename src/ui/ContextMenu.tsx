@@ -121,7 +121,9 @@ export default function ContextMenu({ model }: { model: Model }) {
 
     // ------------------------------------------------ vista
     const view: Item[] = [];
-    view.push(isolated ? { label: 'Mostrar todo', hint: 'I', run: () => st.unisolate() } : { label: 'Aislar (sólo esto a la vista)', hint: 'I', run: () => st.isolate(keys) });
+    const isoKeys = st.isoKeys;
+    const isoHere = !!isoKeys && isoKeys.length === keys.length && keys.every((k) => isoKeys.includes(k));
+    view.push(isoHere ? { label: 'Quitar aislado (ver todo)', hint: 'I', dot: '#2fc2b0', run: () => st.unisolate() } : { label: 'Aislar (sólo esto a la vista)', hint: 'I', run: () => st.isolate(keys) });
     view.push({ label: 'Ocultar', hint: 'O', run: () => press('o') });
     view.push({
       label: 'Acercarse',

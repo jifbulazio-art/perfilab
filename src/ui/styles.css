@@ -384,3 +384,5 @@ input.bpart-n { width: 130px; }
 .ctx-item.danger:hover { background: #3a1c1c; }
 .ctx-item kbd { font-family: inherit; font-size: 11px; color: var(--muted); background: var(--panel2); border: 1px solid var(--line2); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .ctx-dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 7px; vertical-align: 1px; }
+.iso-btn { min-width: 26px; padding-left: 6px; padding-right: 6px; }
+.iso-btn.on { background: var(--accent); border-color: var(--accent); color: #06201d; font-weight: 600; }

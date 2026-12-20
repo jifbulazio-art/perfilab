@@ -15,6 +15,7 @@ import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel, { LedBulk } from './LedPanel';
+import IsoBtn from './IsoBtn';
 import LampsList, { LampRows, useLamps } from './LampsList';
 import CornerPanel, { CornerChoiceByKey } from './CornerPanel';
 import EndCapsPanel, { setEndCaps } from './EndCapsPanel';
@@ -1019,7 +1020,7 @@ function Overview({ model }: { model: Model }) {
         </div>
       )}
       {[...groups].map(([g, ms]) => (
-        <Section key={g} title={`${g} (${ms.length})`}>
+        <Section key={g} title={`${g} (${ms.length})`} right={<IsoBtn keys={ms.filter((m) => !goneKeys.has(m.key)).map((m) => m.key)} title={`Aislar todo «${g}». Otro clic vuelve.`} />}>
           {ms.map((m) =>
             goneKeys.has(m.key) ? (
               <div key={m.key} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
@@ -1035,20 +1036,26 @@ function Overview({ model }: { model: Model }) {
               <a href="#" onClick={(e) => (e.preventDefault(), select({ kind: 'member', key: m.key }))} style={{ color: 'inherit', textDecoration: 'none' }}>
                 <span className="pid">{m.id}</span> {m.label} <span className="muted mono">{Math.round(m.length * 10) / 10}</span>
               </a>
-              <Switch on={!hidden.has(m.key)} onChange={(on) => setFlags({ hidden: on ? flags.hidden.filter((k) => k !== m.key) : [...flags.hidden, m.key] })} />
+              <span className="row" style={{ gap: 6, alignItems: 'center' }}>
+                <IsoBtn keys={[m.key]} />
+                <Switch on={!hidden.has(m.key)} onChange={(on) => setFlags({ hidden: on ? flags.hidden.filter((k) => k !== m.key) : [...flags.hidden, m.key] })} />
+              </span>
             </div>
             ),
           )}
         </Section>
       ))}
       {model.assembly.panels.length > 0 && (
-        <Section title={`Tablas (${model.assembly.panels.length})`}>
+        <Section title={`Tablas (${model.assembly.panels.length})`} right={<IsoBtn keys={model.assembly.panels.map((p) => p.key)} title="Aislar todas las tablas. Otro clic vuelve." />}>
           {model.assembly.panels.map((pn) => (
             <div key={pn.key} className="row small" style={{ justifyContent: 'space-between', padding: '2px 0' }}>
               <a href="#" onClick={(e) => (e.preventDefault(), select({ kind: 'panel', key: pn.key }))} style={{ color: 'inherit', textDecoration: 'none' }}>
                 <span className="pid">{pn.id}</span> {pn.label} <span className="muted mono">{Math.round(pn.size[0])}×{Math.round(pn.size[1])}</span>
               </a>
-              <Switch on={!hidden.has(pn.key)} onChange={(on) => setFlags({ hidden: on ? flags.hidden.filter((k) => k !== pn.key) : [...flags.hidden, pn.key] })} />
+              <span className="row" style={{ gap: 6, alignItems: 'center' }}>
+                <IsoBtn keys={[pn.key]} />
+                <Switch on={!hidden.has(pn.key)} onChange={(on) => setFlags({ hidden: on ? flags.hidden.filter((k) => k !== pn.key) : [...flags.hidden, pn.key] })} />
+              </span>
             </div>
           ))}
           <div className="row small" style={{ justifyContent: 'space-between', marginTop: 4 }}>
