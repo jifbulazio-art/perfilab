@@ -7,7 +7,7 @@ import { useStore } from './store';
 // control, tipear un número) se agrupan en un solo paso.
 // ============================================================================
 
-type Snap = Pick<ReturnType<typeof useStore.getState>, 'projects' | 'currentId' | 'catalog' | 'templates' | 'flags'>;
+type Snap = Pick<ReturnType<typeof useStore.getState>, 'projects' | 'currentId' | 'catalog' | 'templates' | 'flags' | 'isolated' | 'isoKeys'>;
 
 const past: Snap[] = [];
 const future: Snap[] = [];
@@ -16,13 +16,13 @@ const GROUP_MS = 450;
 let applying = false;
 let lastPush = 0;
 
-const pick = (s: ReturnType<typeof useStore.getState>): Snap => ({ projects: s.projects, currentId: s.currentId, catalog: s.catalog, templates: s.templates, flags: s.flags });
+const pick = (s: ReturnType<typeof useStore.getState>): Snap => ({ projects: s.projects, currentId: s.currentId, catalog: s.catalog, templates: s.templates, flags: s.flags, isolated: s.isolated, isoKeys: s.isoKeys });
 
 export function startHistory() {
   let prev = pick(useStore.getState());
   useStore.subscribe((s) => {
     const cur = pick(s);
-    const changed = cur.projects !== prev.projects || cur.currentId !== prev.currentId || cur.catalog !== prev.catalog || cur.templates !== prev.templates || cur.flags !== prev.flags;
+    const changed = cur.projects !== prev.projects || cur.currentId !== prev.currentId || cur.catalog !== prev.catalog || cur.templates !== prev.templates || cur.flags !== prev.flags || cur.isoKeys !== prev.isoKeys;
     if (!changed) return;
     if (!applying) {
       const now = Date.now();

@@ -23,6 +23,8 @@ const NAMES: Record<Axis, string> = { x: 'izquierda/derecha', y: 'adelante/atrá
 
 export default function MoveGizmo({ m, model }: { m: Member; model: Model }) {
   const { camera, gl } = useThree();
+  // la manija desaparece (terminó de mover / copiar / estirar) sin 'salir' el mouse: la manito no queda pegada
+  useEffect(() => () => void (gl.domElement.style.cursor = ''), [gl]);
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
   const def = (project.extraMembers ?? []).find((e) => `extra-${e.id}` === m.key);
   const [hot, setHot] = useState<string | null>(null);

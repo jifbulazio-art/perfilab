@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
@@ -60,6 +60,8 @@ export function LedHandles({ l, m, p, off, others }: { l: LedStrip; m: Member; p
 
 function LedEnd({ l, m, p, off, end, others }: { l: LedStrip; m: Member; p: ProfileModel; off: Vec3; end: 'from' | 'to'; others: LedStrip[] }) {
   const { camera, gl } = useThree();
+  // la manija desaparece (terminó de mover / copiar / estirar) sin 'salir' el mouse: la manito no queda pegada
+  useEffect(() => () => void (gl.domElement.style.cursor = ''), [gl]);
   const [hot, setHot] = useState(false);
   const g = ledGeometry(l, m, p);
   if (!g) return null;

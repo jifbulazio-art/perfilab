@@ -4,6 +4,7 @@ import { groupOf, useStore } from '../state/store';
 import { onContextMenu, type CtxRequest } from './ctxBus';
 import { duplicateSelection } from './dupActions';
 import { useLamps } from './LampsList';
+import { connectedPieces } from '../engine/leds';
 import { updateLeds } from './ledActions';
 import { groupSelection, pickedKeys, ungroupSelection } from './SelectionTools';
 
@@ -42,8 +43,10 @@ export default function ContextMenu({ model }: { model: Model }) {
       onContextMenu((r) => {
         const st = useStore.getState();
         if (st.tool !== 'seleccionar' || st.moveMode) return;
-        // clic derecho sobre una pieza que no estaba elegida: se elige (con su grupo), como el clic común
-        if (r.key && !pickedKeys().includes(r.key)) st.pickPiece(r.key);
+        // con algo elegido, el clic derecho en cualquier lado (sobre la pieza o no) da las opciones de lo elegido;
+        // sin nada elegido, sobre una pieza la elige (con su grupo); en el vacío, las opciones generales
+        if (pickedKeys().length) r = { ...r, key: pickedKeys()[0] };
+        else if (r.key) st.pickPiece(r.key);
         setReq(r);
         setPos({ x: r.x, y: r.y });
       }),
@@ -63,7 +66,13 @@ export default function ContextMenu({ model }: { model: Model }) {
       if (e instanceof MouseEvent && ref.current?.contains(e.target as Node)) return;
       setReq(null);
     };
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setReq(null);
+    // Esc con el menú abierto sólo cierra el menú (no suelta la selección)
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      e.preventDefault();
+      setReq(null);
+    };
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('wheel', close, true);
     window.addEventListener('keydown', key, true);
@@ -124,6 +133,12 @@ export default function ContextMenu({ model }: { model: Model }) {
     const isoKeys = st.isoKeys;
     const isoHere = !!isoKeys && isoKeys.length === keys.length && keys.every((k) => isoKeys.includes(k));
     view.push(isoHere ? { label: 'Quitar aislado (ver todo)', hint: 'I', dot: '#2fc2b0', run: () => st.unisolate() } : { label: 'Aislar (sólo esto a la vista)', hint: 'I', run: () => st.isolate(keys) });
+    // todo lo unido (se toca o está agrupado): la lámpara o el mueble entero, sin tener que elegirlo a mano
+    const joined = connectedPieces(model.assembly.members, model.assembly.panels, (id) => st.catalog.profiles.find((x) => x.id === id), keys, project.groups ?? []);
+    if (joined.length > keys.length) {
+      const isoJ = !!isoKeys && isoKeys.length === joined.length && joined.every((k) => isoKeys.includes(k));
+      view.push(isoJ ? { label: 'Quitar aislado (ver todo)', dot: '#2fc2b0', run: () => st.unisolate() } : { label: `Aislar todo lo unido (${joined.length} piezas)`, run: () => st.isolate(joined) });
+    }
     view.push({ label: 'Ocultar', hint: 'O', run: () => press('o') });
     view.push({
       label: 'Acercarse',
@@ -148,6 +163,7 @@ export default function ContextMenu({ model }: { model: Model }) {
       },
     });
     if (flags.hidden.length && !isolated) view.push({ label: 'Mostrar las piezas ocultas', hint: 'Shift+O', run: () => press('O', { shift: true }) });
+    view.push({ label: 'Deseleccionar', hint: 'Esc', run: () => st.select(null) });
     sections.push({ title: 'Vista', items: view });
 
     // ------------------------------------------------ editar

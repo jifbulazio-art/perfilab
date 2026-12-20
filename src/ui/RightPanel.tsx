@@ -15,7 +15,7 @@ import { duplicateSelection } from './dupActions';
 import SelectionTools from './SelectionTools';
 import AddProfilePanel from './AddProfilePanel';
 import LedPanel, { LedBulk } from './LedPanel';
-import IsoBtn from './IsoBtn';
+import IsoBtn, { IsoButtons } from './IsoBtn';
 import LampsList, { LampRows, useLamps } from './LampsList';
 import CornerPanel, { CornerChoiceByKey } from './CornerPanel';
 import EndCapsPanel, { setEndCaps } from './EndCapsPanel';
@@ -391,7 +391,10 @@ function MemberInspector({ m, model }: { m: Member; model: Model }) {
           </button>
         </div>
         <DupButtons keys={[m.key]} />
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row" style={{ marginTop: 10, gap: 6, flexWrap: 'wrap' }}>
+          <IsoButtons keys={[m.key]} model={model} />
+        </div>
+        <div className="row" style={{ marginTop: 6 }}>
           <button className="btn sm" onClick={() => setFlags({ hidden: [...flags.hidden, m.key] })}>
             Ocultar
           </button>
@@ -1669,6 +1672,9 @@ function ExtraPanelEditor({ pkey, model }: { pkey: string; model: Model }) {
       </Field>
       <PanelFinishFields def={def} />
       <GlassSupportFields def={def} model={model} />
+      <div className="row" style={{ marginTop: 8, gap: 6, flexWrap: 'wrap' }}>
+        <IsoButtons keys={[pkey]} model={model} />
+      </div>
       <button className="btn sm" style={{ marginTop: 8 }} onClick={() => (remove(pkey.split('~')[0]), useStore.getState().select(null), toast('Tabla eliminada · Ctrl+Z para deshacer'))}>
         Eliminar tabla
       </button>

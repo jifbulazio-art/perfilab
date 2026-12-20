@@ -1,4 +1,4 @@
-import IsoBtn from './IsoBtn';
+import { IsoButtons } from './IsoBtn';
 import { EndCapsMulti } from './EndCapsPanel';
 import { LedBulk } from './LedPanel';
 import { groupOf, rotationOf, useStore } from '../state/store';
@@ -62,7 +62,7 @@ export default function SelectionTools({ model, compact }: { model: Model; compa
             ⧈ Desagrupar
           </button>
         )}
-        <IsoBtn keys={keys} label />
+        <IsoButtons keys={keys} model={model} />
         {oneGroup && <span className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>Agrupadas · Ctrl+clic (u otro clic) en una pieza la elige sola</span>}
       </div>
       {keys.length > 1 && <EndCapsMulti keys={keys} model={model} />}

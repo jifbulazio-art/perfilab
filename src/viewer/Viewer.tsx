@@ -418,6 +418,8 @@ function StretchHandle({ m, model }: { m: Member; model: Model }) {
  */
 function EndHandle({ m, model, sign, apply, original, detaches }: { m: Member; model: Model; sign: 1 | -1; apply: (length: number, to?: string) => void; original?: number; detaches?: boolean }) {
   const { camera, gl } = useThree();
+  // la manija desaparece (terminó de mover / copiar / estirar) sin 'salir' el mouse: la manito no queda pegada
+  useEffect(() => () => void (gl.domElement.style.cursor = ''), [gl]);
   const catalog = useStore((s) => s.catalog);
   const [hot, setHot] = useState(false);
   const i = m.axis === 'x' ? 0 : m.axis === 'y' ? 1 : 2;
@@ -1334,7 +1336,7 @@ export default function Viewer({ model }: { model: Model }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={(ev) => clickAllowed() && !(tool === 'seleccionar' && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) && (tool === 'agregar' ? setCand(null) : tool === 'tabla' ? setTcand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : ambBg }}>
+    <Canvas shadows="percentage" dpr={[1, 2]} gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={(ev) => ev.button !== 2 && ev.type !== 'contextmenu' && clickAllowed() && !(tool === 'seleccionar' && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) && (tool === 'agregar' ? setCand(null) : tool === 'tabla' ? setTcand(null) : tool === 'tornillo' ? setScand(null) : select(null))} style={{ background: flags.technical ? '#fbfbfc' : ambBg }}>
       {flags.ortho ? <OrthographicCamera makeDefault near={-50000} far={50000} position={[2000, 1500, 2500]} zoom={0.35} /> : <PerspectiveCamera makeDefault fov={35} near={5} far={60000} position={[2200, 1600, 2600]} />}
       <OrbitControls makeDefault enableDamping={false} enableRotate={false} enableZoom={false} enablePan={false} />
       <CadControls />
@@ -1460,7 +1462,11 @@ export default function Viewer({ model }: { model: Model }) {
                 if (e.nativeEvent.shiftKey) return useStore.getState().toggleMulti(m.key, e.nativeEvent.ctrlKey || e.nativeEvent.metaKey);
                 if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) return select({ kind: 'member', key: m.key });
                 // clic sobre una tira LED (se ve por la boca de la canaleta): se elige sólo la tira
-                const ledHit = e.intersections.find((h) => h.object.userData?.led && h.distance - e.distance < 25);
+                // la tira (adentro de la canaleta) sólo si el perfil ya estaba elegido:
+                // el primer clic elige el perfil, el segundo sobre la tira elige la tira
+                const st0 = useStore.getState();
+                const already = st0.selection?.kind === 'member' && st0.selection.key === m.key;
+                const ledHit = already ? e.intersections.find((h) => h.object.userData?.led && h.distance - e.distance < 25) : undefined;
                 if (ledHit) {
                   select({ kind: 'member', key: m.key });
                   useStore.getState().setLedEdit(ledHit.object.userData.led as string);
@@ -1487,10 +1493,16 @@ export default function Viewer({ model }: { model: Model }) {
                 selected={ledEdit === l.id}
                 onSelect={(e) => {
                   if (tool !== 'seleccionar') return;
+                  // Shift / Ctrl: lo resuelve el clic del perfil (sumar a la selección, elegir del grupo)
+                  if (e.shiftKey || e.ctrlKey || e.metaKey) return;
                   e.stopPropagation();
                   if (!clickAllowed()) return;
-                  select({ kind: 'member', key: m.key });
-                  useStore.getState().setLedEdit(l.id);
+                  const st0 = useStore.getState();
+                  // primer clic: el perfil (con su grupo); con el perfil ya elegido, el clic en la tira la elige
+                  if (st0.selection?.kind === 'member' && st0.selection.key === m.key) {
+                    select({ kind: 'member', key: m.key });
+                    st0.setLedEdit(l.id);
+                  } else st0.pickPiece(m.key);
                 }}
               />
             ))}

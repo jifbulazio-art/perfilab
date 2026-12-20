@@ -173,6 +173,7 @@ export function connectedMembers(
   profOf: (id: string) => ProfileModel | undefined,
   key: string,
   groups: { keys: string[] }[] = [],
+  all = false,
 ): string[] {
   const TOL = 0.6;
   const boxes: { key: string; member: boolean; min: Vec3; max: Vec3 }[] = [];
@@ -196,7 +197,20 @@ export function connectedMembers(
       todo.push(x);
     }
   }
-  return members.filter((m) => seen.has(m.key)).map((m) => m.key);
+  return all ? [...seen] : members.filter((m) => seen.has(m.key)).map((m) => m.key);
+}
+
+/** Todo lo que está unido (se toca, o está agrupado) a alguna de `keys`: perfiles y tablas. */
+export function connectedPieces(
+  members: Member[],
+  panels: { key: string; min: Vec3; size: Vec3 }[],
+  profOf: (id: string) => ProfileModel | undefined,
+  keys: string[],
+  groups: { keys: string[] }[] = [],
+): string[] {
+  const out = new Set<string>();
+  for (const k of keys) if (!out.has(k)) for (const x of connectedMembers(members, panels, profOf, k, groups, true)) out.add(x);
+  return [...out];
 }
 
 /** Lámparas: grupos de perfiles que se tocan y tienen tiras (sin pasar por tablas). */

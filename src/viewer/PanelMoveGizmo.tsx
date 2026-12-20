@@ -26,6 +26,8 @@ const NAMES = ['izquierda/derecha', 'adelante/atrás', 'arriba/abajo'];
 
 export default function PanelMoveGizmo({ pkey, model }: { pkey: string; model: Model }) {
   const { camera, gl } = useThree();
+  // la manija desaparece (terminó de mover / copiar / estirar) sin 'salir' el mouse: la manito no queda pegada
+  useEffect(() => () => void (gl.domElement.style.cursor = ''), [gl]);
   const catalog = useStore((s) => s.catalog);
   const project = useStore((s) => s.projects.find((p) => p.id === s.currentId)!);
   const [hot, setHot] = useState<number | null>(null);

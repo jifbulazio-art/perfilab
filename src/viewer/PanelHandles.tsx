@@ -1,6 +1,6 @@
 import { viewToW } from './rotation';
 import { rotationOf } from '../state/store';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { ExtraPanel, Vec3 } from '../domain/types';
@@ -99,6 +99,8 @@ export default function PanelHandles({ pkey, model }: { pkey: string; model: Mod
 
 function EdgeHandle({ axis, side, box, ni, other, def, parts, model, circle }: { axis: 0 | 1 | 2; side: 0 | 1; box: Box; ni: 0 | 1 | 2; other: 0 | 1 | 2; def: ExtraPanel; parts: Panel[]; model: Model; circle?: boolean }) {
   const { camera, gl } = useThree();
+  // la manija desaparece (terminó de mover / copiar / estirar) sin 'salir' el mouse: la manito no queda pegada
+  useEffect(() => () => void (gl.domElement.style.cursor = ''), [gl]);
   const catalog = useStore((s) => s.catalog);
   const [hot, setHot] = useState(false);
   // mismo tamaño que las manijas de los perfiles
