@@ -28,3 +28,6 @@ Medidas confirmadas en las cotas de CNC Shop: centro 2020/2040 = M6; centro 4040
 
 ## Acabados sin precio
 - Perfil 4040 anodizado negro: CNC Shop no lo vende (sólo 4040 natural).
+
+## Iluminación
+- `difusor-led`: difusor/tapa para la tira LED en la ranura (existe en la app, sin precio).
