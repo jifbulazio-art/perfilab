@@ -55,6 +55,12 @@ Hay que crearlos como componentes (categoría conector, serie 20 / serie 40).
 - Soportes de eje SK `soporte-sk8/sk12/sk16/sk20/sk25`, por unidad (2 por eje). SK16 elegido; los otros sugeridos.
 Todavía no están modelados: el usuario los va a diseñar más adelante. No hay Ø18 en CNC Shop.
 
+### Iluminación
+- `tira-led`: tira LED, referencia $24.000 el rollo de 5 m = **$4.800 por metro** (compra real del usuario,
+  cálida o fría). Se presupuesta por metro según el largo de tira de cada perfil. Proveedor, tensión y W/m a confirmar.
+- Conexión prevista en la lámpara: todos los tramos de tira se unen en paralelo en un mismo punto (el nodo
+  central) y de ahí sale un solo cable con interruptor/dimmer hasta la fuente (enchufe).
+
 ### No disponibles en CNC Shop (falta proveedor)
 - Perfil 4040 anodizado negro
 - Tapa terminal 4040 (CNC Shop tiene tapas 2020, 2040 y 4080, no 4040). Para el usuario la tapa
@@ -100,7 +106,7 @@ Es sólo para esquinas de 3 perfiles: CNC Shop no vende cubos de 4, 5 o 6 vías.
 
 ## Estado actual
 
-- `precios.csv`: 52 filas de CNC Shop (39 que ya tenía la app + 2 uniones triples externas + 6 ejes lineales + 5 soportes SK).
+- `precios.csv`: 53 filas (52 de CNC Shop + tira LED) (39 que ya tenía la app + 2 uniones triples externas + 6 ejes lineales + 5 soportes SK).
   Los 39 de la app (`src/catalog/cncshop.ts`) se verificaron de nuevo el 2026-12-08 (sin cambios
   respecto del 2026-12-02). Todas las filas tienen nombre, imagen y stock de la web.
 - `sin_precio.md`: componentes que la app usa y todavía no tienen precio.
