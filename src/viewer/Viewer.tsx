@@ -25,7 +25,7 @@ import MoveGizmo from './MoveGizmo';
 import PanelHandles from './PanelHandles';
 import MeasureTool, { MeasureLine, fmt as fmtMm } from './MeasureTool';
 import { lieOnCandidate } from '../engine/lieOn';
-import { LedHandles, LedStripMesh } from './Leds';
+import { LedHandles, LedLightPool, LedStripMesh, ledLightSpec, lightPoolSize } from './Leds';
 import { effLed, lampGroups, lightBudget } from '../engine/leds';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
@@ -1309,6 +1309,7 @@ export default function Viewer({ model }: { model: Model }) {
 
       {/* Mueble en sistema Z-arriba → Y-arriba de three */}
       <group rotation={[-Math.PI / 2, 0, 0]} name="mueble">
+        <LedLightPool size={lightPoolSize((project.leds ?? []).length)} specs={flags.ledsOn && !flags.technical ? asm.members.flatMap((m) => (ledsBy.get(m.key) ?? []).filter((l) => lightK.has(l.id)).map((l) => ledLightSpec(l, m, profOf(m.profileId), explodeOffset(memberCenter(m), center, flags.explode), lightK.get(l.id)!, rotationOf(project, m.key))).filter((x) => !!x)) : []} />
         <LengthPrompt model={model} />
         <group ref={(g) => setExportRoot(g)} name="geometria">
         {asm.members
@@ -1427,8 +1428,6 @@ export default function Viewer({ model }: { model: Model }) {
                 p={profOf(m.profileId)}
                 off={explodeOffset(memberCenter(m), center, flags.explode)}
                 on={flags.ledsOn && l.on !== false}
-                light={flags.ledsOn && l.on !== false && !flags.technical && lightK.has(l.id)}
-                lightScale={lightK.get(l.id) ?? 1}
                 selected={ledEdit === l.id}
                 onSelect={(e) => {
                   if (tool !== 'seleccionar') return;

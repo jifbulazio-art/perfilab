@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
-import type { LedStrip, Member, ProfileModel, Vec3 } from '../domain/types';
+import type { LedStrip, Member, ProfileModel, Vec3, ViewRotation } from '../domain/types';
 import { ledGeometry, ledHex } from '../engine/leds';
 import { useStore } from '../state/store';
 import { cadBlock, dragGuard } from './CadControls';
@@ -19,8 +19,8 @@ const initLights = () => {
 const UNIT: Record<string, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const DIFF_OPACITY = { opal: 0.93, satinado: 0.78, transparente: 0.4 } as const;
 
-/** Una tira LED (y su difusor) en la canaleta, con la luz que tira hacia afuera. */
-export function LedStripMesh({ l, m, p, off, on, light, lightScale = 1, onSelect }: { l: LedStrip; m: Member; p: ProfileModel; off: Vec3; on: boolean; light: boolean; lightScale?: number; selected: boolean; onSelect?: (e: ThreeEvent<MouseEvent>) => void }) {
+/** Una tira LED (y su difusor) en la canaleta. La luz que tira hacia afuera va en LedLightPool. */
+export function LedStripMesh({ l, m, p, off, on, onSelect }: { l: LedStrip; m: Member; p: ProfileModel; off: Vec3; on: boolean; selected: boolean; onSelect?: (e: ThreeEvent<MouseEvent>) => void }) {
   const g = useMemo(() => ledGeometry(l, m, p), [l, m, p]);
   const hex = ledHex(l.color);
   const b = Math.max(0, Math.min(1, l.brightness));
@@ -29,21 +29,9 @@ export function LedStripMesh({ l, m, p, off, on, light, lightScale = 1, onSelect
     // con el brillo al mínimo queda apenas encendida
     return c.multiplyScalar(0.25 + 0.75 * b);
   }, [hex, b]);
-  const lightQ = useMemo(() => {
-    if (!g) return null;
-    const X = new THREE.Vector3(...UNIT[g.mouth.axis]);
-    const Z = new THREE.Vector3(...g.mouth.normal).negate();
-    const Y = new THREE.Vector3().crossVectors(Z, X);
-    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
-  }, [g]);
-  useEffect(() => {
-    if (light) initLights();
-  }, [light]);
   if (!g) return null;
   const at = (c: Vec3): Vec3 => [c[0] + off[0], c[1] + off[1], c[2] + off[2]];
   const dt = l.diffuserType ?? 'opal';
-  // luz: depende del brillo y del difusor (el opal se come parte de la luz)
-  const power = (on ? b : 0) * (l.diffuser ? (dt === 'opal' ? 0.75 : dt === 'satinado' ? 0.85 : 0.95) : 1);
   return (
     <group>
       <mesh position={at(g.strip.center)} onClick={onSelect} userData={{ led: l.id }}>
@@ -55,16 +43,6 @@ export function LedStripMesh({ l, m, p, off, on, light, lightScale = 1, onSelect
           <boxGeometry args={g.diffuser.size} />
           <meshStandardMaterial color="#ffffff" transparent opacity={DIFF_OPACITY[dt]} roughness={dt === 'transparente' ? 0.15 : 0.55} metalness={0} emissive={on ? glow : '#000000'} emissiveIntensity={on ? (dt === 'opal' ? 1.4 : dt === 'satinado' ? 1.1 : 0.6) : 0} toneMapped={!on} depthWrite={false} />
         </mesh>
-      )}
-      {light && power > 0 && lightQ && (
-        <rectAreaLight
-          position={at(g.mouth.center)}
-          quaternion={lightQ}
-          width={Math.max(1, g.mouth.length)}
-          height={Math.max(4, g.mouth.width * 2)}
-          color={hex}
-          intensity={power * 90 * lightScale}
-        />
       )}
     </group>
   );
@@ -155,5 +133,68 @@ function LedEnd({ l, m, p, off, end, others }: { l: LedStrip; m: Member; p: Prof
       <sphereGeometry args={[r, 16, 12]} />
       <meshBasicMaterial color={hot ? '#ffe08a' : '#ffb02e'} transparent opacity={0.92} depthTest={false} />
     </mesh>
+  );
+}
+
+export interface LedLightSpec {
+  id: string;
+  position: Vec3;
+  quaternion: THREE.Quaternion;
+  width: number;
+  height: number;
+  color: string;
+  intensity: number;
+}
+
+/** Luz de área de una tira (en coordenadas del mueble, con el giro de la pieza si tiene). */
+export function ledLightSpec(l: LedStrip, m: Member, p: ProfileModel, off: Vec3, scale: number, r?: ViewRotation): LedLightSpec | null {
+  const g = ledGeometry(l, m, p);
+  if (!g) return null;
+  const X = new THREE.Vector3(...UNIT[g.mouth.axis]);
+  const Z = new THREE.Vector3(...g.mouth.normal).negate();
+  const Y = new THREE.Vector3().crossVectors(Z, X);
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+  let pos: Vec3 = [g.mouth.center[0] + off[0], g.mouth.center[1] + off[1], g.mouth.center[2] + off[2]];
+  if (r && r.angle) {
+    const a = (r.angle * Math.PI) / 180;
+    const dx = pos[0] - r.pivot[0];
+    const dy = pos[1] - r.pivot[1];
+    pos = [r.pivot[0] + dx * Math.cos(a) - dy * Math.sin(a), r.pivot[1] + dx * Math.sin(a) + dy * Math.cos(a), pos[2]];
+    q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a));
+  }
+  const b = Math.max(0, Math.min(1, l.brightness));
+  const dt = l.diffuserType ?? 'opal';
+  const power = b * (l.diffuser ? (dt === 'opal' ? 0.75 : dt === 'satinado' ? 0.85 : 0.95) : 1);
+  return { id: l.id, position: pos, quaternion: q, width: Math.max(1, g.mouth.length), height: Math.max(4, g.mouth.width * 2), color: ledHex(l.color), intensity: power * 90 * scale };
+}
+
+/** Cantidad fija de luces según cuántas tiras tiene el diseño (4, 8, 16 o 24). */
+export const lightPoolSize = (strips: number) => (strips <= 0 ? 0 : strips <= 4 ? 4 : strips <= 8 ? 8 : strips <= 16 ? 16 : 24);
+
+const NO_Q = new THREE.Quaternion();
+/**
+ * Siempre la MISMA cantidad de luces de área: las que no se usan quedan en 0. Así prender, apagar u ocultar
+ * lámparas no cambia el número de luces de la escena, y three no recompila todos los materiales (eso trababa
+ * la app varios segundos con cada combinación nueva).
+ */
+export function LedLightPool({ specs, size }: { specs: LedLightSpec[]; size: number }) {
+  if (size > 0) initLights();
+  return (
+    <>
+      {Array.from({ length: size }, (_, i) => {
+        const s = specs[i];
+        return (
+          <rectAreaLight
+            key={i}
+            position={s ? s.position : [0, 0, -1e5]}
+            quaternion={s ? s.quaternion : NO_Q}
+            width={s ? s.width : 1}
+            height={s ? s.height : 1}
+            color={s ? s.color : '#000000'}
+            intensity={s ? s.intensity : 0}
+          />
+        );
+      })}
+    </>
   );
 }
