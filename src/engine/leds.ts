@@ -198,3 +198,57 @@ export function connectedMembers(
   }
   return members.filter((m) => seen.has(m.key)).map((m) => m.key);
 }
+
+/** Lámparas: grupos de perfiles que se tocan y tienen tiras (sin pasar por tablas). */
+export function lampGroups(members: Member[], profOf: (id: string) => ProfileModel | undefined, leds: LedStrip[], groups: { keys: string[] }[] = []): string[][] {
+  const have = new Set(members.map((m) => m.key));
+  const lit = [...new Set(leds.map((l) => l.member))].filter((k) => have.has(k));
+  const seen = new Set<string>();
+  const out: string[][] = [];
+  for (const k of lit) {
+    if (seen.has(k)) continue;
+    const keys = connectedMembers(members, [], profOf, k, groups);
+    if (!keys.includes(k)) keys.push(k);
+    keys.forEach((x) => seen.add(x));
+    out.push(keys);
+  }
+  return out;
+}
+
+/**
+ * Reparte las luces reales (caras de calcular) entre las lámparas: cada lámpara recibe su parte, empezando por
+ * sus tiras más largas/brillantes, y esas luces se refuerzan para cubrir lo que tiran las demás tiras de la misma
+ * lámpara. Devuelve id de tira → factor de intensidad (sin entrada = sólo brilla, no ilumina).
+ */
+export function lightBudget(leds: (LedStrip & { to: number; from: number })[], lamps: string[][], max = 24): Map<string, number> {
+  const weight = (l: LedStrip) => Math.abs(l.to - l.from) * Math.max(0.05, l.brightness);
+  const lampOf = new Map<string, number>();
+  lamps.forEach((ks, i) => ks.forEach((k) => lampOf.set(k, i)));
+  const per = new Map<number, LedStrip[]>();
+  for (const l of leds) {
+    const i = lampOf.get(l.member) ?? -1 - per.size;
+    per.set(i, [...(per.get(i) ?? []), l]);
+  }
+  const lists = [...per.values()].map((ls) => [...ls].sort((a, b) => weight(b) - weight(a)));
+  const chosen: LedStrip[][] = lists.map(() => []);
+  let left = max;
+  for (let round = 0; left > 0; round++) {
+    let any = false;
+    for (let i = 0; i < lists.length && left > 0; i++) {
+      if (round < lists[i].length) {
+        chosen[i].push(lists[i][round]);
+        left--;
+        any = true;
+      }
+    }
+    if (!any) break;
+  }
+  const out = new Map<string, number>();
+  lists.forEach((ls, i) => {
+    const tot = ls.reduce((s, l) => s + weight(l), 0);
+    const got = chosen[i].reduce((s, l) => s + weight(l), 0);
+    const k = got > 0 ? Math.min(4, tot / got) : 1;
+    for (const l of chosen[i]) out.set(l.id, k);
+  });
+  return out;
+}

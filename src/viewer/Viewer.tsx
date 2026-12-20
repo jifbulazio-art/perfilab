@@ -26,7 +26,7 @@ import PanelHandles from './PanelHandles';
 import MeasureTool, { MeasureLine, fmt as fmtMm } from './MeasureTool';
 import { lieOnCandidate } from '../engine/lieOn';
 import { LedHandles, LedStripMesh } from './Leds';
-import { effLed } from '../engine/leds';
+import { effLed, lampGroups, lightBudget } from '../engine/leds';
 import CadControls, { cadBlock, clickAllowed, dragGuard } from './CadControls';
 import { toggleBracketSide } from '../ui/bracketActions';
 import type { ExtraPanel, JointSpec, Warning } from '../domain/types';
@@ -1130,7 +1130,7 @@ export default function Viewer({ model }: { model: Model }) {
     setCand({ ...c, fromKey: pn.key } as typeof cand);
   };
   const asm = model.assembly;
-  // tiras LED por pieza; las primeras 16 encendidas iluminan de verdad (luz de área), el resto sólo brilla
+  // tiras LED por pieza; las luces de área se reparten entre lámparas (lightBudget); el resto sólo brilla
   const ledEdit = useStore((s) => s.ledEdit);
   // perfil dueño de la tira que se está editando: no se pinta ni muestra sus manijas
   const ledOwner = ledEdit ? (project.leds ?? []).find((l) => l.id === ledEdit)?.member ?? null : null;
@@ -1139,7 +1139,9 @@ export default function Viewer({ model }: { model: Model }) {
   const ledsAll = (project.leds ?? []).filter((l) => lenOf.has(l.member)).map((l) => effLed(l, lenOf.get(l.member)!));
   const ledsBy = new Map<string, typeof ledsAll>();
   for (const l of ledsAll) ledsBy.set(l.member, [...(ledsBy.get(l.member) ?? []), l]);
-  const lightIds = new Set(ledsAll.filter((l) => l.on !== false && !flags.hidden.includes(l.member)).slice(0, 16).map((l) => l.id));
+  // luces reales repartidas entre las lámparas (cada una recibe su parte; no las primeras N de la lista)
+  const lampsAll = useMemo(() => lampGroups(asm.members, (id) => catalog.profiles.find((p) => p.id === id), project.leds ?? [], project.groups ?? []), [asm.members, catalog, project.leds, project.groups]);
+  const lightK = lightBudget(ledsAll.filter((l) => l.on !== false && !flags.hidden.includes(l.member)), lampsAll, 24);
   const amb = Math.max(0, Math.min(1, flags.ambient ?? 1));
   // fondo: el mismo degradé, oscureciéndose con la luz del entorno
   const shade = (hex: string) => {
@@ -1425,7 +1427,8 @@ export default function Viewer({ model }: { model: Model }) {
                 p={profOf(m.profileId)}
                 off={explodeOffset(memberCenter(m), center, flags.explode)}
                 on={flags.ledsOn && l.on !== false}
-                light={flags.ledsOn && l.on !== false && !flags.technical && lightIds.has(l.id)}
+                light={flags.ledsOn && l.on !== false && !flags.technical && lightK.has(l.id)}
+                lightScale={lightK.get(l.id) ?? 1}
                 selected={ledEdit === l.id}
                 onSelect={(e) => {
                   if (tool !== 'seleccionar') return;

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Model } from '../engine/model';
-import { FACE_WORDS, connectedMembers, ledHex } from '../engine/leds';
+import { FACE_WORDS, lampGroups, ledHex } from '../engine/leds';
 import { useStore } from '../state/store';
 import { useProject } from '../state/useModel';
 import { updateLeds } from './ledActions';
@@ -18,17 +18,11 @@ export function useLamps(model: Model): Lamp[] {
   const catalog = useStore((s) => s.catalog);
   return useMemo(() => {
     const leds = project.leds ?? [];
-    const lit = [...new Set(leds.map((l) => l.member))].filter((k) => model.assembly.members.some((m) => m.key === k));
     const profOf = (id: string) => catalog.profiles.find((x) => x.id === id);
-    const seen = new Set<string>();
-    const out: { keys: string[]; ledIds: string[]; x: number; y: number }[] = [];
-    for (const k of lit) {
-      if (seen.has(k)) continue;
-      const keys = connectedMembers(model.assembly.members, [], profOf, k, project.groups ?? []);
-      keys.forEach((x) => seen.add(x));
+    const out = lampGroups(model.assembly.members, profOf, leds, project.groups ?? []).map((keys) => {
       const ms = model.assembly.members.filter((m) => keys.includes(m.key));
-      out.push({ keys, ledIds: leds.filter((l) => keys.includes(l.member)).map((l) => l.id), x: Math.min(...ms.map((m) => m.start[0])), y: Math.min(...ms.map((m) => m.start[1])) });
-    }
+      return { keys, ledIds: leds.filter((l) => keys.includes(l.member)).map((l) => l.id), x: Math.min(...ms.map((m) => m.start[0])), y: Math.min(...ms.map((m) => m.start[1])) };
+    });
     // de izquierda a derecha (y de adelante hacia atrás): Lámpara 1, 2, ...
     out.sort((a, b) => a.x - b.x || a.y - b.y);
     return out.map((l, i) => ({ name: `Lámpara ${i + 1}`, keys: l.keys, ledIds: l.ledIds }));

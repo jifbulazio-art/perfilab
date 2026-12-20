@@ -20,7 +20,7 @@ const UNIT: Record<string, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const DIFF_OPACITY = { opal: 0.93, satinado: 0.78, transparente: 0.4 } as const;
 
 /** Una tira LED (y su difusor) en la canaleta, con la luz que tira hacia afuera. */
-export function LedStripMesh({ l, m, p, off, on, light, onSelect }: { l: LedStrip; m: Member; p: ProfileModel; off: Vec3; on: boolean; light: boolean; selected: boolean; onSelect?: (e: ThreeEvent<MouseEvent>) => void }) {
+export function LedStripMesh({ l, m, p, off, on, light, lightScale = 1, onSelect }: { l: LedStrip; m: Member; p: ProfileModel; off: Vec3; on: boolean; light: boolean; lightScale?: number; selected: boolean; onSelect?: (e: ThreeEvent<MouseEvent>) => void }) {
   const g = useMemo(() => ledGeometry(l, m, p), [l, m, p]);
   const hex = ledHex(l.color);
   const b = Math.max(0, Math.min(1, l.brightness));
@@ -63,7 +63,7 @@ export function LedStripMesh({ l, m, p, off, on, light, onSelect }: { l: LedStri
           width={Math.max(1, g.mouth.length)}
           height={Math.max(4, g.mouth.width * 2)}
           color={hex}
-          intensity={power * 90}
+          intensity={power * 90 * lightScale}
         />
       )}
     </group>
