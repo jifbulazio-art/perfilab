@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import ContextMenu from './ContextMenu';
 import Shortcuts from './Shortcuts';
 import { isDirty, useStore, type MainView } from '../state/store';
 import { useModel, useProject } from '../state/useModel';
@@ -756,6 +757,7 @@ export default function App() {
                 )}
                 <ViewportTools />
                 <IsolateBanner />
+                <ContextMenu model={model} />
                 {compact && (
                   <div className="drawer-btns">
                     <button className={`btn ${drawer === 'left' ? 'on' : ''}`} onClick={() => setDrawer(drawer === 'left' ? null : 'left')}>

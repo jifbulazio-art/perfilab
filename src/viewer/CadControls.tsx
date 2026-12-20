@@ -3,6 +3,7 @@ import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { acceleratedRaycast, computeBoundsTree } from 'three-mesh-bvh';
 import { useStore } from '../state/store';
+import { openContextMenu } from '../ui/ctxBus';
 
 // ============================================================================
 // Navegación tipo CAD (todo referido al punto que está bajo el mouse):
@@ -114,10 +115,10 @@ export default function CadControls() {
       }
       return floorCache.y;
     };
-    const hitPoint = (clientX: number, clientY: number): THREE.Vector3 | null => {
+    const hitsAt = (clientX: number, clientY: number): THREE.Intersection[] => {
       setRay(clientX, clientY);
       const root = scene.getObjectByName('mueble');
-      if (!root) return null;
+      if (!root) return [];
       const meshes: THREE.Mesh[] = [];
       const skip = (o: THREE.Object3D) => {
         for (let x: THREE.Object3D | null = o; x && x !== root; x = x.parent) if (x.userData.noPick) return true;
@@ -129,15 +130,32 @@ export default function CadControls() {
         const any = o as unknown as { isLineSegments2?: boolean; isLine2?: boolean; isInstancedMesh?: boolean };
         if (m.isMesh && !o.userData.noPick && !any.isLineSegments2 && !any.isLine2) meshes.push(m);
       });
-      let best: THREE.Intersection | null = null;
+      const all: THREE.Intersection[] = [];
       const tmp: THREE.Intersection[] = [];
       for (const m of meshes) {
         tmp.length = 0;
         if (m.raycast === THREE.Mesh.prototype.raycast) bvhRaycast.call(m, ray, tmp);
         else m.raycast(ray, tmp);
-        for (const h of tmp) if (h.distance > 0 && (!best || h.distance < best.distance)) best = h;
+        for (const h of tmp) if (h.distance > 0) all.push(h);
       }
-      return best ? best.point.clone() : null;
+      return all.sort((a, b) => a.distance - b.distance);
+    };
+    const hitPoint = (clientX: number, clientY: number): THREE.Vector3 | null => {
+      const h = hitsAt(clientX, clientY)[0];
+      return h ? h.point.clone() : null;
+    };
+    /** Pieza (perfil o tabla) bajo el mouse: la primera que se ve (atraviesa herrajes). */
+    const pieceAt = (clientX: number, clientY: number): string | null => {
+      for (const h of hitsAt(clientX, clientY)) {
+        for (let o: THREE.Object3D | null = h.object; o; o = o.parent) {
+          if (typeof o.userData?.pieceKey === 'string') return o.userData.pieceKey as string;
+          if (typeof o.userData?.led === 'string') {
+            const l = (useStore.getState().current().leds ?? []).find((x) => x.id === o!.userData.led);
+            if (l) return l.member;
+          }
+        }
+      }
+      return null;
     };
 
     /** Punto bajo el mouse: pieza, o si no, el fondo a la profundidad del mueble. */
@@ -318,8 +336,11 @@ export default function CadControls() {
       }
       else if (e.button === 2 && (e.altKey || e.shiftKey)) {
         e.preventDefault();
-        const h = hitPoint(e.clientX, e.clientY);
-        drag = { mode: 'gesto', x: e.clientX, y: e.clientY, pivot: h ?? sceneInfo().center, active: false, button: 2 };
+        // pivote: lo que está bajo el mouse; si no, lo que está en el centro de la pantalla; si no, el foco
+        // actual de la cámara (nunca el centro de todo el diseño: la cámara "se iba" lejos de lo que se miraba)
+        const rc = el.getBoundingClientRect();
+        const h = hitPoint(e.clientX, e.clientY) ?? hitPoint(rc.left + rc.width / 2, rc.top + rc.height / 2);
+        drag = { mode: 'gesto', x: e.clientX, y: e.clientY, pivot: h ?? controls.target.clone(), active: false, button: 2 };
       } else if (e.button === 1 || e.button === 2) {
         e.preventDefault();
         drag = { mode: 'pan', x: e.clientX, y: e.clientY, pivot: pointUnderMouse(e.clientX, e.clientY).p, active: false, button: e.button };
@@ -445,6 +466,8 @@ export default function CadControls() {
         pinch = null;
       }
       if (drag?.active) dragGuard.until = performance.now() + 150;
+      // clic derecho sin arrastrar: menú de atajos (arrastrar sigue desplazando la vista)
+      if (e && drag && drag.mode === 'pan' && drag.button === 2 && !drag.active && e.button === 2 && !cadBlock.active) openContextMenu({ x: e.clientX, y: e.clientY, key: pieceAt(e.clientX, e.clientY) });
       drag = null;
       if (document.pointerLockElement === el) document.exitPointerLock?.();
     };

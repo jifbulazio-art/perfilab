@@ -154,7 +154,7 @@ function MemberMesh({ m, p, color, metal, selected, hovered, technical, explode,
     return mm;
   }, [m, explode, center]);
   return (
-    <group matrixAutoUpdate={false} matrix={mat} userData={{ memberId: m.id }} name={m.id}>
+    <group matrixAutoUpdate={false} matrix={mat} userData={{ memberId: m.id, pieceKey: m.key }} name={m.id}>
       <mesh geometry={geom} material={technical ? undefined : mats} onClick={onSelect} onDoubleClick={(e) => (e.stopPropagation(), useStore.getState().focusOn(memberCenter(m), Math.max(40, m.length / 3)))} onPointerMove={onMove} onPointerOver={(e) => (e.stopPropagation(), onHover(true))} onPointerOut={() => onHover(false)} castShadow={!ghost} receiveShadow raycast={ghost ? () => null : undefined}>
         {technical ? (
           <meshBasicMaterial color={selected ? '#ffd27a' : hovered ? '#e8f0ff' : '#f4f5f7'} clippingPlanes={clip} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
@@ -1524,7 +1524,7 @@ export default function Viewer({ model }: { model: Model }) {
             .filter((pn) => !hidden.has(pn.key))
             .map((pn) => (
               <RotWrap key={pn.key} r={rotationOf(project, pn.key)}>
-              <group position={drawerShift(pn.key)}>
+              <group position={drawerShift(pn.key)} userData={{ pieceKey: pn.key }}>
               <PanelMesh
                 textured={flags.textures}
                 key={pn.key}
