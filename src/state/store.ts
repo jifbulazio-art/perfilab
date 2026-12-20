@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, type PersistStorage } from 'zustand/middleware';
 import { baseDesignName } from './designGroups';
 import type { Catalog, CornerMode, DrawerDef, ExtraMember, ExtraPanel, FaceDir, FreeScrew, LedStrip, ProjectSnapshot, JointSpec, Project, RemnantPiece, Template, Vec3 } from '../domain/types';
-import { createDefaultCatalog } from '../catalog/defaults';
+import { createDefaultCatalog, ledPrices } from '../catalog/defaults';
 import { estimated3030Prices } from '../catalog/cncshop';
 import { newProjectFromTypology } from '../engine/model';
 import { getTypology } from '../typologies/registry';
@@ -870,7 +870,7 @@ export const useStore = create<State>()(
     }),
     {
       name: 'perfilab-v1',
-      version: 19,
+      version: 20,
       storage: lazyStorage(),
       // v2: catálogo con precios relevados de cncshop.ar. Se reemplaza el
       // catálogo anterior (sólo tenía 5 precios orientativos); los proyectos se conservan.
@@ -930,6 +930,17 @@ export const useStore = create<State>()(
           const fresh = createDefaultCatalog();
           const hasC = new Set(st.catalog.components.map((x) => x.id));
           st.catalog = { ...st.catalog, components: [...st.catalog.components, ...fresh.components.filter((x) => !hasC.has(x.id))] };
+        }
+        if (version < 20 && st.catalog) {
+          // precio de la tira LED (lo que pagó el usuario) y su proveedor "Compra propia"
+          const fresh = createDefaultCatalog();
+          const hasS = new Set(st.catalog.suppliers.map((x) => x.id));
+          const hasP = new Set(st.catalog.prices.map((x) => x.id));
+          st.catalog = {
+            ...st.catalog,
+            suppliers: [...st.catalog.suppliers, ...fresh.suppliers.filter((x) => !hasS.has(x.id))],
+            prices: [...st.catalog.prices, ...ledPrices().filter((x) => !hasP.has(x.id))],
+          };
         }
         if (version < 19 && st.catalog) {
           // escuadra triple = esquinero con brazos en las ranuras de afuera: nombres y notas nuevas

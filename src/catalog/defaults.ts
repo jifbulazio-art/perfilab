@@ -1,4 +1,4 @@
-import type { Catalog, ComponentItem, ProfileModel, Supplier } from '../domain/types';
+import type { Catalog, ComponentItem, PriceEntry, ProfileModel, Supplier } from '../domain/types';
 import { cncshopPrices, estimated3030Prices } from './cncshop';
 
 // ============================================================================
@@ -348,7 +348,32 @@ export const DEFAULT_SUPPLIERS: Supplier[] = [
   supplier('acmeteam', 'Acme Team', 'https://acmeteam.com.ar/'),
   supplier('merkatronix', 'Merkatronix', 'https://merkatronix.com/'),
   supplier('ingia', 'INGIA Automatización', 'https://ingia.com.ar/'),
+  supplier('compra-propia', 'Compra propia', '', 'Lo que pagaste vos (precios reales de compras hechas).'),
 ];
+
+/** Tira LED: lo que pagó el usuario (rollo de 5 m a $24.000, cálida o fría) = $4.800 por metro. */
+export function ledPrices(): PriceEntry[] {
+  return [
+    {
+      id: 'propia-tira-led',
+      itemId: 'tira-led',
+      supplierId: 'compra-propia',
+      price: 4800,
+      currency: 'ARS',
+      unit: 'm',
+      barLength: null,
+      packSize: null,
+      finish: null,
+      date: '2026-12-20',
+      paymentMethod: '',
+      minQty: 0,
+      status: 'confirmado',
+      url: '',
+      notes: 'Rollo de 5 m a $24.000 (cálida o fría): $4.800 por metro. Tensión y W/m todavía sin confirmar. No incluye fuente ni cableado.',
+      supplierName: 'Tira LED (rollo 5 m)',
+    },
+  ];
+}
 
 export function createDefaultCatalog(): Catalog {
   return {
@@ -376,7 +401,7 @@ export function createDefaultCatalog(): Catalog {
       { id: 'melamina-negra', name: 'Aglomerado melamínico', density: 650, color: '#26282b', core: 'aglomerado', factoryFace: 'melamina', thicknesses: [18, 25], notes: 'Densidad típica del aglomerado.' },
     ],
     suppliers: structuredClone(DEFAULT_SUPPLIERS),
-    prices: [...cncshopPrices(), ...estimated3030Prices(cncshopPrices())],
+    prices: [...cncshopPrices(), ...estimated3030Prices(cncshopPrices()), ...ledPrices()],
     usdRate: null,
   };
 }
