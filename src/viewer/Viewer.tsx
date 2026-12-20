@@ -603,11 +603,67 @@ function CameraRig({ center, size, radius }: { center: Vec3; size: number; radiu
       controls.update();
     }
   };
+  // lo que se ve ahora (se guarda en cada cuadro): al pasar de perspectiva a ortográfica (o al revés) la
+  // vista sigue donde estaba, con el mismo encuadre, en vez de alejarse a ver todo
+  type Snap = { pos: THREE.Vector3; target: THREE.Vector3; quat: THREE.Quaternion; visH: number };
+  const rig = useRef<{ n: number | undefined; cam: THREE.Camera | null; snap: Snap | null }>({ n: preset?.n, cam: null, snap: null });
+  useFrame(() => {
+    if (!controls || rig.current.cam !== camera) return;
+    const d = camera.position.distanceTo(controls.target);
+    const oc = camera as THREE.OrthographicCamera;
+    const visH = oc.isOrthographicCamera ? view.height / Math.max(1e-6, oc.zoom) : 2 * d * Math.tan((((camera as THREE.PerspectiveCamera).fov ?? 35) * Math.PI) / 360);
+    const sn = rig.current.snap;
+    if (sn) {
+      sn.pos.copy(camera.position);
+      sn.target.copy(controls.target);
+      sn.quat.copy(camera.quaternion);
+      sn.visH = visH;
+    } else rig.current.snap = { pos: camera.position.clone(), target: controls.target.clone(), quat: camera.quaternion.clone(), visH };
+  });
   useEffect(() => {
+    if (!controls) return;
+    // al cambiar de cámara los controles se vuelven a armar: esperar a los que ya manejan la cámara nueva
+    const obj = (controls as unknown as { object?: THREE.Camera }).object;
+    if (obj && obj !== camera) return;
+    const r = rig.current;
     // al abrir otro diseño (o una tipología base) la cámara vuelve a la vista isométrica
-    const switched = lastPid.current !== pid;
-    lastPid.current = pid;
-    place(switched ? 'iso' : preset?.name ?? 'iso');
+    if (lastPid.current !== pid) {
+      lastPid.current = pid;
+      r.n = preset?.n;
+      place('iso');
+      r.cam = camera;
+      return;
+    }
+    // Reiniciar / vistas: encuadre pedido
+    if (r.n !== preset?.n) {
+      r.n = preset?.n;
+      place(preset?.name ?? 'iso');
+      r.cam = camera;
+      return;
+    }
+    if (r.cam === camera) return;
+    const sn = r.snap;
+    if (!r.cam || !sn) place(preset?.name ?? 'iso');
+    else {
+      // cambió la cámara (Orto): mismo lugar, misma dirección, mismo tamaño en pantalla
+      const dir = sn.pos.clone().sub(sn.target).normalize();
+      const oc = camera as THREE.OrthographicCamera;
+      if (oc.isOrthographicCamera) {
+        camera.position.copy(sn.target).addScaledVector(dir, Math.max(500, sn.pos.distanceTo(sn.target)));
+        oc.zoom = view.height / Math.max(1, sn.visH);
+        oc.updateProjectionMatrix();
+      } else {
+        const fov = (((camera as THREE.PerspectiveCamera).fov ?? 35) * Math.PI) / 360;
+        camera.position.copy(sn.target).addScaledVector(dir, Math.max(20, sn.visH / (2 * Math.tan(fov))));
+      }
+      camera.quaternion.copy(sn.quat);
+      camera.up.set(0, 1, 0);
+      controls.target.copy(sn.target);
+      controls.update();
+      camera.quaternion.copy(sn.quat);
+      camera.updateMatrixWorld();
+    }
+    r.cam = camera;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset?.n, pid, controls, camera]);
   // vista previa de otro diseño (lista de diseños): siempre la misma vista isométrica, con todo el diseño

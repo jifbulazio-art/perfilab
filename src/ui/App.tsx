@@ -756,7 +756,6 @@ export default function App() {
                   <div className="empty">La tipología "{typ.name}" está pendiente de implementación.</div>
                 )}
                 <ViewportTools />
-                <IsolateBanner />
                 <ContextMenu model={model} />
                 {compact && (
                   <div className="drawer-btns">
@@ -774,6 +773,7 @@ export default function App() {
                   </span>
                   <span className="chip hide-compact">Config. {String(project.params.assembly ?? '')}</span>
                   <span className="chip">{model.assembly.members.length} piezas · {model.assembly.joints.length} uniones</span>
+                  <IsolateBanner />
                   <button className="chip hide-compact chip-btn" onClick={() => setHelp(true)} title="Todos los atajos de teclado">
                     ⌨ Atajos (?) · Shift+clic: varias · Ctrl+clic: una del grupo · Alt: herrajes de adentro
                   </button>
@@ -828,12 +828,10 @@ function IsolateBanner() {
   const isolated = useStore((s) => s.isolated);
   const hidden = useStore((s) => s.flags.hidden.length);
   if (!isolated) return null;
+  // chip chico abajo, con los demás (no tapa lo que se mira); clic = volver a ver todo
   return (
-    <div style={{ position: 'absolute', top: 92, left: '50%', transform: 'translateX(-50%)', zIndex: 5, display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(30,34,42,.92)', border: '1px solid #ffb02e', borderRadius: 8, padding: '5px 10px', fontSize: 13 }}>
-      <span>◎ Vista aislada · {hidden} piezas ocultas (sus luces apagadas)</span>
-      <button className="btn sm primary" onClick={() => useStore.getState().unisolate()} title="Volver a ver todo (I)">
-        Mostrar todo (I)
-      </button>
-    </div>
+    <button className="chip chip-btn" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }} onClick={() => useStore.getState().unisolate()} title="Vista aislada: clic (o I) para volver a ver todo">
+      ◎ Aislado · {hidden} ocultas ✕
+    </button>
   );
 }
