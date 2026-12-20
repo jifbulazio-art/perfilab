@@ -575,7 +575,7 @@ function CameraRig({ center, size, radius }: { center: Vec3; size: number; radiu
   const preset = useStore((s) => s.cameraPreset);
   const pid = useStore((s) => s.currentId);
   const lastPid = useRef(pid);
-  const { camera, controls, size: view } = useThree() as unknown as { camera: THREE.Camera; controls: { target: THREE.Vector3; update: () => void } | null; size: { width: number; height: number } };
+  const { camera, scene, controls, size: view } = useThree() as unknown as { camera: THREE.Camera; scene: THREE.Scene; controls: { target: THREE.Vector3; update: () => void } | null; size: { width: number; height: number } };
   const place = (name: string) => {
     // centro en coordenadas three (Y arriba)
     const c = new THREE.Vector3(center[0], center[2], -center[1]);
@@ -607,21 +607,40 @@ function CameraRig({ center, size, radius }: { center: Vec3; size: number; radiu
   };
   // lo que se ve ahora (se guarda en cada cuadro): al pasar de perspectiva a ortográfica (o al revés) la
   // vista sigue donde estaba, con el mismo encuadre, en vez de alejarse a ver todo
-  type Snap = { pos: THREE.Vector3; target: THREE.Vector3; quat: THREE.Quaternion; visH: number };
+  // (sólo se guarda la cámara; la escala se mide al cambiar, a la profundidad de lo que está en el centro)
+  type Snap = { pos: THREE.Vector3; target: THREE.Vector3; quat: THREE.Quaternion; ortho: boolean; zoom: number; fov: number };
   const rig = useRef<{ n: number | undefined; cam: THREE.Camera | null; snap: Snap | null }>({ n: preset?.n, cam: null, snap: null });
   useFrame(() => {
     if (!controls || rig.current.cam !== camera) return;
-    const d = camera.position.distanceTo(controls.target);
     const oc = camera as THREE.OrthographicCamera;
-    const visH = oc.isOrthographicCamera ? view.height / Math.max(1e-6, oc.zoom) : 2 * d * Math.tan((((camera as THREE.PerspectiveCamera).fov ?? 35) * Math.PI) / 360);
+    const ortho = !!oc.isOrthographicCamera;
+    const zoom = ortho ? oc.zoom : 1;
+    const fov = (camera as THREE.PerspectiveCamera).fov ?? 35;
     const sn = rig.current.snap;
     if (sn) {
       sn.pos.copy(camera.position);
       sn.target.copy(controls.target);
       sn.quat.copy(camera.quaternion);
-      sn.visH = visH;
-    } else rig.current.snap = { pos: camera.position.clone(), target: controls.target.clone(), quat: camera.quaternion.clone(), visH };
+      sn.ortho = ortho;
+      sn.zoom = zoom;
+      sn.fov = fov;
+    } else rig.current.snap = { pos: camera.position.clone(), target: controls.target.clone(), quat: camera.quaternion.clone(), ortho, zoom, fov };
   });
+  /** Punto que se ve en el centro de la pantalla (la pieza que se está mirando), o el foco de la cámara. */
+  const centerPoint = (pos: THREE.Vector3, fwd: THREE.Vector3, target: THREE.Vector3) => {
+    const root = scene.getObjectByName('mueble');
+    if (root) {
+      const rc = new THREE.Raycaster(pos.clone().addScaledVector(fwd, -1e5), fwd.clone());
+      const ok = (o: THREE.Object3D) => {
+        for (let x: THREE.Object3D | null = o; x; x = x.parent) if (!x.visible || x.userData?.noPick) return false;
+        return true;
+      };
+      // una cámara ortográfica también ve lo que está "detrás" de su posición: se mide sobre toda la recta
+      const hit = rc.intersectObject(root, true).find((h) => (h.object as THREE.Mesh).isMesh && ok(h.object) && h.point.clone().sub(pos).dot(fwd) > -1e4);
+      if (hit) return hit.point.clone();
+    }
+    return pos.clone().addScaledVector(fwd, Math.max(1, target.clone().sub(pos).dot(fwd)));
+  };
   useEffect(() => {
     if (!controls) return;
     // al cambiar de cámara los controles se vuelven a armar: esperar a los que ya manejan la cámara nueva
@@ -647,17 +666,21 @@ function CameraRig({ center, size, radius }: { center: Vec3; size: number; radiu
     const sn = r.snap;
     if (!r.cam || !sn) place(preset?.name ?? 'iso');
     else {
-      // cambió la cámara (Orto): mismo lugar, misma dirección, mismo tamaño en pantalla
-      const dir = sn.pos.clone().sub(sn.target).normalize();
+      // cambió la cámara (Orto): misma dirección, mismo punto en el centro y lo que se mira del mismo tamaño
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(sn.quat);
+      const piv = centerPoint(sn.pos, fwd, sn.target);
+      const tanH = (f: number) => Math.tan((f * Math.PI) / 360);
+      // alto visible (mm) a la profundidad del punto mirado, con la cámara de antes
+      const visH = sn.ortho ? view.height / Math.max(1e-6, sn.zoom) : 2 * Math.max(1, piv.clone().sub(sn.pos).dot(fwd)) * tanH(sn.fov);
       const oc = camera as THREE.OrthographicCamera;
       if (oc.isOrthographicCamera) {
-        camera.position.copy(sn.target).addScaledVector(dir, Math.max(500, sn.pos.distanceTo(sn.target)));
-        oc.zoom = view.height / Math.max(1, sn.visH);
+        camera.position.copy(piv).addScaledVector(fwd, -Math.max(500, piv.distanceTo(sn.pos)));
+        oc.zoom = view.height / Math.max(1e-3, visH);
         oc.updateProjectionMatrix();
       } else {
-        const fov = (((camera as THREE.PerspectiveCamera).fov ?? 35) * Math.PI) / 360;
-        camera.position.copy(sn.target).addScaledVector(dir, Math.max(20, sn.visH / (2 * Math.tan(fov))));
+        camera.position.copy(piv).addScaledVector(fwd, -Math.max(5, visH / (2 * tanH((camera as THREE.PerspectiveCamera).fov ?? 35))));
       }
+      sn.target.copy(piv);
       camera.quaternion.copy(sn.quat);
       camera.up.set(0, 1, 0);
       controls.target.copy(sn.target);
